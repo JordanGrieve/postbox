@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pageMetadata } from "../lib/page-metadata";
 import { PUBLIC_CONTACT_EMAIL, OPERATOR_TRADING_AS } from "../lib/config";
@@ -116,6 +116,43 @@ describe("who runs it, on every public page", () => {
     expect(PRIVACY).toContain("ico.org.uk");
     expect(PRIVACY).not.toMatch(/contact your account provider/);
     expect(TERMS).not.toMatch(/contact\s+your account provider/);
+  });
+
+  /*
+    The simple inbox (18 Nov 2026) took away deleting a conversation, and
+    nothing has written tickets.deleted_at since: only readers and the daily
+    purge mention it. The policy went on promising a trash and a restore for
+    ten days. A legal page describing a feature that is gone is a promise the
+    product breaks.
+  */
+  it("the legal pages do not promise a trash the product no longer has", () => {
+    for (const [name, src] of [["privacy", PRIVACY], ["terms", TERMS]] as const) {
+      const text = src.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "").replace(/\s+/g, " ");
+      expect(text, name).not.toMatch(/moves to the trash|can be restored|delete a single conversation\. It/i);
+    }
+    // And what it does say: no delete in the dashboard, done is not deleted.
+    const privacy = PRIVACY.replace(/\s+/g, " ");
+    expect(privacy).toMatch(/cannot delete a single conversation from the dashboard/);
+  });
+
+  it("no route writes tickets.deleted_at, which is why the policy cannot offer a trash", () => {
+    // If a delete comes back, this fails and the paragraph above needs
+    // rewriting to match — in the same change. Searched by the column, in
+    // both SQL spellings (AGENTS.md: search for the table, not the call).
+    const sources: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of readdirSync(join(process.cwd(), dir), { withFileTypes: true })) {
+        if (e.name === "node_modules" || e.name.startsWith(".")) continue;
+        const rel = `${dir}/${e.name}`;
+        if (e.isDirectory()) walk(rel);
+        else if (/\.tsx?$/.test(e.name)) sources.push(rel);
+      }
+    };
+    walk("lib");
+    walk("app");
+    expect(sources.length, "found nothing to search").toBeGreaterThan(100);
+    const writers = sources.filter((f) => /deletedAt\s*:\s*(?:new Date|sql|now)|deleted_at\s*=\s*now/i.test(read(f)));
+    expect(writers).toEqual([]);
   });
 });
 

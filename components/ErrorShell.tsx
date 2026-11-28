@@ -40,8 +40,10 @@ export default function ErrorShell({
   body: ReactNode;
   children: ReactNode;
 }) {
+  // <main>: the page's one landmark, and what the skip link targets.
   return (
-    <div
+    <main
+      id="main"
       style={{
         minHeight: "100vh",
         display: "flex",
@@ -75,6 +77,6 @@ export default function ErrorShell({
           {children}
         </div>
       </div>
-    </div>
+    </main>
   );
 }

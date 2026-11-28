@@ -29,6 +29,8 @@ export async function getOnboardingProgress(
 ): Promise<OnboardingProgress | null> {
   const [row] = await db
     .select({
+      // Not evidence of anything: the first step shows it with a copy button.
+      inboundEmail: workspaces.inboundEmail,
       // Trimmed, so a postal address of "   " does not count as supplied.
       // The send path applies the same test; a checklist that disagreed with
       // it would tick this and then refuse the send.
@@ -99,15 +101,18 @@ export async function getOnboardingProgress(
       ? true
       : (planById(ent.plan)?.limits.subscribers ?? 0) > 0;
 
-  return onboardingProgress({
-    hasFormTicket: Boolean(row.hasFormTicket),
-    hasAnyTicket: Boolean(row.hasAnyTicket),
-    hasSentReply: Boolean(row.hasSentReply),
-    autoReplyEnabled: Boolean(row.autoReplyEnabled),
-    hasPostalAddress: Boolean(row.hasPostalAddress),
-    hasSubscriber: Boolean(row.hasSubscriber),
-    hasSentNewsletter: Boolean(row.hasSentNewsletter),
-    hasTeammate: Boolean(row.hasTeammate),
-    newslettersAvailable,
-  });
+  return onboardingProgress(
+    {
+      hasFormTicket: Boolean(row.hasFormTicket),
+      hasAnyTicket: Boolean(row.hasAnyTicket),
+      hasSentReply: Boolean(row.hasSentReply),
+      autoReplyEnabled: Boolean(row.autoReplyEnabled),
+      hasPostalAddress: Boolean(row.hasPostalAddress),
+      hasSubscriber: Boolean(row.hasSubscriber),
+      hasSentNewsletter: Boolean(row.hasSentNewsletter),
+      hasTeammate: Boolean(row.hasTeammate),
+      newslettersAvailable,
+    },
+    { inboundEmail: row.inboundEmail },
+  );
 }

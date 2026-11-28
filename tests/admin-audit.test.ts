@@ -100,8 +100,16 @@ const EVERY_KIND = {
   operator_replied: true,
   operator_campaign_sent: true,
   operator_settings_changed: true,
+  operator_subscribers_imported: true,
+  operator_subscribers_exported: true,
   access_request_declined: true,
   bug_report_fixed: true,
+  workspace_sending_paused: true,
+  workspace_sending_resumed: true,
+  workspace_trial_extended: true,
+  workspace_plan_comped: true,
+  workspace_returned_to_trial: true,
+  invite_withdrawn: true,
 } satisfies Record<AdminActionKind, true>;
 
 const ALL = Object.keys(EVERY_KIND) as AdminActionKind[];
@@ -183,6 +191,15 @@ describe("every action kind is recorded somewhere", () => {
       "removeAdminAction",
       "rotateKeyAction",
       "setOptInAction",
+      // 28 Nov 2026: the sending pause and the trial controls. Each is a POST
+      // endpoint like the rest and must check the caller itself.
+      "pauseSendingAction",
+      "resumeSendingAction",
+      "extendTrialAction",
+      "compPlanAction",
+      "returnToTrialAction",
+      // 28 Nov 2026: it can withdraw a tenant's invite, which is recorded.
+      "resendInviteAction",
     ]) {
       const at = ACTIONS.indexOf(`export async function ${fn}`);
       expect(at, `${fn} not found`).toBeGreaterThan(-1);
@@ -335,10 +352,19 @@ describe("what an operator reads", () => {
      * every form on the client's website fails from that moment, silently, at
      * their end. In the list an operator scans for "what did we do to this
      * client", that belongs with the deletions.
+     *
+     * A sending pause joined them on 28 Nov 2026 for the same reason: nothing
+     * is deleted, and from that moment every reply the client writes is
+     * refused. Resuming is not destructive, and nor are the trial controls.
      */
     const destructive = ALL.filter(isDestructiveAdminAction);
     expect(destructive.sort()).toEqual(
-      ["admin_revoked", "workspace_deleted", "workspace_key_rotated"].sort(),
+      [
+        "admin_revoked",
+        "workspace_deleted",
+        "workspace_key_rotated",
+        "workspace_sending_paused",
+      ].sort(),
     );
   });
 });

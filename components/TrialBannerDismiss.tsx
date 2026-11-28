@@ -67,7 +67,9 @@ export default function TrialBannerDismiss({
       <button
         type="button"
         className="pbt-dismiss"
-        aria-label="Dismiss"
+        // Says what goes (2.4.6, 4.1.2): "Dismiss" alone, heard out of
+        // context in a list of buttons, does not (28 Nov 2026 review).
+        aria-label="Dismiss the trial notice"
         onClick={() => {
           try {
             window.localStorage.setItem(storageKey, "1");
@@ -85,7 +87,7 @@ export default function TrialBannerDismiss({
           }
         }}
       >
-        ×
+        <span aria-hidden>×</span>
       </button>
       <TrialBannerMeasure />
     </div>

@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { getWorkspaceEntitlement } from "@/lib/billing-query";
+import { PUBLIC_CONTACT_EMAIL } from "@/lib/config";
+import { SENDING_PAUSED_NOTICE } from "@/lib/outbound-gate";
 import { trialNotice } from "@/lib/trial";
 import TrialBannerDismiss from "./TrialBannerDismiss";
 import TrialBannerMeasure from "./TrialBannerMeasure";
@@ -38,9 +40,43 @@ import "./trial-banner.css";
  */
 export default async function TrialBanner({
   workspaceId,
+  sendingPaused,
 }: {
   workspaceId: number;
+  /**
+   * Postbox has paused this workspace's outbound mail
+   * (workspaces.sending_paused_at). Required, not optional: a caller that
+   * forgot it would silently tell a paused client nothing.
+   */
+  sendingPaused: boolean;
 }) {
+  /*
+    ── A PAUSE OUTRANKS THE TRIAL ──
+    There is one banner slot (two fixed bars would sit on each other), and a
+    pause is the more urgent fact: every reply the client writes is being
+    refused, and nothing they can do in the product lifts it. So it takes the
+    slot, names what still works, and the only action offered is writing to
+    Postbox. Never the operator's reason — see the schema note.
+  */
+  if (sendingPaused) {
+    return (
+      <div className="pbt-slot" data-tone="block">
+        <div className="pbt-banner" role="status">
+          <span className="pbt-text">
+            {SENDING_PAUSED_NOTICE}
+            <span className="pbt-reassure">
+              Your inbox is still receiving messages and nothing has been deleted.
+            </span>
+          </span>
+          <a className="pbt-cta" href={`mailto:${PUBLIC_CONTACT_EMAIL}`}>
+            Email {PUBLIC_CONTACT_EMAIL}
+          </a>
+        </div>
+        <TrialBannerMeasure />
+      </div>
+    );
+  }
+
   const e = await getWorkspaceEntitlement(workspaceId);
   if (!e) return null;
 

@@ -3,14 +3,23 @@
 import { useState } from "react";
 import type { CampaignStatus } from "@/db/schema";
 import { canDiscardRecipients } from "@/lib/campaign-schedule";
+import LiveRegion from "@/components/LiveRegion";
 import type { QueueState } from "./composer-model";
 
 /**
  * ── What queueing does, and does not do ──
  *
- * "Queue recipients" writes `campaign_recipients` rows; "Remove queued
- * recipients" deletes them again. The requests are the composer's, because
- * both change the draft's count and the diagnosis; this panel asks and reports.
+ * "Add your subscribers" writes `campaign_recipients` rows; "Remove everyone
+ * added" deletes them again. The requests are the composer's, because both
+ * change the draft's count and the diagnosis; this panel asks and reports.
+ *
+ * ── THE WORDS, 28 NOV 2026 ──
+ * They were "Queue recipients" and "Remove queued recipients", with a result
+ * reading "3 recipient rows created … all sitting at 'queued'". That is the
+ * database talking to a bakery. The step itself stays: it fixes who gets
+ * this newsletter before it is scheduled, and the schedule route refuses an
+ * empty list. Folding it into Schedule would make one button do two writes
+ * and lose the way back out, so only the wording changed.
  */
 export default function RecipientsPanel({
   savedId,
@@ -37,7 +46,7 @@ export default function RecipientsPanel({
 
   return (
     <section className="nl-card" data-chasing={chasing || undefined}>
-      <h2 className="nl-card-title" id="nl-recipients">Recipients</h2>
+      <h2 className="nl-card-title" id="nl-recipients">Who gets it</h2>
 
       <div className="nl-queue-row">
         <button
@@ -51,7 +60,7 @@ export default function RecipientsPanel({
             queue.kind === "working"
           }
         >
-          {queue.kind === "working" ? "Working…" : "Queue recipients"}
+          {queue.kind === "working" ? "Working…" : "Add your subscribers"}
         </button>
 
         {/*
@@ -67,17 +76,16 @@ export default function RecipientsPanel({
           <div
             className="nl-confirm"
             role="alertdialog"
-            aria-label="Remove queued recipients"
+            aria-label="Remove everyone added"
             aria-describedby="nl-unqueue-q"
           >
             <p className="nl-confirm-q" id="nl-unqueue-q">
               {recipientCount > 0
-                ? `Remove ${recipientCount.toLocaleString()} queued recipient ${
-                    recipientCount === 1 ? "row" : "rows"
-                  }?`
-                : "Remove this campaign's queued recipients?"}{" "}
-              The rows are deleted; you can queue the list again
-              afterwards.
+                ? `Take ${recipientCount.toLocaleString()} ${
+                    recipientCount === 1 ? "person" : "people"
+                  } off this newsletter?`
+                : "Take everyone off this newsletter?"}{" "}
+              You can add your subscribers again afterwards.
             </p>
             <div className="nl-confirm-acts">
               {/* Cancel first and focused: the button that was under
@@ -116,7 +124,7 @@ export default function RecipientsPanel({
               queue.kind === "working"
             }
           >
-            Remove queued recipients
+            Remove everyone added
           </button>
         )}
       </div>
@@ -129,26 +137,27 @@ export default function RecipientsPanel({
       )}
       {savedId !== null && status === "scheduled" && (
         <p className="nl-help">
-          This campaign is scheduled. Cancel the schedule below to
-          change its recipients.
+          This newsletter is scheduled. Cancel the schedule below to
+          change who gets it.
         </p>
       )}
 
-      {queue.kind === "error" && (
-        <p className="nl-error" role="alert">
-          {queue.message}
-        </p>
-      )}
+      {/* Always mounted (components/LiveRegion.tsx). It was a role="alert"
+          paragraph that mounted holding its text, which screen readers
+          often do not announce: a failed add or remove could go unheard. */}
+      <LiveRegion kind="alert" className="nl-error">
+        {queue.kind === "error" ? queue.message : null}
+      </LiveRegion>
       {/* Only while it is still true: once the campaign has started
           sending, "all sitting at queued" sat under "Sent to 1 person"
           (desktop journey test, 22 Nov 2026). */}
       {queue.kind === "done" && (status === "draft" || status === "scheduled") && (
         <p className="nl-note" role="status">
           {queue.inserted === 0
-            ? "Nothing new to queue — every eligible recipient already had a row."
-            : `${queue.inserted.toLocaleString()} recipient ${
-                queue.inserted === 1 ? "row" : "rows"
-              } created.`}{" "}
+            ? "Nobody new to add — everyone who can get it is already on it."
+            : `Added ${queue.inserted.toLocaleString()} ${
+                queue.inserted === 1 ? "person" : "people"
+              }.`}{" "}
           {/*
             This used to end "No email has been sent, and none will be
             — the scheduled sweep has no live sender configured." The
@@ -159,20 +168,21 @@ export default function RecipientsPanel({
             the real environment and shown in the panel below — one
             answer, computed, rather than two, one of them a guess.
           */}
-          {queue.total.toLocaleString()} in total, all sitting at
-          “queued”. Queueing sends nothing by itself — scheduling is
-          what starts it.
+          {queue.total.toLocaleString()}{" "}
+          {queue.total === 1 ? "person" : "people"} will get it. Nothing
+          is sent until you send it or schedule it below.
         </p>
       )}
       {queue.kind === "discarded" && (
         <p className="nl-note" role="status">
           {queue.deleted === 0
-            ? "Nothing to remove — this campaign had no queued rows."
-            : `${queue.deleted.toLocaleString()} queued ${
-                queue.deleted === 1 ? "row" : "rows"
-              } deleted.`}{" "}
-          {queue.total.toLocaleString()} recipient{" "}
-          {queue.total === 1 ? "row" : "rows"} left on this campaign.
+            ? "Nobody to take off — nobody had been added."
+            : `Took ${queue.deleted.toLocaleString()} ${
+                queue.deleted === 1 ? "person" : "people"
+              } off.`}{" "}
+          {queue.total.toLocaleString()}{" "}
+          {queue.total === 1 ? "person is" : "people are"} still on this
+          newsletter.
         </p>
       )}
     </section>

@@ -21,8 +21,9 @@ export const metadata = { title: "Website & email · Settings" };
  * Every sentence here is checked against the code it describes:
  *   - "Connected" means a contact-form message has actually arrived
  *     (lastArrivals), not that a key exists.
- *   - Forwarded mail mentioning "#1001" or "ORD-123" is filed as an order
- *     (detectOrderId in lib/tickets.ts).
+ *   - "Receiving. Last email …" means a conversation was opened by an
+ *     email to the Postbox address (lastArrivals). The order-number note
+ *     moved to the setup steps on 28 Nov 2026, to make room for it.
  *   - Replies thread back into the conversation via per-ticket reply
  *     addresses.
  *   - The download is GET /api/workspace/export: conversations, messages and
@@ -81,11 +82,21 @@ export default async function WebsiteEmailPage() {
             </RowLink>
           }
         />
+        {/*
+          The "it worked" signal for forwarding (28 Nov 2026), the email
+          row's equivalent of "Connected · Last message" above. It says an
+          email arrived, not that forwarding works: a test sent straight to
+          the address counts too (lastArrivals says why).
+        */}
         <InfoRow
           label="Forward your email here"
           value={w.inboundEmail}
           mono
-          note="Optional. Order numbers like #1001 are marked as orders."
+          note={
+            last.email
+              ? `Receiving. Last email ${timeAgo(last.email)}.`
+              : "Optional. No email has arrived yet."
+          }
           action={
             <CopyButton
               value={w.inboundEmail}

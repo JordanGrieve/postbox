@@ -26,7 +26,7 @@ export default function GuidePage({ guide }: { guide: Guide }) {
     <div className="home">
       <MarketingNav />
 
-      <main style={{ flex: 1 }}>
+      <main id="main" style={{ flex: 1 }}>
         <section className="home-section home-wrap gd-head">
           <p className="home-kicker">{guide.kicker}</p>
           <h1 className="home-h2 gd-title">{guide.h1}</h1>

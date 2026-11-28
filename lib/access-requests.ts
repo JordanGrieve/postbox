@@ -55,6 +55,48 @@ export function readAccessRequestFields(form: FormData): AccessRequestFields {
 }
 
 /**
+ * How long a declined person waits before they may ask again.
+ *
+ * Until 28 Nov 2026 the page showed "not approved" after a decline but the
+ * action never looked, and the unique index only covers PENDING rows — so a
+ * declined person could post the form again at once, and every new request
+ * emails every operator. Thirty days: long enough that a decline is an
+ * answer, short enough that a business which has changed can come back.
+ */
+export const DECLINED_REQUEST_COOLDOWN_DAYS = 30;
+
+/** Requests one Clerk login may file per window, and one IP. */
+export const ACCESS_REQUESTS_PER_USER = 3;
+export const ACCESS_REQUESTS_PER_IP = 5;
+export const ACCESS_REQUEST_WINDOW_MS = 60 * 60_000;
+
+export type FilingDecision =
+  | { ok: true }
+  | { ok: false; reason: "pending" }
+  | { ok: false; reason: "declined"; until: Date };
+
+/**
+ * May this person file a new request, given their most recent one?
+ *
+ * Pure, so the page (what to show) and the action (what to accept) ask the
+ * same question. A decline counts from when it was decided; a row with no
+ * decision time (none should exist) counts from when it was filed.
+ */
+export function mayFileAccessRequest(
+  latest: Pick<AccessRequest, "status" | "createdAt" | "decidedAt"> | null,
+  now: Date = new Date(),
+): FilingDecision {
+  if (!latest) return { ok: true };
+  if (latest.status === "pending") return { ok: false, reason: "pending" };
+  if (latest.status === "declined") {
+    const from = latest.decidedAt ?? latest.createdAt;
+    const until = new Date(from.getTime() + DECLINED_REQUEST_COOLDOWN_DAYS * 86_400_000);
+    if (now.getTime() < until.getTime()) return { ok: false, reason: "declined", until };
+  }
+  return { ok: true };
+}
+
+/**
  * File a request. Returns false when this person already has one pending:
  * the partial unique index refuses the second, so a double-click or a reload
  * cannot queue the same person twice.

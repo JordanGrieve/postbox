@@ -81,3 +81,48 @@ describe("the guides", () => {
     expect(read("components/marketing/MarketingFooter.tsx")).toMatch(/GUIDES\.map/);
   });
 });
+
+/*
+  The questions a café or a salon asks first (28 Nov 2026), each answered
+  the way the code behaves: list import (lib/subscriber-import.ts), which
+  shipped the same day the old "no, by design" answers were still live, and
+  connecting a Wix or Squarespace form (lib/form-platforms.ts and the inbound
+  Reply-To rule in lib/inbound-sender.ts).
+*/
+describe("the FAQ answers what new clients ask", () => {
+  const faq = GUIDES.find((g) => g.path === "/faq")!.faq;
+  const answer = (q: RegExp) => {
+    const found = faq.find((f) => q.test(f.q));
+    expect(found, `the FAQ has no question matching ${q}`).toBeTruthy();
+    return found!.a;
+  };
+
+  it("bringing a list from Mailchimp, Shopify or another tool: yes, by file", () => {
+    expect(answer(/Mailchimp, Shopify or another tool/)).toMatch(/^Yes\b.*CSV/);
+  });
+
+  it("people who unsubscribed are skipped and never added back", () => {
+    expect(answer(/unsubscribed/)).toMatch(/never added back/);
+  });
+
+  it("imported people get no welcome email", () => {
+    expect(answer(/welcome email/)).toMatch(/^No\b/);
+  });
+
+  it("a Wix or Squarespace site connects through its notification emails and the reply-to", () => {
+    const a = answer(/Wix or Squarespace/);
+    expect(a).toMatch(/notification emails/);
+    expect(a).toMatch(/reply-to/);
+  });
+
+  it("no guide still says a list cannot be imported", () => {
+    const all = GUIDES.flatMap((g) => [
+      ...g.faq.map((f) => f.a),
+      ...g.sections.flatMap((s) => s.paragraphs),
+      ...(g.comparison?.rows.map((r) => r.postbox) ?? []),
+    ]).join("\n");
+    expect(all).not.toMatch(/by design|Not by importing|never imported|by hand or by import/i);
+    // The setup page has not been called "Install" since 21 Nov 2026.
+    expect(all).not.toMatch(/Settings and then Install/);
+  });
+});

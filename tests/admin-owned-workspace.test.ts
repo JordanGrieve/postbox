@@ -65,7 +65,9 @@ describe("the console's create-workspace action", () => {
   });
 
   it("claims a waiting invite for an admin on their first sign-in", () => {
+    // `operator`: no expiry and no link secret, because no invite email is
+    // ever sent to an operator (28 Nov 2026).
     const slowPath = viewer.slice(viewer.indexOf("const admin = email ? await findAdminByEmail(email)"));
-    expect(slowPath).toContain("claimInviteForEmail(email, userId)");
+    expect(slowPath).toContain("claimInviteForEmail(email, userId, { operator: true })");
   });
 });

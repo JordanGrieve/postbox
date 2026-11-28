@@ -17,12 +17,25 @@ const db = vi.hoisted(() => {
   const returning = vi.fn(async (): Promise<unknown[]> => []);
   const set = vi.fn(() => ({ where: () => ({ returning }) }));
   const update = vi.fn(() => ({ set }));
-  return { selectResults, select, limit, update, set, returning };
+  // The trial restart after a claim (startTrialAtFirstSignIn).
+  const execute = vi.fn(async () => ({ rows: [] }));
+  return { selectResults, select, limit, update, set, returning, execute };
 });
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/db", () => ({ db: { select: db.select, update: db.update } }));
-vi.mock("next/headers", () => ({ headers: vi.fn() }));
+vi.mock("@/db", () => ({
+  db: { select: db.select, update: db.update, execute: db.execute },
+}));
+// The invite link's secret, as app/invite/[secret]/route.ts leaves it in a
+// cookie on the device that opened the email (28 Nov 2026).
+const cookie = vi.hoisted(() => ({ value: undefined as string | undefined }));
+vi.mock("next/headers", () => ({
+  headers: vi.fn(),
+  cookies: async () => ({
+    get: (name: string) =>
+      name === "pb_invite" && cookie.value !== undefined ? { name, value: cookie.value } : undefined,
+  }),
+}));
 vi.mock("@clerk/nextjs/server", () => ({ auth: vi.fn(), currentUser: vi.fn() }));
 vi.mock("@/lib/rate-limit-store", () => ({ rateLimitDurable: vi.fn() }));
 vi.mock("@/lib/labels", () => ({ seedStarterLabels: vi.fn() }));
@@ -30,6 +43,8 @@ vi.mock("@/lib/labels", () => ({ seedStarterLabels: vi.fn() }));
 const { auth, currentUser } = await import("@clerk/nextjs/server");
 const { verifiedPrimaryEmail } = await import("@/lib/clerk-email");
 const { resolveWorkspace } = await import("@/lib/workspace");
+const { INVITE_COOKIE, hashInviteSecret } = await import("@/lib/invite-link");
+const SECRET = "ab".repeat(32);
 
 type ClerkUser = Awaited<ReturnType<typeof currentUser>>;
 type ClerkAuth = Awaited<ReturnType<typeof auth>>;
@@ -79,7 +94,13 @@ describe("verifiedPrimaryEmail", () => {
 });
 
 describe("resolveWorkspace and an invite waiting for this address", () => {
-  const invited = { id: 7, workspaceId: 3 } satisfies Partial<Agent> as Agent;
+  const invited = {
+    id: 7,
+    workspaceId: 3,
+    clerkUserId: "INVITE_abc",
+    inviteExpiresAt: new Date(Date.now() + 3_600_000),
+    inviteTokenHash: hashInviteSecret(SECRET),
+  } satisfies Partial<Agent> as Agent;
   const claimed = {
     id: 7,
     workspaceId: 3,
@@ -91,13 +112,18 @@ describe("resolveWorkspace and an invite waiting for this address", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     db.selectResults.length = 0;
+    cookie.value = SECRET;
     vi.mocked(auth).mockResolvedValue(
       { userId: "user_new" } satisfies Partial<ClerkAuth> as ClerkAuth,
     );
     vi.spyOn(console, "warn").mockImplementation(() => {});
   });
 
-  it("claims it for a verified primary address", async () => {
+  it("reads the link's secret from the cookie the invite route sets", () => {
+    expect(INVITE_COOKIE).toBe("pb_invite");
+  });
+
+  it("claims it for a verified primary address, on the device that opened the link", async () => {
     // No membership yet, then the invite, then the workspace it belongs to.
     db.selectResults.push([], [invited], [workspace]);
     db.returning.mockResolvedValueOnce([claimed]);
@@ -110,8 +136,25 @@ describe("resolveWorkspace and an invite waiting for this address", () => {
     expect(db.set).toHaveBeenCalledWith({
       clerkUserId: "user_new",
       email: "owner@bakery.example",
+      // Claimed: no longer an invite, so nothing left to expire, and the
+      // link's hash is gone, so the link works once.
+      inviteExpiresAt: null,
+      inviteTokenHash: null,
     });
     expect(resolved?.workspace.id).toBe(3);
+  });
+
+  it("does not claim it on a device that never opened the link", async () => {
+    // Phone opened the email; laptop signed up. Same verified address.
+    cookie.value = undefined;
+    db.selectResults.push([], [invited], [workspace]);
+    db.returning.mockResolvedValueOnce([claimed]);
+    vi.mocked(currentUser).mockResolvedValue(
+      carrier("verified") satisfies ClerkEmailCarrier as ClerkUser,
+    );
+
+    expect(await resolveWorkspace()).toBeNull();
+    expect(db.update).not.toHaveBeenCalled();
   });
 
   it("does not claim it for an unverified one, and never looks", async () => {

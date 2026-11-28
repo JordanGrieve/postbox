@@ -45,6 +45,7 @@ export default function LegalLayout({
         </Link>
       </header>
       <main
+        id="main"
         className="legal-prose"
         /*
           620, not 720.

@@ -60,7 +60,7 @@ export default function LandingPage() {
     <div className="home">
       <MarketingNav current="home" />
 
-      <main style={{ flex: 1 }}>
+      <main id="main" style={{ flex: 1 }}>
         <section className="home-hero">
           <div className="home-hero-inner">
             <h1 className="home-h1">
@@ -185,9 +185,9 @@ export default function LandingPage() {
                 Postbox and send it to everyone who said yes.
               </p>
               <p className="home-show-body">
-                Already have a list somewhere else? Send it one last email with
-                a link to your Postbox signup page, and everyone who confirms
-                comes with you.
+                Already have a list somewhere else? Upload the file from your
+                old tool, and everyone who agreed to hear from you comes with
+                you.
               </p>
             </div>
             <div className="home-show-shot">
@@ -361,7 +361,7 @@ const SETUP_POINTS = [
 const NEWSLETTER_POINTS = [
   {
     title: "Only people who said yes",
-    body: "People join by filling in your signup form themselves. No bought lists, nobody added by hand — which is exactly what keeps you out of spam folders.",
+    body: "People join through your signup form, or come with you from the list you already have, and anyone who left it stays off. No bought lists — which is exactly what keeps you out of spam folders.",
   },
   {
     title: "Proof, if anyone asks",

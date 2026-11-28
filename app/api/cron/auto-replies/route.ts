@@ -1,6 +1,7 @@
 import { json } from "@/lib/http";
 import { sweepAutoReplyQueue } from "@/lib/auto-reply-send";
 import { authorizeCronRequest, CRON_SECRET_ENV } from "@/lib/campaign-cron";
+import { withCronMonitor } from "@/lib/cron-monitor";
 
 /**
  * GET /api/cron/auto-replies — the deferred acknowledgement sweep.
@@ -60,17 +61,21 @@ export async function GET(req: Request) {
     return json({ error: auth.error }, { status: auth.status });
   }
 
-  const startedAt = Date.now();
-  const summary = await sweepAutoReplyQueue();
+  // A Sentry check-in around the sweep, after the secret and never before:
+  // a stranger's request must not count as a run. lib/cron-monitor.ts.
+  return withCronMonitor("auto-replies", async () => {
+    const startedAt = Date.now();
+    const summary = await sweepAutoReplyQueue();
 
-  console.info(
-    `[cron/auto-replies] ${summary.claimed} claimed, ${summary.sent} sent, ` +
-      `${summary.suppressed} suppressed, ${summary.requeued} requeued, ` +
-      `${summary.failed} failed, ${summary.errored} errored, ` +
-      `${Date.now() - startedAt}ms`,
-  );
+    console.info(
+      `[cron/auto-replies] ${summary.claimed} claimed, ${summary.sent} sent, ` +
+        `${summary.suppressed} suppressed, ${summary.requeued} requeued, ` +
+        `${summary.failed} failed, ${summary.errored} errored, ` +
+        `${Date.now() - startedAt}ms`,
+    );
 
-  // Counts only, never addresses: this response lands in a public repository's
-  // Actions log.
-  return json({ ok: true, ...summary });
+    // Counts only, never addresses: this response lands in a public repository's
+    // Actions log.
+    return json({ ok: true, ...summary });
+  });
 }

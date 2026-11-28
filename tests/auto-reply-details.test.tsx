@@ -141,8 +141,16 @@ describe("AutoReplyDetails — each line saves only itself", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
     });
-    expect(screen.getByRole("alert").textContent).toContain("Subject is too long");
-    expect(screen.getByRole("textbox", { name: "Subject" })).toBeTruthy();
+    // Alert regions are always mounted now (components/LiveRegion.tsx), so
+    // the empty one beside the on/off switch is there too.
+    const alert = screen.getAllByRole("alert").find((a) => a.textContent);
+    expect(alert?.textContent).toContain("Subject is too long");
+    const subject = screen.getByRole("textbox", { name: "Subject" });
+    // The error is attached to the field and the field has focus (28 Nov
+    // 2026): moving back to it reads why it failed.
+    expect(subject.getAttribute("aria-invalid")).toBe("true");
+    expect(subject.getAttribute("aria-describedby")?.split(" ")).toContain(alert?.id);
+    expect(document.activeElement).toBe(subject);
   });
 });
 

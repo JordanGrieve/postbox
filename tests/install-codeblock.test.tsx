@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import InstallView from "../components/InstallView";
+import { FORM_PLATFORMS } from "../lib/form-platforms";
 
 /**
  * The install page's snippets are collapsed until somebody asks for the rest.
@@ -359,7 +360,9 @@ describe("every control on the page has its own name", () => {
     const labels = [...document.querySelectorAll(".sti-mode")].map(
       (b) => b.getAttribute("aria-label") ?? "",
     );
-    expect(labels.filter((l) => /contact form/i.test(l))).toHaveLength(2);
+    // The contact form's two modes, plus one toggle per website builder in
+    // the picker in front of them (28 Nov 2026), each naming the form.
+    expect(labels.filter((l) => /contact form/i.test(l))).toHaveLength(2 + FORM_PLATFORMS.length);
     expect(labels.filter((l) => /newsletter|signup page/i.test(l))).toHaveLength(2);
   });
 });

@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { APP_URL, EMAIL_FROM_ADDRESS } from "./config";
 import { sendReplyEmail } from "./email";
+import { checkOutbound } from "./outbound-gate-store";
 import {
   confirmUrl,
   consentEvidence,
@@ -44,7 +45,9 @@ import { generateUnsubscribeToken } from "./tokens";
  * Consequences, accepted: confirmations send from EMAIL_FROM_ADDRESS on the
  * primary domain rather than the marketing subdomain, and they are not counted
  * or throttled by the campaign machinery. Both are correct for transactional
- * mail. The rate limits that bound the volume live at the endpoint.
+ * mail. The rate limits that bound the volume live at the endpoint, and since
+ * 28 Nov 2026 each send also asks checkOutbound — an operator's pause stops it,
+ * and on a trial it counts toward the day's cap.
  *
  * ── TENANCY ──
  *
@@ -154,6 +157,14 @@ export async function sendConfirmationEmail(input: {
   };
   const token = encodeConfirmToken(payload, input.secret);
   const url = confirmUrl(APP_URL, token);
+
+  // Asked like every other send (lib/outbound-gate-store.ts): an operator's
+  // pause, or a trial's spent day. Never billing — a confirmation that does
+  // not arrive is a signup that never completes. Skipped and logged by the
+  // gate; the response above us does not vary on it.
+  if (!(await checkOutbound(input.workspaceId, "confirmation")).ok) {
+    return { sent: false };
+  }
 
   try {
     const result = await sendReplyEmail({

@@ -164,8 +164,14 @@ describe("BusinessDetails — Change", () => {
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
     });
 
-    expect(screen.getByRole("alert").textContent).toContain("That is not a colour.");
-    expect(screen.getByRole("textbox", { name: "Business name" })).toBeTruthy();
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("That is not a colour.");
+    const field = screen.getByRole("textbox", { name: "Business name" });
+    // Attached to the field, and focus back on it (28 Nov 2026): Save had
+    // disabled itself and left the keyboard on <body>.
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(field.getAttribute("aria-describedby")?.split(" ")).toContain(alert.id);
+    expect(document.activeElement).toBe(field);
   });
 
   it("sends an empty string to clear an optional field", async () => {

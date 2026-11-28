@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { CAMPAIGN_TEMPLATES } from "../lib/campaign-templates";
 import { unfilledSlots } from "../lib/newsletter";
 
@@ -19,6 +21,26 @@ describe("the campaign templates", () => {
 
   it("has the one Jordan asked for", () => {
     expect(CAMPAIGN_TEMPLATES.map((t) => t.key)).toContain("next_drop");
+  });
+
+  it("covers the everyday emails a small business sends", () => {
+    // 28 Nov 2026, for the beta: three starting points was not enough.
+    const keys = CAMPAIGN_TEMPLATES.map((t) => t.key);
+    for (const k of ["offer", "roundup", "event", "notice", "back_in_stock", "seasonal", "thank_you"]) {
+      expect(keys).toContain(k);
+    }
+  });
+
+  it("lays the chips out in a row that wraps, so ten fit on a phone", () => {
+    // Ten 44px chips are wider than any phone. Without wrapping, the row
+    // runs off the side of the card at 320px (1.4.10).
+    const root = join(__dirname, "..");
+    const composer = readFileSync(join(root, "app/(dashboard)/newsletters/Composer.tsx"), "utf8");
+    const css = readFileSync(join(root, "app/newsletter.css"), "utf8");
+    const row = composer.match(/className="([^"]*)"\s+role="group"\s+aria-label="Start from a template"/);
+    expect(row?.[1]).toContain("nl-seg--wrap");
+    const rule = css.match(/\.nl-seg--wrap\s*\{([^}]*)\}/);
+    expect(rule?.[1]).toMatch(/flex-wrap:\s*wrap/);
   });
 
   it("has unique keys", () => {

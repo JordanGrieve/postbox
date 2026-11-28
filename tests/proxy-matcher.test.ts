@@ -47,6 +47,13 @@ describe("proxy matcher", () => {
     expect(runsProxy(path)).toBe(false);
   });
 
+  // An invite link carries its secret in the path (28 Nov 2026). Clerk's
+  // middleware can copy the current URL into a handshake redirect, so the
+  // proxy must never see it.
+  it("skips an invite link, whose URL carries a secret", () => {
+    expect(runsProxy(`/invite/${"0123456789abcdef".repeat(4)}`)).toBe(false);
+  });
+
   it.each([
     // The homepage sends a signed-in visitor to their inbox from the proxy.
     "/",
@@ -65,6 +72,10 @@ describe("proxy matcher", () => {
     "/termsheet",
     "/vs/gmailx",
     "/vs/outlookx",
+    // Only the one-segment link skips it.
+    "/invite",
+    "/invitex/abc",
+    "/invite/abc/def",
   ])("still runs on %s", (path) => {
     expect(runsProxy(path)).toBe(true);
   });

@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import MessageList from "@/components/mail/MessageList";
 import OnboardingChecklist from "@/components/mail/OnboardingChecklist";
 import OnboardingDismiss from "@/components/mail/OnboardingDismiss";
+import OnboardingNext from "@/components/mail/OnboardingNext";
 import { getOnboardingProgress } from "@/lib/onboarding-query";
 import { resolveViewer } from "@/lib/viewer";
 import { TICKETS_PAGE_SIZE } from "@/lib/data";
@@ -58,6 +59,7 @@ export default async function InboxPage({
   const shownPage = Math.min(page, pageCount);
   const rows = await listMailPage(workspaceId, view, shownPage);
   const now = new Date();
+  const setupOutstanding = Boolean(onboarding && !onboarding.complete);
 
   return (
     <>
@@ -68,6 +70,21 @@ export default async function InboxPage({
         page={shownPage}
         pageCount={pageCount}
         total={total}
+        /*
+          The checklist on a phone, where the pane below is not drawn: the
+          next step as one card at the top of the list (28 Nov 2026; until
+          then a phone never showed a setup step at all). Same condition and
+          same "Don't show this again" as the pane.
+        */
+        intro={
+          setupOutstanding && onboarding ? (
+            <div className="pbo-phone">
+              <OnboardingDismiss>
+                <OnboardingNext progress={onboarding} />
+              </OnboardingDismiss>
+            </div>
+          ) : undefined
+        }
       />
       {/*
         The empty thread pane is the only screen space genuinely doing nothing:

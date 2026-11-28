@@ -31,7 +31,7 @@ describe("the readiness checklist", () => {
     expect(steps.map((s) => s.label)).toEqual([
       "Draft saved",
       "Subscribers to send to (240 people)",
-      "Recipients queued (240)",
+      "Subscribers added (240)",
       "No placeholders left in the body",
       "Postal address on file",
     ]);

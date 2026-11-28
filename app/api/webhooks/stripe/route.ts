@@ -4,6 +4,12 @@ import { db } from "@/db";
 import { workspaces, type PlanState } from "@/db/schema";
 import { stripeClient } from "@/lib/stripe";
 import { planForPriceId } from "@/lib/stripe";
+import {
+  claimStripeEvent,
+  markStripeEventDone,
+  releaseStripeEvent,
+  type StripeEventClaim,
+} from "@/lib/stripe-events";
 
 /**
  * Stripe webhooks: the only thing that grants a paid plan.
@@ -25,15 +31,41 @@ import { planForPriceId } from "@/lib/stripe";
  * and log loudly: granting a plan on an unknown price is how a £12
  * subscription becomes Business access.
  *
- * ── IDEMPOTENCY ──
- * Stripe retries, and delivers events out of order. Every write here is a
- * full overwrite of the billing columns derived from the subscription's
- * CURRENT state, not an increment or an extension — so handling the same
- * event twice, or an old event after a new one, converges rather than
- * compounds. There is no "add a month" anywhere, deliberately.
+ * ── ONCE, AND IN ANY ORDER ──
+ * Stripe retries, and delivers events out of order. Two rules, since
+ * 28 Nov 2026:
+ *
+ *  1. Each event id is applied once. lib/stripe-events.ts claims the id
+ *     before the handler runs and stamps it after; a failure releases the
+ *     claim and answers 500, so Stripe's retry applies it then.
+ *  2. The event is a NOTIFICATION, not the data. Every event re-reads the
+ *     subscription from Stripe and applies what Stripe holds now — the
+ *     subscription events used to apply their own payload, so a delayed
+ *     "active" arriving after "canceled" re-activated an ended plan. Re-reading
+ *     over comparing `created`: created is whole seconds, and two updates in
+ *     one second would still be a coin toss.
+ *
+ * Every write is a full overwrite of the billing columns, never an increment
+ * or an extension, so even a re-run converges. There is no "add a month"
+ * anywhere, deliberately.
+ *
+ * ── NO INVOICE EVENTS ──
+ * The app reads plan, subscription status and current_period_end, all of
+ * them from the subscription. A renewal that moves the period, or a failed
+ * payment that makes it past_due, also sends customer.subscription.updated,
+ * which re-reads all three. An invoice handler would write the same columns
+ * from a second source and add a second ordering problem for nothing.
  */
 
 export const dynamic = "force-dynamic";
+
+/** The events this endpoint acts on. Everything else is acknowledged. */
+const HANDLED = new Set<string>([
+  "checkout.session.completed",
+  "customer.subscription.created",
+  "customer.subscription.updated",
+  "customer.subscription.deleted",
+]);
 
 export async function POST(req: Request): Promise<Response> {
   const stripe = stripeClient();
@@ -66,69 +98,132 @@ export async function POST(req: Request): Promise<Response> {
     return new Response("Bad signature", { status: 400 });
   }
 
+  // Everything else is acknowledged and ignored, and not recorded. Returning
+  // a non-2xx for an event we simply do not handle makes Stripe retry it
+  // forever and eventually disable the endpoint — taking the events we DO
+  // handle down with it.
+  if (!HANDLED.has(event.type)) return new Response("ok", { status: 200 });
+
+  let claim: StripeEventClaim;
   try {
-    switch (event.type) {
-      case "checkout.session.completed": {
-        const session = event.data.object;
-        const workspaceId = Number(session.client_reference_id);
-        const subscriptionId =
-          typeof session.subscription === "string"
-            ? session.subscription
-            : session.subscription?.id;
-
-        if (!Number.isInteger(workspaceId) || !subscriptionId) {
-          console.warn(
-            "[stripe-webhook] checkout.session.completed with no workspace or subscription",
-          );
-          break;
-        }
-
-        // Re-fetch rather than trusting the session's expanded shape: the
-        // subscription is the source of truth for period end and status, and
-        // a session can complete before the subscription is fully settled.
-        const sub = await stripe.subscriptions.retrieve(subscriptionId);
-        await applySubscription(workspaceId, sub);
-        break;
-      }
-
-      case "customer.subscription.created":
-      case "customer.subscription.updated":
-      case "customer.subscription.deleted": {
-        const sub = event.data.object;
-        // These arrive with no checkout session, which is why the workspace id
-        // is written into subscription metadata at checkout time.
-        const workspaceId = Number(sub.metadata?.workspaceId);
-        if (!Number.isInteger(workspaceId)) {
-          console.warn(
-            "[stripe-webhook] %s with no workspaceId in metadata (sub %s)",
-            event.type,
-            sub.id,
-          );
-          break;
-        }
-        await applySubscription(workspaceId, sub);
-        break;
-      }
-
-      default:
-        // Everything else is acknowledged and ignored. Returning a non-2xx for
-        // an event we simply do not handle makes Stripe retry it forever and
-        // eventually disable the endpoint — taking the events we DO handle
-        // down with it.
-        break;
-    }
+    claim = await claimStripeEvent(event.id, event.type);
   } catch (err) {
-    // 500 so Stripe retries. A transient database failure must not silently
-    // lose somebody's upgrade.
+    console.error(
+      "[stripe-webhook] could not record %s: %s",
+      event.id,
+      err instanceof Error ? err.message : "unknown",
+    );
+    return new Response("Handler error", { status: 500 });
+  }
+  if (claim === "done") return new Response("duplicate", { status: 200 });
+  // Another delivery is applying it right now. Not a 200: that one could
+  // still fail, and Stripe may take a 200 on any delivery as the event done.
+  if (claim === "busy") return new Response("In progress", { status: 409 });
+
+  try {
+    await applyEvent(stripe, event);
+  } catch (err) {
+    // 500 so Stripe retries, and the claim released so the retry is not
+    // mistaken for a duplicate. A transient database failure must not
+    // silently lose somebody's upgrade.
     console.error(
       "[stripe-webhook] handler failed for %s: %s",
       event.type,
       err instanceof Error ? err.message : "unknown",
     );
+    await releaseStripeEvent(event.id).catch((releaseErr: unknown) => {
+      // The claim goes stale on its own and the next delivery takes it over.
+      console.error("[stripe-webhook] could not release %s:", event.id, releaseErr);
+    });
     return new Response("Handler error", { status: 500 });
   }
 
+  try {
+    await markStripeEventDone(event.id);
+  } catch (err) {
+    // Applied, just not stamped. 200 all the same: a redelivery after the
+    // claim goes stale re-reads the subscription and writes the same thing.
+    console.error("[stripe-webhook] applied %s but could not stamp it:", event.id, err);
+  }
   return new Response("ok", { status: 200 });
+}
+
+/**
+ * Apply one handled event: find the workspace and the subscription it names,
+ * then write that subscription AS STRIPE HOLDS IT NOW. Throws to have the
+ * event retried.
+ */
+async function applyEvent(stripe: Stripe, event: Stripe.Event): Promise<void> {
+  switch (event.type) {
+    case "checkout.session.completed": {
+      const session = event.data.object;
+      const workspaceId = Number(session.client_reference_id);
+      const subscriptionId =
+        typeof session.subscription === "string"
+          ? session.subscription
+          : session.subscription?.id;
+
+      if (!Number.isInteger(workspaceId) || !subscriptionId) {
+        console.warn(
+          "[stripe-webhook] checkout.session.completed with no workspace or subscription",
+        );
+        return;
+      }
+
+      // Re-fetch rather than trusting the session's expanded shape: the
+      // subscription is the source of truth for period end and status, and
+      // a session can complete before the subscription is fully settled.
+      const sub = await currentSubscription(stripe, subscriptionId);
+      if (sub) await applySubscription(workspaceId, sub);
+      return;
+    }
+
+    case "customer.subscription.created":
+    case "customer.subscription.updated":
+    case "customer.subscription.deleted": {
+      // The payload is a snapshot from when the event was created, which may
+      // be older than one already applied. Only its id is used.
+      const sub = await currentSubscription(stripe, event.data.object.id);
+      if (!sub) return;
+      // These arrive with no checkout session, which is why the workspace id
+      // is written into subscription metadata at checkout time.
+      const workspaceId = Number(sub.metadata?.workspaceId);
+      if (!Number.isInteger(workspaceId)) {
+        console.warn(
+          "[stripe-webhook] %s with no workspaceId in metadata (sub %s)",
+          event.type,
+          sub.id,
+        );
+        return;
+      }
+      await applySubscription(workspaceId, sub);
+      return;
+    }
+
+    default:
+      return;
+  }
+}
+
+/**
+ * The subscription as Stripe holds it now. A canceled subscription is still
+ * returned (status "canceled"), which is how an ending is applied. Null only
+ * when Stripe has no such subscription at all, which retrying cannot change;
+ * anything else throws so the event is retried.
+ */
+async function currentSubscription(
+  stripe: Stripe,
+  id: string,
+): Promise<Stripe.Subscription | null> {
+  try {
+    return await stripe.subscriptions.retrieve(id);
+  } catch (err) {
+    if ((err as { code?: unknown } | null)?.code === "resource_missing") {
+      console.warn("[stripe-webhook] subscription %s no longer exists at Stripe", id);
+      return null;
+    }
+    throw err;
+  }
 }
 
 /**
@@ -149,10 +244,22 @@ async function applySubscription(
     dashboard) ending would drop a paying workspace to trial while the first
     was still being charged. In the WHERE rather than read-then-write, so two
     events racing cannot both pass a check that was true a moment ago.
+
+    ── AN ENDING ONLY ENDS ITS OWN ──
+    "No subscription yet" lets a NEW subscription be adopted. It must not let
+    an ENDED one be applied: once an ending has been written the workspace
+    holds no subscription, an operator may then comp it from the console, and
+    Stripe retrying any event for the old subscription would re-read it as
+    canceled and put the comped workspace back on trial (review, 28 Nov
+    2026). An ended subscription is written only where it is still the one
+    held; anywhere else there is nothing of it left to undo.
   */
+  const ended = sub.status === "canceled" || sub.status === "incomplete_expired";
   const owns = and(
     eq(workspaces.id, workspaceId),
-    or(isNull(workspaces.stripeSubscriptionId), eq(workspaces.stripeSubscriptionId, sub.id)),
+    ended
+      ? eq(workspaces.stripeSubscriptionId, sub.id)
+      : or(isNull(workspaces.stripeSubscriptionId), eq(workspaces.stripeSubscriptionId, sub.id)),
   );
 
   const item = sub.items.data[0];
@@ -181,8 +288,8 @@ async function applySubscription(
   // clock is NOT reset — trialStartedAt is untouched — so a lapsed customer
   // does not receive a fresh fortnight by cancelling. lib/trial.ts will find
   // that trial long expired and block sending, which is correct: they had the
-  // trial, then they paid, then they stopped.
-  const ended = sub.status === "canceled" || sub.status === "incomplete_expired";
+  // trial, then they paid, then they stopped. (`ended` is decided above,
+  // where it also narrows which workspace an ending may touch.)
 
   // `current_period_end` lives on the subscription ITEM in recent API
   // versions, not on the subscription. Reading it off the wrong object yields

@@ -239,6 +239,20 @@
       "when": 1795384063844,
       "tag": "0033_bug_reports",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1795876243976,
+      "tag": "0034_beta_readiness",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1795893296236,
+      "tag": "0035_invite_links_consent_backstop",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { json } from "@/lib/http";
 import { authorizeCronRequest, CRON_SECRET_ENV } from "@/lib/campaign-cron";
+import { withCronMonitor } from "@/lib/cron-monitor";
 import { listWorkspaceSummaries } from "@/lib/data";
 import {
   listSendingCampaigns,
@@ -15,6 +16,7 @@ import { verifyAdminActionLog } from "@/lib/admin-audit";
 import { adminChainAlert, describeAdminChain } from "@/lib/admin-actions-chain";
 import { POSTBOX_CONTACT_KEY } from "@/lib/config";
 import { contactFormAlert, contactFormState, type ContactFormState } from "@/lib/forms";
+import { sendTrialReminders, type TrialReminderRun } from "@/lib/trial-reminder-store";
 
 /**
  * GET /api/cron/health — the daily "is anything broken?" sweep.
@@ -54,6 +56,14 @@ export async function GET(req: Request) {
     return json({ error: auth.error }, { status: auth.status });
   }
 
+  // A Sentry check-in around the check, after the secret and never before:
+  // a stranger's request must not count as a run. The monitoring job is the
+  // one that most needs watching — nothing else would say it had stopped.
+  // lib/cron-monitor.ts.
+  return withCronMonitor("health", runHealthCheck);
+}
+
+async function runHealthCheck(): Promise<Response> {
   const now = new Date();
   const [workspaces, sending, unconfirmed, purgedTrash, pruned] = await Promise.all([
     listWorkspaceSummaries(),
@@ -201,6 +211,31 @@ export async function GET(req: Request) {
     Sentry.captureMessage("Could not check whether /contact can deliver", "warning");
   }
 
+  /*
+    ── TRIAL-ENDING NOTICES (28 Nov 2026) ──
+    Seven days and one day before a trial ends, the client is emailed; until
+    then only the in-app banner said so. On this job because it is the daily
+    one, so no new schedule. Once per milestone per trial end date, never to
+    a paid or comped workspace (lib/trial-reminder.ts). A failure here is
+    logged and reported, and never stops the health check.
+  */
+  let trialReminders: TrialReminderRun | "unchecked" = "unchecked";
+  try {
+    trialReminders = await sendTrialReminders(workspaces, now);
+    console.info(
+      "[cron/health] trial notices: %d due, %d sent, %d failed",
+      trialReminders.due,
+      trialReminders.sent,
+      trialReminders.failed,
+    );
+    if (trialReminders.failed > 0) {
+      Sentry.captureMessage("Some trial-ending notices could not be sent", "warning");
+    }
+  } catch (err) {
+    console.error("[cron/health] could not send trial notices:", err);
+    Sentry.captureMessage("Could not send trial-ending notices", "warning");
+  }
+
   for (const alert of report.alerts) {
     // withScope, not setTag on the global scope: these run in a loop, and a
     // tag set globally would leak from one alert onto the next.
@@ -255,6 +290,7 @@ export async function GET(req: Request) {
     unconfirmedStamped: unconfirmed.stamped,
     purgedFromTrash: purgedTrash.purged,
     contactForm,
+    trialReminders,
     alerts: report.alerts.map((a) => ({
       kind: a.kind,
       level: a.level,

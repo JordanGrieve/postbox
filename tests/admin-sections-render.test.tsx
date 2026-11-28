@@ -24,6 +24,8 @@ import {
 import { RequestsSection } from "../app/(admin)/admin/requests-section";
 import type { AccessRequest, BugReport } from "../db/schema";
 import { BugReportsSection } from "../app/(admin)/admin/bug-reports-section";
+import { SubscriberImportsCard } from "../app/(admin)/admin/imports-section";
+import type { SubscriberImportRow } from "../lib/subscriber-import-store";
 
 /**
  * Every pane of the admin console renders.
@@ -149,12 +151,16 @@ const workspace = (over: Partial<WorkspaceSummary> = {}): WorkspaceSummary =>
     // Single opt-in, the platform default. The console can put a workspace
     // back on confirmation; see the drawer.
     requireSignupConfirmation: false,
+    sendingPausedAt: null,
+    sendingPausedReason: null,
     trialStartedAt: ago(2000),
     createdAt: ago(2000),
     openCount: 3,
     totalCount: 24,
     ownerEmail: "hello@opendoorbakery.co.uk",
     pending: false,
+    inviteExpired: false,
+    memberCount: 1,
     firstTicketAt: ago(1800),
     lastTicketAt: ago(30),
     ...over,
@@ -168,6 +174,7 @@ const accounts = [
     name: "Riverside Framing & Restoration Company",
     ownerEmail: "INVITE_pending@riverside-framing-and-restoration.co.uk",
     pending: true,
+    memberCount: 0,
     plan: "trial",
     subscriptionStatus: null,
     openCount: 0,
@@ -430,7 +437,53 @@ const panes: Record<string, React.ReactElement> = {
           gates={gates}
         />
       ),
+      // The card under Deliverability. Its own entry so the browser harness
+      // writes it and the every-pane check renders it.
+      imports: (
+        <SubscriberImportsCard
+          imports={
+            [
+              {
+                id: 1,
+                workspaceId: 42,
+                workspaceName: "Open Door Bakery",
+                actorEmail: "owner@opendoorbakery.co.uk",
+                byOperator: false,
+                fileName: "subscribed_members_export_2a9f.csv",
+                sourceTool: "mailchimp",
+                sourceDetail: null,
+                rowsInFile: 1240,
+                newCount: 1184,
+                importedCount: 1184,
+                skipped: 56,
+                createdAt: ago(30),
+                completedAt: ago(30),
+              },
+            ] satisfies SubscriberImportRow[]
+          }
+        />
+      ),
 };
+
+describe("the Overview pane, with a workspace's sending paused", () => {
+  it("lists it in an alarm card with when and why, and says nothing when none is", () => {
+    const paused = workspace({
+      id: 9,
+      name: "Scripted Signups Ltd",
+      sendingPausedAt: new Date("2026-11-27T10:15:00Z"),
+      sendingPausedReason: "Signup endpoint fed a bought list",
+    });
+    const html = renderToStaticMarkup(
+      <OverviewSection accounts={[...accounts, paused]} gates={gates} />,
+    );
+    expect(html).toContain("Sending paused for 1 workspace");
+    expect(html).toContain("Scripted Signups Ltd");
+    expect(html).toContain("Signup endpoint fed a bought list");
+
+    const calm = renderToStaticMarkup(panes.overview);
+    expect(calm).not.toContain("Sending paused");
+  });
+});
 
 describe("the Requests pane", () => {
   // Short on purpose, so it is checked here rather than against the
@@ -492,6 +545,60 @@ describe("the Bug reports pane", () => {
     expect(html).toContain("Recently fixed");
     expect(html).toContain("no workspace");
     expect(html).toContain(">Reopen<");
+  });
+});
+
+describe("the Imported lists card (Deliverability)", () => {
+  const row = (over: Partial<SubscriberImportRow>) =>
+    ({
+      id: 1,
+      workspaceId: 42,
+      workspaceName: "Open Door Bakery",
+      actorEmail: "owner@opendoorbakery.co.uk",
+      byOperator: false,
+      fileName: "subscribed_members_export_2a9f.csv",
+      sourceTool: "mailchimp",
+      sourceDetail: null,
+      rowsInFile: 1240,
+      newCount: 1184,
+      importedCount: 1184,
+      skipped: 56,
+      createdAt: new Date("2026-11-27T10:31:00Z"),
+      completedAt: new Date("2026-11-27T10:31:04Z"),
+      ...over,
+    }) satisfies SubscriberImportRow;
+
+  it("says plainly when nothing has been imported", () => {
+    const html = renderToStaticMarkup(<SubscriberImportsCard imports={[]} />);
+    expect(html).toContain("Imported lists");
+    expect(html).toContain("No lists imported yet.");
+  });
+
+  it("shows when, whose, how many, and who vouched for it", () => {
+    const html = renderToStaticMarkup(
+      <SubscriberImportsCard
+        imports={[
+          row({}),
+          row({
+            id: 2,
+            workspaceName: null,
+            sourceTool: "other",
+            sourceDetail: "A paper sign-up sheet",
+            byOperator: true,
+            actorEmail: "ops@postbox.example",
+            importedCount: 400,
+            completedAt: null,
+          }),
+        ]}
+      />,
+    );
+    expect(html).toContain("27 Nov 2026, 10:31 UTC");
+    expect(html).toContain("Open Door Bakery");
+    expect(html).toContain("Mailchimp, subscribed_members_export_2a9f.csv, by owner@opendoorbakery.co.uk");
+    expect(html).toContain("#42");
+    expect(html).toContain("400 of 1,184, did not finish");
+    expect(html).toContain("A paper sign-up sheet");
+    expect(html).toContain("(Postbox)");
   });
 });
 

@@ -16,6 +16,8 @@ import {
   type TemplateKey,
 } from "./newsletter";
 import type { CampaignProduct } from "@/db/schema";
+import type { OutboundRefusal } from "./outbound-gate";
+import { checkOutbound } from "./outbound-gate-store";
 import { resolveSigningSecret } from "./subscribe-store";
 import { suppressAddress } from "./suppressions";
 import {
@@ -163,6 +165,14 @@ export async function upsertWelcomeEmail(
 
 export type WelcomeSendResult =
   | { sent: true }
+  /**
+   * The workspace may not send it right now: an operator's pause, a trial
+   * that has ended or hit a ceiling, a plan without newsletters, this month's
+   * allowance spent, or a trial's day spent. `message` is the account
+   * holder's wording, for /api/welcome/test; the public signup paths must not
+   * vary on it.
+   */
+  | { sent: false; reason: "not_allowed"; refusal: OutboundRefusal; message: string }
   | {
       sent: false;
       reason:
@@ -184,13 +194,24 @@ export type WelcomeSendResult =
     };
 
 /**
- * Send the welcome, if this workspace has one turned on.
+ * Send the welcome, if this workspace has one turned on and may send.
  *
  * BEST EFFORT, and the caller must not vary its HTTP response on the result —
  * same rule as the confirmation email. The subscription is already recorded;
  * a welcome that fails to send is a missing nicety, not a failed signup, and
  * reporting it to the browser would tell a prober whether an address is on a
  * list.
+ *
+ * ── IT STOPS FOR BILLING NOW ──
+ * It used to be the one piece of marketing mail that was never blocked: one
+ * message, to one person, who had just asked for it. That holds for a real
+ * signup and not for a scraped list pushed through a public endpoint, and the
+ * content is our-domain marketing either way. So since 28 Nov 2026 (Jordan's
+ * call) it asks checkOutbound like everything else — an ended trial, a plan
+ * with no newsletter, a spent allowance, a trial's spent day or an operator's
+ * pause all skip it, the subscriber is kept, and the newsletter overview says
+ * the welcome is not going out. It counts toward the month's usage like any
+ * other send, through sendReplyEmail.
  *
  * Every refusal is named rather than collapsed into a boolean, because
  * "disabled" and "no postal address" need very different things doing about
@@ -246,6 +267,20 @@ export async function sendWelcomeEmail(input: {
   // link that does not work is the one defect in a marketing email that is
   // never acceptable. Refuse rather than send a dead link.
   if (!secret) return { sent: false, reason: "no_secret" };
+
+  // Last of the refusals, right before the send, because it takes a slot of
+  // the day's count: a welcome refused for a missing address above must not
+  // spend one. Never throws (it refuses instead), so the subscription cannot
+  // be affected by it.
+  const verdict = await checkOutbound(input.workspaceId, "welcome");
+  if (!verdict.ok) {
+    return {
+      sent: false,
+      reason: "not_allowed",
+      refusal: verdict.refusal,
+      message: verdict.message,
+    };
+  }
 
   const brand: Brand = {
     ...NO_BRAND,

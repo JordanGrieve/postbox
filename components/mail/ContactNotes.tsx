@@ -1,8 +1,15 @@
 "use client";
 
 import { useRef, useState } from "react";
-import type { ContactNoteDTO } from "./types";
+import type { ContactNoteDTO, NoteResult } from "./types";
 import { MAX_NOTE_LENGTH } from "@/lib/contact-notes";
+import ConfirmButton from "@/components/ConfirmButton";
+import LiveRegion from "@/components/LiveRegion";
+
+const OFFLINE: NoteResult = {
+  ok: false,
+  error: "Couldn’t reach Postbox. Check your connection and try again.",
+};
 
 /**
  * Internal notes about a customer, in the contact rail.
@@ -40,11 +47,14 @@ export default function ContactNotes({
   contactEmail: string;
   notes: ContactNoteDTO[];
   /** Server action: addContactNoteAction */
-  onAdd: (formData: FormData) => void;
+  onAdd: (formData: FormData) => Promise<NoteResult>;
   /** Server action: deleteContactNoteAction */
-  onDelete: (formData: FormData) => void;
+  onDelete: (formData: FormData) => Promise<NoteResult>;
 }) {
   const formRef = useRef<HTMLFormElement>(null);
+  const boxRef = useRef<HTMLTextAreaElement>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   /*
     The button appears once there is something to save.
 
@@ -64,14 +74,29 @@ export default function ContactNotes({
       <form
         ref={formRef}
         className="pbn-form"
-        action={(formData) => {
-          onAdd(formData);
-          setDraft("");
-          // Optimistic only about the TEXTAREA, never about the list. If the
-          // action refuses the note the box is empty and the note is gone,
-          // which is annoying; a list that shows a note the database rejected
-          // is worse, because somebody relies on it being there.
-          formRef.current?.reset();
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (saving) return;
+          /*
+            ── THE BOX CLEARS ONLY ONCE THE NOTE IS SAVED ──
+            It cleared on submit until 28 Nov 2026, before the action had
+            answered, so a refused note (too long, a session that had ended)
+            was gone from the box and nothing said why. The list is still
+            never optimistic — it is what the server sends back — but the
+            words stay where they were typed until they are safe.
+          */
+          const formData = new FormData(e.currentTarget);
+          setSaving(true);
+          setError(null);
+          const result = await onAdd(formData).catch(() => OFFLINE);
+          setSaving(false);
+          if (result.ok) {
+            setDraft("");
+            formRef.current?.reset();
+          } else {
+            setError(result.error);
+            boxRef.current?.focus();
+          }
         }}
       >
         <input type="hidden" name="contactEmail" value={contactEmail} />
@@ -84,18 +109,24 @@ export default function ContactNotes({
           what tells somebody the box is for more than "rang her Tuesday".
         */}
         <textarea
+          ref={boxRef}
           className="pbn-input"
           name="body"
           rows={2}
           maxLength={MAX_NOTE_LENGTH}
           placeholder="Allergies, usual order, what you agreed on the phone…"
           aria-label="Add a note about this customer"
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? "pbn-note-error" : undefined}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
         />
+        <LiveRegion kind="alert" id="pbn-note-error" className="pbm-rail-warn">
+          {error}
+        </LiveRegion>
         {hasDraft && (
-          <button className="pbn-add" type="submit">
-            Save note
+          <button className="pbn-add" type="submit" aria-disabled={saving || undefined}>
+            {saving ? "Saving…" : "Save note"}
           </button>
         )}
       </form>
@@ -117,23 +148,43 @@ export default function ContactNotes({
                 the people who can read every customer's messages.
               */}
               <p className="pbn-body">{n.body}</p>
-              <p className="pbn-meta">
+              {/* A div: a <form> or a <dialog> inside a <p> is invalid
+                  HTML, and the parser closes the <p> early. */}
+              <div className="pbn-meta">
                 <span>{n.authorLabel}</span>
                 <span aria-hidden> · </span>
                 <time dateTime={n.createdAtIso}>
                   {formatNoteDate(n.createdAtIso)}
                 </time>
-                <form action={onDelete} className="pbn-del-form">
-                  <input type="hidden" name="noteId" value={n.id} />
-                  <button
-                    className="pbn-del"
-                    type="submit"
-                    aria-label="Delete this note"
+                {/* Asks first (3.3.6; 28 Nov 2026 review): a note is
+                    somebody's handwriting and there is no undo. */}
+                <span className="pbn-del-form">
+                  <ConfirmButton
+                    label="Delete"
+                    ariaLabel="Delete this note"
+                    buttonClassName="pbn-del"
+                    title="Delete this note?"
+                    confirmText="Delete note"
+                    closeLabel="Close delete this note"
+                    fields={{ noteId: n.id }}
+                    action={async (formData) => {
+                      const result = await onDelete(formData).catch(() => OFFLINE);
+                      if (result.ok) {
+                        setError(null);
+                        // The row this focus came from is going.
+                        boxRef.current?.focus();
+                      } else {
+                        setError(result.error);
+                      }
+                    }}
                   >
-                    Delete
-                  </button>
-                </form>
-              </p>
+                    <p>
+                      It is removed for everyone on your team, and it can’t be
+                      brought back.
+                    </p>
+                  </ConfirmButton>
+                </span>
+              </div>
             </li>
           ))}
         </ul>

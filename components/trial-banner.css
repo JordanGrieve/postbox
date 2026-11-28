@@ -114,6 +114,12 @@
 
 .pbt-cta {
   flex: none;
+  /* 44px (2.5.5): it was about 30, and since 28 Nov 2026 it is also the only
+     way out of the sending-paused banner — the mailto to Postbox. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--tap-min, 44px);
   padding: 6px 14px;
   border-radius: 9px;
   font-size: 0.8125rem;

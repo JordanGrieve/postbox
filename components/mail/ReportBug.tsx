@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import Modal from "@/components/Modal";
+import LiveRegion from "@/components/LiveRegion";
 
 /**
  * "Report a bug", above Sign out in the account menu (Jordan, 22 Nov 2026).
@@ -18,10 +19,11 @@ import Modal from "@/components/Modal";
  */
 
 export function ReportBugItem({ onSelect }: { onSelect: () => void }) {
+  // A plain button since 28 Nov 2026: the account menu is a disclosure, not
+  // an ARIA menu (see MailNavShell), so its rows carry no menuitem role.
   return (
     <button
       type="button"
-      role="menuitem"
       className="pbm-menu-item"
       aria-haspopup="dialog"
       onClick={onSelect}
@@ -37,6 +39,20 @@ export default function ReportBugModal({ open, onClose }: { open: boolean; onClo
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
+  const doneRef = useRef<HTMLButtonElement>(null);
+  const fieldRef = useRef<HTMLTextAreaElement>(null);
+
+  /*
+    ── THE SENT STATE ──
+    Sending swaps the form for "Done", and the focused Send button goes with
+    it. Until 28 Nov 2026 the thank-you also mounted in that same render
+    with role="status" on it, so a screen reader heard neither: focus fell to
+    the dialog and the region was new rather than changed. The region below
+    is always in the dialog now, and focus is put on Done.
+  */
+  useEffect(() => {
+    if (sent) doneRef.current?.focus();
+  }, [sent]);
 
   function close() {
     onClose();
@@ -53,6 +69,7 @@ export default function ReportBugModal({ open, onClose }: { open: boolean; onClo
     e.preventDefault();
     setSending(true);
     setError(null);
+    let failure: string | null = null;
     try {
       const res = await fetch("/api/bug-reports", {
         method: "POST",
@@ -61,47 +78,54 @@ export default function ReportBugModal({ open, onClose }: { open: boolean; onClo
       });
       const data: { ok?: boolean; error?: string } = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
-        setError(data.error ?? "That didn’t send. Please try again.");
+        failure = data.error ?? "That didn’t send. Please try again.";
       } else {
         setSent(true);
       }
     } catch {
-      setError("That didn’t send. Check your connection and try again.");
+      failure = "That didn’t send. Check your connection and try again.";
     } finally {
       setSending(false);
+    }
+    if (failure) {
+      setError(failure);
+      // Back to the field the error is about (it is described by it).
+      fieldRef.current?.focus();
     }
   }
 
   return (
     <Modal open={open} onClose={close} title="Report a bug" closeLabel="Close report a bug" size="sm">
+      <LiveRegion className="pbm-bug-done">
+        {sent ? "Thanks, that’s been sent. We’ll look into it." : null}
+      </LiveRegion>
       {sent ? (
         <div className="pbm-bug">
-          <p className="pbm-bug-done" role="status">
-            Thanks, that’s been sent. We’ll look into it.
-          </p>
-          <button type="button" className="stg-button stg-button--wide" onClick={close}>
+          <button ref={doneRef} type="button" className="stg-button stg-button--wide" onClick={close}>
             Done
           </button>
         </div>
       ) : (
-        <form className="pbm-bug" onSubmit={submit}>
+        <form className="pbm-bug" onSubmit={submit} noValidate>
           <label className="pbm-bug-label" htmlFor="pbm-bug-message">
             What went wrong?
           </label>
           <textarea
             id="pbm-bug-message"
+            ref={fieldRef}
+            name="message"
             className="pbn-input pbm-bug-input"
             rows={5}
             maxLength={2000}
             required
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? "pbm-bug-error" : undefined}
             value={message}
             onChange={(e) => setMessage(e.target.value)}
           />
-          {error && (
-            <p className="pbm-bug-error" role="alert">
-              {error}
-            </p>
-          )}
+          <LiveRegion kind="alert" id="pbm-bug-error" className="pbm-bug-error">
+            {error}
+          </LiveRegion>
           <button
             type="submit"
             className="stg-button stg-button--wide"

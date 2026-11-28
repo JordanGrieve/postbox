@@ -31,7 +31,9 @@ import { join } from "node:path";
 import MessageList from "../components/mail/MessageList";
 import ContactRail from "../components/mail/ContactRail";
 import OnboardingChecklist from "../components/mail/OnboardingChecklist";
+import OnboardingNext from "../components/mail/OnboardingNext";
 import Thread from "../components/mail/Thread";
+import ReportBugModal from "../components/mail/ReportBug";
 /*
   ── THE FIXTURES ARE TYPED, AND THAT IS THE POINT ──
   These were all `as never`, which switches off the one check that would have
@@ -47,7 +49,7 @@ import Thread from "../components/mail/Thread";
 import type { MailRow, ContactCard } from "../components/mail/types";
 import type { TicketDTO, MessageDTO } from "../lib/serialize";
 import type { OnboardingProgress, OnboardingStep } from "../lib/onboarding";
-import type { ContactNoteDTO } from "../components/mail/types";
+import type { ContactNoteDTO, NoteResult } from "../components/mail/types";
 
 /**
  * Every client-facing mail view renders.
@@ -173,6 +175,7 @@ const steps = [
       done: true,
       href: "/settings/install",
       optional: false,
+      address: "open-door-bakery-k3f9@inbound.postbox.help",
     },
     {
       id: "first_reply",
@@ -210,7 +213,23 @@ const progress = {
   next: steps[2]!,
 } satisfies OnboardingProgress;
 
+/*
+  A brand-new workspace on a phone (28 Nov 2026): the first step is next, so
+  the card at the top of the list carries the Postbox address with its copy
+  button. The phone never drew a setup step before this card.
+*/
+const firstStep = { ...steps[0]!, done: false } satisfies OnboardingStep;
+const fresh = {
+  steps: [firstStep, ...steps.slice(1).map((s) => ({ ...s, done: false }))],
+  done: 0,
+  total: 4,
+  complete: false,
+  next: firstStep,
+} satisfies OnboardingProgress;
+
 const noop = () => {};
+// The note actions answer with a NoteResult since 28 Nov 2026.
+const noteAction = async (): Promise<NoteResult> => ({ ok: true });
 
 /*
   The simple inbox (18 Nov 2026): the list on its two tabs, an empty list,
@@ -248,14 +267,33 @@ const views: Record<string, React.ReactElement> = {
       total={0}
     />
   ),
+  /* The phone's setup card above an empty list, as app/(dashboard)/inbox
+     puts it there (without OnboardingDismiss, which draws nothing on the
+     server until the browser has read the dismissal). Sweep it at 375px:
+     above 768px it is display:none by design. */
+  "inbox-setup-phone": (
+    <MessageList
+      rows={[]}
+      view="inbox"
+      counts={{ toReply: 0, done: 0 }}
+      page={1}
+      pageCount={1}
+      total={0}
+      intro={
+        <div className="pbo-phone">
+          <OnboardingNext progress={fresh} />
+        </div>
+      }
+    />
+  ),
   rail: (
     <ContactRail
       contact={contact}
       state="open"
       onClose={noop}
       notes={notes}
-      addNote={noop}
-      deleteNote={noop}
+      addNote={noteAction}
+      deleteNote={noteAction}
     />
   ),
   /* In the pane the inbox page puts it in (app/(dashboard)/inbox/page.tsx):
@@ -273,11 +311,18 @@ const views: Record<string, React.ReactElement> = {
       fromAddress="hello@opendoorbakery.co.uk"
       contact={contact}
       notes={notes}
-      addNote={noop}
-      deleteNote={noop}
+      addNote={noteAction}
+      deleteNote={noteAction}
       backHref="/inbox"
     />
   ),
+  /*
+    A modal OPEN, heading and cross included (28 Nov 2026): Modal draws its
+    head only while `open` is true, and no harness had ever passed it, so
+    the shared modal's title and close button had never been measured.
+    The writer below adds the dialog's open attribute, as for the others.
+  */
+  "report-bug": <ReportBugModal open onClose={noop} />,
 };
 
 function page(title: string, body: string) {
@@ -361,6 +406,13 @@ describe("every client-facing mail view renders", () => {
       ["thread", "Reply to Margarethe"],
       ["rail", "Wholesale customer"],
       ["onboarding", "Switch on an out-of-hours reply"],
+      ["inbox-setup-phone", "open-door-bakery-k3f9@inbound.postbox.help"],
+      ["inbox-setup-phone", 'href="/getting-started"'],
+      ["inbox-setup-phone", "0 of 4 done"],
+      // Open: the heading and the cross, not only the form.
+      ["report-bug", ">Report a bug</h2>"],
+      ["report-bug", 'aria-label="Close report a bug"'],
+      ["report-bug", "What went wrong?"],
     ];
     for (const [view, text] of pairs) {
       expect(

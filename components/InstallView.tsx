@@ -2,6 +2,7 @@ import CopyButton from "./CopyButton";
 import InstallCodeBlock from "./InstallCodeBlock";
 import InstallModes from "./InstallModes";
 import { highlight, type Language } from "../lib/highlight";
+import { FORM_PLATFORMS } from "../lib/form-platforms";
 
 /**
  * The Install tab.
@@ -62,10 +63,21 @@ export default function InstallView({
 }) {
   const endpoint = `${appUrl}/api/tickets/${apiKey}`;
 
+  /*
+    This markup ships to the client's own customers, on the client's site.
+    Until 28 Nov 2026 it had placeholders and nothing else: no <label>, so a
+    screen reader announced three unnamed fields once anything was typed,
+    and no autocomplete, so a phone could not fill a name or address it
+    already knows (1.3.1, 1.3.5, 3.3.2). Each field now has a visible label
+    tied to it by id, and the two personal fields say what they hold.
+  */
   const snippetA = `<form action="${endpoint}" method="POST">
-  <input name="name" placeholder="Your name" required />
-  <input name="email" type="email" placeholder="you@example.com" required />
-  <textarea name="message" placeholder="How can we help?" required></textarea>
+  <label for="pb-name">Your name</label>
+  <input id="pb-name" name="name" autocomplete="name" required />
+  <label for="pb-email">Email address</label>
+  <input id="pb-email" name="email" type="email" autocomplete="email" required />
+  <label for="pb-message">How can we help?</label>
+  <textarea id="pb-message" name="message" rows="5" required></textarea>
   <button type="submit">Send</button>
 </form>`;
 
@@ -156,6 +168,73 @@ integration, however well the submission works.
     requireSignupConfirmation,
   );
 
+  /*
+    The two ways to wire up a form somebody can edit: the AI prompt, and the
+    form's own action. Shown under "Other or not sure" in the builder picker
+    below, since neither works on a Wix or Squarespace form.
+  */
+  const contactModes = (
+    <InstallModes
+      initial="ai"
+      options={[
+        {
+          value: "ai",
+          text: "✨ AI prompt (recommended)",
+          label: "AI prompt (recommended) — for your contact form",
+        },
+        {
+          value: "a",
+          text: "No code",
+          label: "No code — point your contact form at Postbox",
+        },
+      ]}
+      panels={{
+        ai: (
+          <>
+            <p className="sti-help">
+              Paste this into Claude, ChatGPT, Cursor or whatever built
+              your site. It carries your endpoint and tells the assistant
+              to wire up the form you already have — keeping your own
+              markup, classes and styling exactly as they are.
+            </p>
+            <Code code={snippetAI} name="the contact form prompt" collapsible />
+          </>
+        ),
+        a: (
+          <>
+            <p className="sti-help">
+              No JavaScript, nothing to install: point your form&apos;s
+              action at this endpoint. Your page is untouched, but the
+              visitor leaves it — they land on a Postbox confirmation page
+              after pressing send.
+            </p>
+            <Code code={snippetA} name="the contact form snippet" language="html" />
+          </>
+        ),
+      }}
+    />
+  );
+
+  /*
+    One panel per website builder (lib/form-platforms.ts). Each is a short
+    numbered list ending in how to check it worked; "Other" carries the two
+    modes above as well.
+  */
+  const platformPanels = Object.fromEntries(
+    FORM_PLATFORMS.map((p) => [
+      p.id,
+      <div className="sti-platform" key={p.id}>
+        <ol className="sti-steps">
+          {p.steps.map((s) => (
+            <li key={s}>{s}</li>
+          ))}
+          <li>{p.check}</li>
+        </ol>
+        {p.id === "other" && contactModes}
+      </div>,
+    ]),
+  );
+
   // Above both newsletter panels. Rendered into each, since the mode toggle
   // sits above it and the panel below it.
   const newsletterHelp = (
@@ -192,6 +271,27 @@ integration, however well the submission works.
         </p>
 
         {/*
+          ── Your Postbox address ── (28 Nov 2026)
+
+          First, because it already works: every workspace can receive mail
+          the moment it exists. The checklist's first step is "send yourself
+          a test enquiry" and its "Do it" lands here, which until now put the
+          address in section 3 under "(optional)".
+        */}
+        <Section title="1 · Your Postbox address">
+          <p className="sti-help">
+            Anything sent to this address arrives in your inbox as a
+            conversation. Send it a test email from your phone to see it work.
+          </p>
+          <Field
+            value={inboundEmail}
+            copyLabel="Copy address"
+            copyOf="your Postbox address"
+            mono
+          />
+        </Section>
+
+        {/*
           ── Connect your form ──
 
           TWO modes, and the pasteable JavaScript one is deliberately gone.
@@ -215,49 +315,71 @@ integration, however well the submission works.
           this without hiring somebody. It touches nothing on their page at all;
           its one cost is the confirmation page, which the label now states
           outright instead of calling it "tidy".
+
+          ── AND A BUILDER PICKER IN FRONT OF THEM, 28 NOV 2026 ──
+          Neither mode works on a Wix or Squarespace form, which the owner
+          cannot edit. Each builder now has its own short steps, built on the
+          form's notification email (lib/form-platforms.ts says why). The two
+          modes live under "Other or not sure", which is where the page opens,
+          so somebody who skips the picker sees what was here before.
         */}
-        <Section title="1 · Connect your contact form">
-          {/* Both panels share one shape — a paragraph, then a code block —
-              so switching mode keeps the same block and only swaps its text,
-              as it did when this was one component with a ternary. */}
+        <Section title="2 · Connect your contact form">
+          <h3 className="sti-sub-title">What is your website built with?</h3>
           <InstallModes
-            initial="ai"
-            options={[
-              {
-                value: "ai",
-                text: "✨ AI prompt (recommended)",
-                label: "AI prompt (recommended) — for your contact form",
-              },
-              {
-                value: "a",
-                text: "No code",
-                label: "No code — point your contact form at Postbox",
-              },
-            ]}
-            panels={{
-              ai: (
-                <>
-                  <p className="sti-help">
-                    Paste this into Claude, ChatGPT, Cursor or whatever built
-                    your site. It carries your endpoint and tells the assistant
-                    to wire up the form you already have — keeping your own
-                    markup, classes and styling exactly as they are.
-                  </p>
-                  <Code code={snippetAI} name="the contact form prompt" collapsible />
-                </>
-              ),
-              a: (
-                <>
-                  <p className="sti-help">
-                    No JavaScript, nothing to install: point your form&apos;s
-                    action at this endpoint. Your page is untouched, but the
-                    visitor leaves it — they land on a Postbox confirmation page
-                    after pressing send.
-                  </p>
-                  <Code code={snippetA} name="the contact form snippet" language="html" />
-                </>
-              ),
-            }}
+            initial="other"
+            options={FORM_PLATFORMS.map((p) => ({
+              value: p.id,
+              text: p.label,
+              label: `${p.label} — steps to connect your contact form`,
+            }))}
+            panels={platformPanels}
+          />
+        </Section>
+
+        {/* ── Inbound email ── */}
+        {/*
+          Optional, and it says so first.
+
+          This is the only step on the page a client cannot do from here, and
+          the only one that needs their mail provider's admin — Google
+          Workspace, Outlook, whoever runs their domain. It is also the one
+          plenty of clients never want: a contact form is a complete
+          installation on its own.
+
+          It cannot be done for them. The intake address is on OUR domain, so
+          mail sent to their own support address only reaches us if their
+          provider forwards it, and we have no access to that. The alternatives
+          are publishing an @inbound.postbox.help address to their customers,
+          or pointing their domain's MX at us, which nothing here supports.
+
+          Third rather than last since 28 Nov 2026: it is about the inbox,
+          like the two sections above it, and the newsletter is not. The
+          confirmation line is there because Gmail's forwarding sends a code
+          to the new address first, and nobody guessed it lands in Postbox.
+        */}
+        <Section title="3 · Forward your email here (optional)">
+          <p className="sti-help">
+            Only if you want email sent to your support address to become
+            conversations too — your contact form works without this. Set up
+            forwarding from your support inbox to your Postbox address, in
+            whoever runs your email (Google Workspace, Outlook, your host).
+            Anything mentioning an order number (like{" "}
+            <code className="sti-inline-code">ORD-1234</code> or{" "}
+            <code className="sti-inline-code">#4821</code>) is marked as an
+            order. Microsoft 365 blocks automatic forwarding to
+            outside addresses until your administrator allows it for that
+            mailbox.
+          </p>
+          <p className="sti-help">
+            If your email provider sends a confirmation code first (Gmail
+            does), it arrives in your Postbox inbox as a conversation. Open it
+            there to finish.
+          </p>
+          <Field
+            value={inboundEmail}
+            copyLabel="Copy address"
+            copyOf="your Postbox address, to forward to"
+            mono
           />
         </Section>
 
@@ -265,7 +387,7 @@ integration, however well the submission works.
             Kept apart from the contact form above on purpose: one opens a
             ticket, the other asks a stranger for permission to email them
             later. They share the workspace key and nothing else. */}
-        <Section title="2 · Add a newsletter signup">
+        <Section title="4 · Add a newsletter signup">
           <InstallModes
             initial="ai"
             options={[
@@ -321,43 +443,6 @@ integration, however well the submission works.
           />
         </Section>
 
-        {/* ── Inbound email ── */}
-        {/*
-          Optional, and it says so first.
-
-          This is the only step on the page a client cannot do from here, and
-          the only one that needs their mail provider's admin — Google
-          Workspace, Outlook, whoever runs their domain. It is also the one
-          plenty of clients never want: a contact form is a complete
-          installation on its own.
-
-          It cannot be done for them. The intake address is on OUR domain, so
-          mail sent to their own support address only reaches us if their
-          provider forwards it, and we have no access to that. The alternatives
-          are publishing an @inbound.postbox.help address to their customers,
-          or pointing their domain's MX at us, which nothing here supports.
-        */}
-        <Section title="3 · Forward your email here (optional)">
-          <p className="sti-help">
-            Only if you want email sent to your support address to become
-            tickets too — your contact form works without this. Set up
-            forwarding from your support inbox to the address below, in whoever
-            runs your email (Google Workspace, Outlook, your host). Emails
-            become tickets automatically; anything mentioning an order id (like{" "}
-            <code className="sti-inline-code">ORD-1234</code> or{" "}
-            <code className="sti-inline-code">#4821</code>) is flagged as a
-            higher-priority order. Microsoft 365 blocks automatic forwarding to
-            outside addresses until your administrator allows it for that
-            mailbox.
-          </p>
-          <Field
-            value={inboundEmail}
-            copyLabel="Copy address"
-            copyOf="your inbound intake address"
-            mono
-          />
-        </Section>
-
         {/*
           ── WHAT USED TO BE HERE ──
 
@@ -396,7 +481,7 @@ integration, however well the submission works.
           <p className="sti-help sti-help--tight">
             Your replies are delivered from this address, with your business name
             shown as the sender, and a customer&rsquo;s response threads straight
-            back into the ticket.
+            back into the conversation.
           </p>
           <Field
             value={replyFrom}
@@ -408,9 +493,9 @@ integration, however well the submission works.
           <div className="sti-gap--lg" />
           <Label>Your data</Label>
           <p className="sti-help sti-help--tight">
-            Download every ticket, message and contact in this workspace as a
-            JSON file. It contains your customers&rsquo; personal data, so keep
-            it somewhere safe.
+            Download every conversation, message and contact in this workspace
+            as one file. It contains your customers&rsquo; personal data, so
+            keep it somewhere safe.
           </p>
           <a className="sti-download" href="/api/workspace/export" download>
             Download my data
@@ -509,7 +594,10 @@ function buildNewsletterAiPrompt(
   const traps = fields
     .map(
       (name) =>
-        `  <input name="${name}" type="text" tabindex="-1" autocomplete="off"\n` +
+        // aria-hidden as well as off screen: a screen reader reads what is
+        // positioned away, and a person filling in a trap is the one thing
+        // it exists to catch (the hosted form hides its traps the same way).
+        `  <input name="${name}" type="text" tabindex="-1" autocomplete="off" aria-hidden="true"\n` +
         `         style="position:absolute;left:-9999px" />`,
     )
     .join("\n");

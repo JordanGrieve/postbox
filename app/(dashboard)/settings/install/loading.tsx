@@ -89,17 +89,51 @@ export default function InstallLoading() {
           &nbsp;
         </div>
 
-        {/* 1 · Connect your contact form */}
+        {/* 1 · Your Postbox address (28 Nov 2026) */}
+        <section className="sti-section">
+          <div className="sti-section-title pbk-text" style={{ width: 186 }}>
+            &nbsp;
+          </div>
+          <Prose lines={2} last="56%" />
+          <FieldRow />
+        </section>
+
+        {/* 2 · Connect your contact form: the builder picker, then the
+            "Other or not sure" panel it opens on — its steps, then the two
+            modes that were this whole section before. */}
         <section className="sti-section">
           <div className="sti-section-title pbk-text" style={{ width: 208 }}>
             &nbsp;
           </div>
+          <div className="sti-sub-title pbk-text" style={{ width: 236 }}>
+            &nbsp;
+          </div>
+          <div className="sti-modes">
+            {[74, 52, 104, 96, 82, 132].map((w, i) => (
+              <div
+                key={i}
+                className="pbk-fill"
+                style={{ width: w, height: 44, borderRadius: 10 }}
+              />
+            ))}
+          </div>
+          <Prose lines={5} last="40%" />
           <Modes widths={[212, 92]} />
           <Prose lines={3} last="48%" />
           <CodeBlock />
         </section>
 
-        {/* 2 · Add a newsletter signup — the long one: two paragraphs. */}
+        {/* 3 · Forward your email here (optional) */}
+        <section className="sti-section">
+          <div className="sti-section-title pbk-text" style={{ width: 262 }}>
+            &nbsp;
+          </div>
+          <Prose lines={6} last="30%" />
+          <Prose lines={2} last="46%" />
+          <FieldRow />
+        </section>
+
+        {/* 4 · Add a newsletter signup — the long one: two paragraphs. */}
         <section className="sti-section">
           <div className="sti-section-title pbk-text" style={{ width: 196 }}>
             &nbsp;
@@ -111,15 +145,6 @@ export default function InstallLoading() {
           </div>
           <Prose lines={7} last="38%" />
           <CodeBlock />
-        </section>
-
-        {/* 3 · Forward your email here (optional) */}
-        <section className="sti-section">
-          <div className="sti-section-title pbk-text" style={{ width: 262 }}>
-            &nbsp;
-          </div>
-          <Prose lines={6} last="30%" />
-          <FieldRow />
         </section>
 
         {/* Settings — two labelled values and the download button. */}

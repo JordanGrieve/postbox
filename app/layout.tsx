@@ -131,7 +131,17 @@ export default function RootLayout({
         legal, signup and unsubscribe pages do not load a third-party auth SDK
         or fire a telemetry beacon at visitors who are not signing in.
       */}
-      <body>{children}</body>
+      <body>
+        {/*
+          The first thing Tab reaches on every page (2.4.1; 28 Nov 2026
+          review — there was none). Every page's <main> carries id="main";
+          tests/skip-link.test.ts finds each page and holds it to that.
+        */}
+        <a className="pb-skip" href="#main">
+          Skip to main content
+        </a>
+        {children}
+      </body>
     </html>
   );
 }

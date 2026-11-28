@@ -17,6 +17,7 @@
     "db:seed-client": "tsx db/seed-client.ts",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:db": "vitest run --config vitest.db.config.mts",
     "db:seed-dev": "tsx db/seed-dev.ts",
     "db:rekey-chains": "tsx db/rekey-chains.ts",
     "icons": "node scripts/generate-icons.mjs"

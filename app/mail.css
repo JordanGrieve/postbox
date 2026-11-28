@@ -835,6 +835,8 @@
   padding: 24px;
 }
 .pbm-placeholder-title {
+  /* An h1 on the thread's not-found page: no heading margin of its own. */
+  margin: 0;
   font-size: 0.9375rem;
   font-weight: 800;
   color: var(--text);
@@ -1194,12 +1196,15 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
   cursor: pointer;
   transition: background 160ms ease, color 160ms ease, border-color 160ms ease;
 }
-.pbm-done-btn:hover:not(:disabled) {
+.pbm-done-btn:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--accent-grad);
   border-color: transparent;
   color: var(--on-accent);
 }
-.pbm-done-btn:disabled {
+/* aria-disabled rather than disabled since 28 Nov 2026, so pressing it does
+   not drop keyboard focus (components/mail/Thread.tsx). */
+.pbm-done-btn:disabled,
+.pbm-done-btn[aria-disabled="true"] {
   opacity: 0.6;
   cursor: progress;
 }
@@ -1223,7 +1228,8 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
   font-weight: 700;
   cursor: pointer;
 }
-.pbm-send:disabled {
+.pbm-send:disabled,
+.pbm-send[aria-disabled="true"] {
   opacity: 0.45;
   cursor: not-allowed;
   box-shadow: none;

@@ -68,11 +68,15 @@ export function readinessSteps(i: ReadinessInput): ReadinessStep[] {
       fix: "signup",
     },
     {
+      // "Recipients queued" until 28 Nov 2026: the database's word for it.
+      // The button it points at is "Add your subscribers" (RecipientsPanel);
+      // this says the state rather than repeat that name, so a screen reader
+      // does not hear two buttons called the same thing doing different jobs.
       key: "queued",
       label:
         i.queued > 0
-          ? `Recipients queued (${i.queued.toLocaleString()})`
-          : "Recipients queued",
+          ? `Subscribers added (${i.queued.toLocaleString()})`
+          : "Subscribers not added yet",
       done: i.queued > 0,
       fix: "queue",
     },

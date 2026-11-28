@@ -12,15 +12,17 @@ import {
  * Every rule here is a way somebody loses access to their own customer mail,
  * or gains access to somebody else's.
  *
- * The invite has no token and no expiry — lib/workspace.ts claims it by
- * matching the email address on first sign-in. The address IS the credential.
- * So a typo does not fail safe: it hands a stranger a client's inbox.
+ * The invite has no token — lib/workspace.ts claims it by matching the email
+ * address on first sign-in, for 48 hours (lib/invite-expiry.ts). The address
+ * IS the credential. So a typo does not fail safe: it hands a stranger a
+ * client's inbox.
  */
 
 const member = (over: Partial<TeamMember> = {}): TeamMember => ({
   id: 1,
   email: "emma@opendoorbakery.com",
   pending: false,
+  expired: false,
   // Members by default. Tests that care about ownership say so explicitly,
   // so a new rule about owners cannot pass by accident on a fixture.
   role: "member",
@@ -323,5 +325,68 @@ describe("seats follow the plan, not one global constant", () => {
     expect(
       checkRevoke({ targetId: 2, selfId: 1, team: overWithOwner }).ok,
     ).toBe(true);
+  });
+});
+
+describe("inviting somebody already invited renews the invite", () => {
+  // Invites expire after 48 hours (lib/invite-expiry.ts). Before that change
+  // an address already pending here was refused as "already on your team",
+  // so an invite that had lapsed could never be sent again.
+  const owner = member({ id: 1, role: "owner" });
+  const late = member({ id: 2, email: "late@opendoorbakery.com", pending: true, expired: true });
+
+  it("names the pending row to renew, in whatever casing it was typed", () => {
+    const r = checkInvite({
+      email: " LATE@opendoorbakery.com ",
+      team: [owner, late],
+      existingAnywhere: false,
+      planSeats: 3,
+    });
+    expect(r).toEqual({ ok: true, email: "late@opendoorbakery.com", renew: 2 });
+  });
+
+  it("renews even on a full plan, because they already have the seat", () => {
+    const r = checkInvite({
+      email: "late@opendoorbakery.com",
+      team: [owner, late],
+      existingAnywhere: false,
+      planSeats: 2,
+    });
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.renew).toBe(2);
+  });
+
+  it("refuses when somebody else has been given the address meanwhile", () => {
+    // While it was expired the address was free. Renewing it now would put
+    // two claimable rows on one address.
+    const r = checkInvite({
+      email: "late@opendoorbakery.com",
+      team: [owner, late],
+      existingAnywhere: true,
+      planSeats: 3,
+    });
+    expect(r.ok).toBe(false);
+  });
+
+  it("still refuses somebody who has signed in", () => {
+    const r = checkInvite({
+      email: owner.email,
+      team: [owner, late],
+      existingAnywhere: false,
+      planSeats: 3,
+    });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toMatch(/already on your team/i);
+  });
+
+  it("a brand new address is an invite, not a renewal", () => {
+    const r = checkInvite({
+      email: "new@opendoorbakery.com",
+      team: [owner, late],
+      existingAnywhere: false,
+      planSeats: 3,
+    });
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.renew).toBeUndefined();
   });
 });

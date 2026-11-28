@@ -4,8 +4,8 @@ import { parseId } from "@/lib/ids";
 import { rateLimitDurable } from "@/lib/rate-limit-store";
 import { APP_URL } from "@/lib/config";
 import { resolveViewer } from "@/lib/viewer";
-import { getWorkspaceEntitlement } from "@/lib/billing-query";
-import { describeBlock } from "@/lib/trial";
+import { checkOutbound } from "@/lib/outbound-gate-store";
+import { recordUsage } from "@/lib/usage-store";
 import { getCampaign } from "@/lib/campaign-send";
 import { generateUnsubscribeToken } from "@/lib/tokens";
 import {
@@ -84,23 +84,6 @@ export async function POST(
     return json(
       { error: "Your account has no email address on it." },
       { status: 400 },
-    );
-  }
-
-  // The same billing gate as the real send (sendCampaignBatch). A test send is
-  // a real email out of the shared account, and without this an expired trial
-  // or a lapsed card could still make mail leave, one message per call. Null
-  // means the workspace row could not be read and does not block, which is
-  // getWorkspaceEntitlement's documented contract.
-  const billing = await getWorkspaceEntitlement(workspace.id);
-  if (billing && !billing.maySendCampaigns) {
-    return json(
-      {
-        error: billing.blockedReason
-          ? describeBlock(billing.blockedReason)
-          : "Newsletter sending is paused for this workspace.",
-      },
-      { status: 402 },
     );
   }
 
@@ -204,6 +187,19 @@ export async function POST(
 
   const mode = deliveryModeFromEnv(process.env);
 
+  /*
+    The question every send asks (lib/outbound-gate-store.ts), last, right
+    before the provider: an operator's pause, billing (the same rules as the
+    real send — without them an expired trial or a lapsed card could still
+    make mail leave, one message per call), this month's allowance, and a
+    trial's daily cap. Last because it takes a slot of that day's count, which
+    a test refused above for a missing address must not spend.
+  */
+  const gate = await checkOutbound(workspace.id, "test_send");
+  if (!gate.ok) {
+    return json({ error: gate.message }, { status: gate.status });
+  }
+
   try {
     const res = await deliver({
       to,
@@ -226,6 +222,14 @@ export async function POST(
         mailto: envelope.envelope.unsubscribeMailto,
       }),
     });
+
+    // A transmitted test is an email on this workspace's bill like any other
+    // (lib/usage.ts counts "every email leaving on a workspace's behalf"). It
+    // went through the campaign deliverer, which counts only the provider's
+    // day, so it is counted here. Log mode transmitted nothing.
+    if (isLiveDeliveryMode(mode)) {
+      await recordUsage(workspace.id, "emails_sent", 1);
+    }
 
     return json({
       ok: true,

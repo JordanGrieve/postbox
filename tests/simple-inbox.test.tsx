@@ -226,9 +226,16 @@ describe("the conversation's button stays truthful (CodeRabbit, PR 29)", () => {
     );
     render(<Thread {...props} ticket={{ ...ticket, status: "open" }} />);
     fireEvent.click(screen.getByRole("button", { name: "Mark as done" }));
-    await vi.waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Couldn't mark this as done."));
+    // Alert regions are always mounted now (components/LiveRegion.tsx), the
+    // notes panel's among them, so find the one that spoke.
+    await vi.waitFor(() =>
+      expect(screen.getAllByRole("alert").map((a) => a.textContent).join(" ")).toContain(
+        "Couldn't mark this as done.",
+      ),
+    );
     const btn = screen.getByRole("button", { name: "Mark as done" }) as HTMLButtonElement;
     expect(btn.disabled, "the button is stuck disabled").toBe(false);
+    expect(btn.hasAttribute("aria-disabled"), "the button is stuck aria-disabled").toBe(false);
   });
 });
 
@@ -339,13 +346,17 @@ describe("sending and marking done never overlap (CodeRabbit, PR 30)", () => {
     // Status request in flight.
     fireEvent.click(screen.getByRole("button", { name: "Mark as done" }));
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    // aria-disabled, not disabled, since 28 Nov 2026: a disabled button drops
+    // the focus that pressed it. So the press itself must do nothing too.
     const send = screen.getByRole("button", { name: /Send/ }) as HTMLButtonElement;
-    expect(send.disabled, "Send is open while the status is changing").toBe(true);
+    expect(send.getAttribute("aria-disabled"), "Send is open while the status is changing").toBe("true");
+    fireEvent.click(send);
+    expect(fetchMock, "a click on Send went out mid status change").toHaveBeenCalledTimes(1);
     fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
     expect(fetchMock, "Ctrl+Enter sent a reply mid status change").toHaveBeenCalledTimes(1);
 
     release(new Response("{}", { status: 200 }));
-    await vi.waitFor(() => expect(send.disabled).toBe(false));
+    await vi.waitFor(() => expect(send.hasAttribute("aria-disabled")).toBe(false));
   });
 });
 

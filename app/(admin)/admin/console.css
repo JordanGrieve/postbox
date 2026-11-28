@@ -131,3 +131,13 @@
   background: var(--pdf-bg);
   color: var(--pdf-fg);
 }
+
+/* A card title with its state beside it (Sending: On / Paused since …),
+   wrapping under the title when the modal is a phone-width sheet. */
+.pba-root .pba-card-head:has(> .pba-pill) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}

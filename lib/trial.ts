@@ -21,6 +21,11 @@ import { TRIAL_DAYS, TRIAL_LIMITS, planById } from "./pricing";
  * holder, who can fix it. `mayReceive` and `maySendCampaigns` are separate
  * for exactly this reason, and no caller should ever collapse them.
  *
+ * "Newsletters" includes the welcome email since 28 Nov 2026. No send path
+ * reads `maySendCampaigns` directly any more: they all ask checkOutbound
+ * (lib/outbound-gate-store.ts), which applies it to marketing mail only and
+ * never to a reply or an acknowledgement.
+ *
  * ── COMPED WORKSPACES ──
  * A paid plan with no Stripe subscription is comped: entitled to everything,
  * never expiring, nothing owed. That is how the pilot client and any workspace
@@ -74,6 +79,60 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** When a trial that started at `from` runs out. */
 export function trialEndsAt(from: Date): Date {
   return new Date(from.getTime() + TRIAL_DAYS * DAY_MS);
+}
+
+/**
+ * What an operator can give a trial from the console: more days, or a fresh
+ * start today.
+ */
+export const TRIAL_EXTENSIONS = [7, 14, 30] as const;
+export type TrialExtension = (typeof TRIAL_EXTENSIONS)[number] | "restart";
+
+export function isTrialExtension(raw: string): TrialExtension | null {
+  if (raw === "restart") return "restart";
+  const n = Number(raw);
+  return (TRIAL_EXTENSIONS as readonly number[]).includes(n)
+    ? (n as TrialExtension)
+    : null;
+}
+
+/**
+ * The `trialStartedAt` that gives the trial the end an operator asked for.
+ *
+ * ── WHY IT MOVES THE START, NOT A NEW COLUMN ──
+ * The trial is measured from `trialStartedAt` and nothing else, so sliding
+ * that start forward IS an extension, with no second number for every reader
+ * to remember to add. It means "the start of the trial window" from here on,
+ * which may be later than the day the workspace was created — or, for a long
+ * extension of a running trial, a date that has not happened yet.
+ *
+ * ── WHAT IT DOES TO THE TRIAL'S OTHER LIMITS ──
+ * The ticket ceiling (TRIAL_LIMITS.tickets) counts conversations opened since
+ * the start (lib/billing-query.ts), so moving the start ALSO gives back the
+ * tickets that fall before it, and "restart" counts from today. Said plainly,
+ * because a review on 28 Nov 2026 found the old wording ("+7 stops counting
+ * the first week's") understated it: when the extension pushes the start
+ * into the FUTURE — "+30" with ten days left puts it 26 days ahead — nothing
+ * is counted at all until that date arrives. Accepted rather than fixed with
+ * a second column: the ticket ceiling only ever stops newsletter sending on a
+ * trial (inbound and replies never stop), and an operator extending a trial
+ * is choosing to be generous with it. The subscriber ceiling counts
+ * subscribers held now, so no extension can lift it; a tester past it is the
+ * case for comping a plan.
+ *
+ * Days are added to the CURRENT end, or to today if the trial has already
+ * run out: "+7" never means less than seven days from now, and never shortens
+ * a trial that has longer left.
+ */
+export function extendedTrialStart(
+  currentStart: Date,
+  extension: TrialExtension,
+  now: Date,
+): Date {
+  if (extension === "restart") return now;
+  const end = trialEndsAt(currentStart).getTime();
+  const from = Math.max(end, now.getTime());
+  return new Date(from + extension * DAY_MS - TRIAL_DAYS * DAY_MS);
 }
 
 export function entitlement(

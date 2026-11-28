@@ -193,6 +193,27 @@ button inverts to `--brand-panel-fg` with `--brand-panel` ink, or it would be
 black on black in light. No coloured glows or gradients: `--glow` is
 transparent and every gradient token is flat.
 
+### Results and errors (28 Nov 2026)
+
+Say every result and every refusal through `components/LiveRegion.tsx`:
+it is in the page before it has anything to say, so the text arriving is a
+change a screen reader announces. A `role="status"` that mounts with its
+text is often read by nobody. Errors are `kind="alert"`, are attached to
+the field they are about (`aria-invalid` + `aria-describedby`; in a
+settings editor, `useFieldError`), and take focus on a refused submit —
+the field, or the message when it is about no field. A button that is busy
+uses `aria-disabled`, not `disabled`, when it holds the focus that pressed
+it.
+
+### Confirming what cannot be undone (28 Nov 2026)
+
+An act that cannot be taken back — sending now, removing a teammate,
+revoking a form key, deleting a note — asks first, through
+`components/ConfirmButton.tsx` (the shared modal). The question is the
+heading, the consequence is one sentence, the buttons are Cancel and the
+verb (never "OK"), and focus starts on Cancel. Destructive verbs are
+`.stg-button--danger`; a send that destroys nothing is the primary button.
+
 ### Focus
 
 `outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 2px`

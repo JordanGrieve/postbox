@@ -487,6 +487,15 @@
   flex: 0 0 auto;
 }
 
+/* The "Start from" row holds ten templates since 28 Nov 2026, more than fit
+   on one line at any width, so it wraps (1.4.10). The chips are 44px tall
+   (globals.css), so a 6px row gap keeps the hit areas apart. */
+.nl-seg--wrap {
+  flex-wrap: wrap;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .nl-seg-btn {
   min-height: 32px;
   padding: 0 12px;

@@ -155,9 +155,11 @@ closed on 11 November; see above.
 7. **No staging.** Pushes to `main` deploy straight to production with live
    clients aboard. `DEPLOYMENT.md` has the ten-minute setup.
 8. **Backups** are Neon's built-ins only.
-9. **The welcome-email test send is not gated on billing.** Left on purpose:
-   real welcome emails are never blocked for billing, so the test follows them.
-   A decision to revisit, not an oversight.
+9. ~~The welcome-email test send is not gated on billing.~~ Revisited
+   28 Nov 2026 (Jordan agreed): the welcome and its test now stop for billing
+   like any marketing mail. Every send asks `checkOutbound`
+   (lib/outbound-gate-store.ts), which also enforces an operator's sending
+   pause and a 25-a-day cap on a trial's tenant-authored mail.
 
 ## Things only Jordan can do
 

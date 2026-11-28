@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, notLike, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ne, notLike, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   workspaces,
@@ -16,6 +16,7 @@ import {
   type MessageDirection,
 } from "@/db/schema";
 import { generateReplyToken } from "./tokens";
+import { isInviteExpired, isPlaceholderClerkId as isPlaceholder } from "./invite-expiry";
 
 // ── Workspace lookups ────────────────────────────────────────────
 
@@ -51,7 +52,9 @@ export async function updateWorkspace(
   return updated ?? null;
 }
 
-export async function getWorkspaceByInboundEmail(email: string) {
+// Declared, because `rows[0] ?? null` infers plain Workspace and hid the null
+// from every caller and every mock of it (28 Nov 2026).
+export async function getWorkspaceByInboundEmail(email: string): Promise<Workspace | null> {
   const rows = await db
     .select()
     .from(workspaces)
@@ -177,10 +180,21 @@ export async function getRealAgentByEmail(email: string): Promise<Agent | null> 
 export type WorkspaceSummary = Workspace & {
   openCount: number;
   totalCount: number;
-  /** Email of the workspace's first agent (the owner / invited client). */
+  /** Email of the workspace's owner (or invited client), else its first agent. */
   ownerEmail: string | null;
   /** True while the owner hasn't signed in yet (SEED_/INVITE_ placeholder). */
   pending: boolean;
+  /**
+   * The owner's invite has passed its 48 hours (lib/invite-expiry.ts), so
+   * nobody can claim it until an operator resends it.
+   */
+  inviteExpired: boolean;
+  /**
+   * People who have actually signed in. Zero with `pending` false means
+   * nobody can get in at all — the state a deleted Clerk login leaves behind
+   * (app/api/webhooks/clerk), which keeps the workspace and its data.
+   */
+  memberCount: number;
   /**
    * Oldest and newest enquiry, or null when none have ever arrived. Feeds
    * lib/workspace-health.ts, which judges a workspace's silence against its
@@ -216,10 +230,13 @@ export async function listWorkspaceSummaries(): Promise<WorkspaceSummary[]> {
         workspaceId: agents.workspaceId,
         email: agents.email,
         clerkUserId: agents.clerkUserId,
+        role: agents.role,
+        inviteExpiresAt: agents.inviteExpiresAt,
       })
       .from(agents)
       .orderBy(asc(agents.id)),
   ]);
+  const now = new Date();
 
   type Agg = {
     open: number;
@@ -247,27 +264,36 @@ export async function listWorkspaceSummaries(): Promise<WorkspaceSummary[]> {
     byWorkspace.set(row.workspaceId, agg);
   }
 
-  // First agent per workspace = the owner (or the invited client).
-  const ownerByWorkspace = new Map<number, { email: string; pending: boolean }>();
+  // The owner row per workspace, else its first agent (the invited client).
+  // By role first: once a deleted login hands ownership on
+  // (lib/clerk-sync.ts), the owner is no longer necessarily the earliest row.
+  type OwnerRow = (typeof allAgents)[number];
+  const ownerByWorkspace = new Map<number, OwnerRow>();
+  const membersByWorkspace = new Map<number, number>();
   for (const a of allAgents) {
-    if (!ownerByWorkspace.has(a.workspaceId)) {
-      ownerByWorkspace.set(a.workspaceId, {
-        email: a.email,
-        pending:
-          a.clerkUserId.startsWith("SEED_") || a.clerkUserId.startsWith("INVITE_"),
-      });
+    const held = ownerByWorkspace.get(a.workspaceId);
+    if (!held || (a.role === "owner" && held.role !== "owner")) {
+      ownerByWorkspace.set(a.workspaceId, a);
+    }
+    if (!isPlaceholder(a.clerkUserId)) {
+      membersByWorkspace.set(a.workspaceId, (membersByWorkspace.get(a.workspaceId) ?? 0) + 1);
     }
   }
 
-  return all.map((w) => ({
-    ...w,
-    openCount: byWorkspace.get(w.id)?.open ?? 0,
-    totalCount: byWorkspace.get(w.id)?.total ?? 0,
-    ownerEmail: ownerByWorkspace.get(w.id)?.email ?? null,
-    pending: ownerByWorkspace.get(w.id)?.pending ?? false,
-    firstTicketAt: byWorkspace.get(w.id)?.first ?? null,
-    lastTicketAt: byWorkspace.get(w.id)?.last ?? null,
-  }));
+  return all.map((w) => {
+    const owner = ownerByWorkspace.get(w.id);
+    return {
+      ...w,
+      openCount: byWorkspace.get(w.id)?.open ?? 0,
+      totalCount: byWorkspace.get(w.id)?.total ?? 0,
+      ownerEmail: owner?.email ?? null,
+      pending: owner ? isPlaceholder(owner.clerkUserId) : false,
+      inviteExpired: owner ? isInviteExpired(owner, now) : false,
+      memberCount: membersByWorkspace.get(w.id) ?? 0,
+      firstTicketAt: byWorkspace.get(w.id)?.first ?? null,
+      lastTicketAt: byWorkspace.get(w.id)?.last ?? null,
+    };
+  });
 }
 
 /**
@@ -352,18 +378,49 @@ export async function backfillOutboundMessageId(
 
 /**
  * Permanently delete a workspace. Cascades wipe its tickets, messages,
- * contacts and agents (FKs are ON DELETE CASCADE). Admin-only callers must
- * double-confirm first. Returns the deleted row, or null if id didn't exist.
+ * contacts, agents, subscribers and the rest (FKs are ON DELETE CASCADE), and
+ * since migration 0035 its bug reports and the access request it was created
+ * from. Admin-only callers must double-confirm first. Returns the deleted
+ * row's id and name, or null if id didn't exist.
+ *
+ * ── ITS PEOPLE'S ACCESS REQUESTS ──
+ * A teammate may have asked for access from /no-access before they were
+ * invited, and that request (pending or declined, so no workspace_id) holds
+ * their business name and note. Nothing points it at this workspace, so no
+ * key can cascade it: it is matched on the Clerk ids of this workspace's
+ * agents. A placeholder id never matches, since requests carry real ones.
+ *
+ * One statement, because neon-http has no transactions: the CTE runs in the
+ * same snapshot as the workspace DELETE, BEFORE the cascade removes the agents
+ * it reads, and either everything goes or nothing does.
  */
-export async function deleteWorkspace(id: number): Promise<Workspace | null> {
-  const [deleted] = await db
-    .delete(workspaces)
-    .where(eq(workspaces.id, id))
-    .returning();
-  return deleted ?? null;
+export async function deleteWorkspace(
+  id: number,
+): Promise<{ id: number; name: string } | null> {
+  const res = await db.execute(sql`
+    WITH people_requests AS (
+      DELETE FROM access_requests
+      WHERE workspace_id = ${id}
+         OR clerk_user_id IN (SELECT clerk_user_id FROM agents WHERE workspace_id = ${id})
+      RETURNING id
+    )
+    DELETE FROM workspaces
+    WHERE id = ${id}
+    RETURNING id, name, (SELECT count(*) FROM people_requests)::int AS requests_deleted
+  `);
+  const row = res.rows[0] as { id: number; name: string } | undefined;
+  return row ? { id: row.id, name: row.name } : null;
 }
 
-/** The workspace's pending (not-yet-signed-in) agent, if any. */
+/**
+ * The workspace's pending (not-yet-signed-in) agent, if any. Expired invites
+ * included: "Resend invite" is how an expired one is renewed.
+ *
+ * The OR is parenthesised. It was not until 28 Nov 2026, and `and()` does not
+ * add brackets inside a raw fragment, so the predicate read
+ * "workspace = N AND invite OR seed" — any SEED_ row on the platform matched,
+ * whichever workspace was asked about.
+ */
 export async function getPendingAgent(workspaceId: number): Promise<Agent | null> {
   const rows = await db
     .select()
@@ -371,9 +428,10 @@ export async function getPendingAgent(workspaceId: number): Promise<Agent | null
     .where(
       and(
         eq(agents.workspaceId, workspaceId),
-        sql`${agents.clerkUserId} LIKE 'INVITE\\_%' OR ${agents.clerkUserId} LIKE 'SEED\\_%'`,
+        sql`(${agents.clerkUserId} LIKE 'INVITE\\_%' OR ${agents.clerkUserId} LIKE 'SEED\\_%')`,
       ),
     )
+    .orderBy(asc(agents.id))
     .limit(1);
   return rows[0] ?? null;
 }
@@ -406,12 +464,37 @@ export async function listAgentEmails(workspaceId: number): Promise<string[]> {
   return [...new Set(rows.map((r) => r.email.toLowerCase()))];
 }
 
-/** Any agent row (real or pending invite) with this email, case-insensitive. */
-export async function getAgentByEmail(email: string): Promise<Agent | null> {
+/**
+ * The agent row that holds this address, case-insensitive, or null when it is
+ * free: a signed-in member, a demo seed, or an invite that has NOT expired.
+ *
+ * This is the "one address, one workspace" check behind creating a client,
+ * approving an access request, inviting a teammate and syncing a changed
+ * address from Clerk. An expired invite does not hold its address (28 Nov
+ * 2026): before that, any tenant could reserve somebody's address for ever by
+ * inviting it, and both the console's create and its approval refused that
+ * person a workspace of their own.
+ *
+ * `except` leaves out the row being renewed, or the rows of the Clerk user
+ * whose own address is being synced, so they do not collide with themselves.
+ */
+export async function getAgentByEmail(
+  email: string,
+  except: { agentId?: number; clerkUserId?: string } = {},
+): Promise<Agent | null> {
   const rows = await db
     .select()
     .from(agents)
-    .where(sql`lower(${agents.email}) = ${email.trim().toLowerCase()}`)
+    .where(
+      and(
+        sql`lower(${agents.email}) = ${email.trim().toLowerCase()}`,
+        sql`(${agents.clerkUserId} NOT LIKE 'INVITE\\_%' OR ${agents.inviteExpiresAt} > now())`,
+        except.agentId === undefined ? undefined : ne(agents.id, except.agentId),
+        except.clerkUserId === undefined
+          ? undefined
+          : ne(agents.clerkUserId, except.clerkUserId),
+      ),
+    )
     .limit(1);
   return rows[0] ?? null;
 }

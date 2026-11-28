@@ -43,6 +43,10 @@ const h = vi.hoisted(() => ({
   activeWorkspace: vi.fn(),
   lastArrivals: vi.fn(),
   getAutoReplyConfig: vi.fn(),
+  getOnboardingProgress: vi.fn(),
+  // Who is signed in. The team page draws Remove only for its owner.
+  viewerEmail: "jordan@postbox.help",
+  currentImpersonation: vi.fn(),
 }));
 
 const WORKSPACE = {
@@ -62,11 +66,14 @@ vi.mock("@/lib/viewer", () => ({
   resolveViewer: async () => ({
     isAdmin: false,
     workspace: WORKSPACE,
-    email: "jordan@postbox.help",
+    email: h.viewerEmail,
     agentEmail: "emma@opendoorbakery.co.uk",
+    agentRole: "owner",
   }),
   // MailNav calls this itself rather than taking the workspace as a prop.
   activeWorkspace: h.activeWorkspace,
+  // The operator pill (app/(admin)/ImpersonationBanner.tsx).
+  currentImpersonation: h.currentImpersonation,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -106,6 +113,10 @@ vi.mock("../app/(dashboard)/queries", async () => ({
 
 vi.mock("../app/(dashboard)/settings/website/queries", () => ({
   lastArrivals: h.lastArrivals,
+}));
+
+vi.mock("@/lib/onboarding-query", () => ({
+  getOnboardingProgress: h.getOnboardingProgress,
 }));
 
 vi.mock("@/lib/auto-reply-send", async () => ({
@@ -169,6 +180,12 @@ import AccessLogPage from "../app/(dashboard)/settings/access-log/page";
 import YourBusinessPage from "../app/(dashboard)/settings/page";
 import WebsitePage from "../app/(dashboard)/settings/website/page";
 import AutoReplyPage from "../app/(dashboard)/settings/auto-reply/page";
+import GettingStartedPage from "../app/(dashboard)/getting-started/page";
+import { onboardingSteps, type OnboardingFacts, type OnboardingProgress } from "../lib/onboarding";
+import TrialBanner from "../components/TrialBanner";
+import ImpersonationBanner from "../app/(admin)/ImpersonationBanner";
+import InviteMember from "../app/(dashboard)/settings/team/InviteMember";
+import type { ImpersonationContext } from "../lib/viewer";
 import type { lastArrivals } from "../app/(dashboard)/settings/website/queries";
 import type { ImpersonationSession } from "../db/schema";
 import type { TeamMember } from "../lib/team";
@@ -202,6 +219,19 @@ const counts = {
 } satisfies MailCountsDTO;
 
 const seg = (text: string, hit = false) => ({ text, hit });
+
+/** A workspace that has done nothing yet, on the full product. */
+const NEW_WORKSPACE = {
+  hasFormTicket: false,
+  hasAnyTicket: false,
+  hasSentReply: false,
+  autoReplyEnabled: false,
+  hasPostalAddress: false,
+  hasSubscriber: false,
+  hasSentNewsletter: false,
+  hasTeammate: false,
+  newslettersAvailable: true,
+} satisfies OnboardingFacts;
 
 type Rendered = [name: string, html: string];
 const rendered: Rendered[] = [];
@@ -249,6 +279,7 @@ describe("the signed-in screens that had no harness", () => {
         await MailNav({
           workspaceName: "Open Door Bakery",
           userLabel: "emma@opendoorbakery.co.uk",
+          role: "member",
           counts,
           isAdmin: false,
         }),
@@ -257,6 +288,10 @@ describe("the signed-in screens that had no harness", () => {
     // Canaries. A nav that rendered its chrome but lost every link would still
     // be long enough to pass a length check.
     expect(html).toContain("Open Door Bakery");
+    // A teammate is not the owner (every non-admin read "Owner" until
+    // 28 Nov 2026).
+    expect(html).toContain(">Team member<");
+    expect(html).not.toContain(">Owner<");
     // The three rows of the simple nav (19 Nov 2026: Subscribers became the
     // People tab inside Newsletter), and nothing of the eleven folders or
     // the labels block it replaced.
@@ -381,6 +416,12 @@ describe("the signed-in screens that had no harness", () => {
     } satisfies FormCounts);
     const html = record("forms", renderToStaticMarkup(await FormsPage()));
     expect(html).toContain("Contact form");
+    // Revoke asks first (3.3.6, 28 Nov 2026): it opens a confirm, it does
+    // not submit. Revoking stops the client's live form at once.
+    const revoke = html.match(/<button[^>]*>Revoke<\/button>/)?.[0] ?? "";
+    expect(revoke, "no Revoke button rendered").not.toBe("");
+    expect(revoke).toContain('aria-haspopup="dialog"');
+    expect(revoke).toContain('type="button"');
   });
 
   it("/settings/team — an owner, a member, and somebody still pending", async () => {
@@ -394,19 +435,58 @@ describe("the signed-in screens that had no harness", () => {
       blockedReason: null,
     } satisfies Entitlement);
     h.listTeam.mockResolvedValue([
-      { id: 1, email: "emma@opendoorbakery.co.uk", pending: false, role: "owner" },
-      { id: 2, email: "sam@opendoorbakery.co.uk", pending: false, role: "member" },
+      { id: 1, email: "emma@opendoorbakery.co.uk", pending: false, expired: false, role: "owner" },
+      { id: 2, email: "sam@opendoorbakery.co.uk", pending: false, expired: false, role: "member" },
       // Invited, never signed in — the row with the different affordances.
-      { id: 3, email: "newstarter@opendoorbakery.co.uk", pending: true, role: "member" },
+      { id: 3, email: "newstarter@opendoorbakery.co.uk", pending: true, expired: false, role: "member" },
+      // Invited more than 48 hours ago and never used: says so, and offers
+      // the invite again.
+      { id: 4, email: "saturday@opendoorbakery.co.uk", pending: true, expired: true, role: "member" },
     ] satisfies TeamMember[]);
-    const html = record(
-      "team",
-      renderToStaticMarkup(await TeamPage({ searchParams: Promise.resolve({}) })),
-    );
+    // Signed in as the owner, the one person who is offered Remove.
+    h.viewerEmail = "emma@opendoorbakery.co.uk";
+    let html: string;
+    try {
+      html = record(
+        "team",
+        renderToStaticMarkup(await TeamPage({ searchParams: Promise.resolve({}) })),
+      );
+    } finally {
+      h.viewerEmail = "jordan@postbox.help";
+    }
     expect(html).toContain("emma@opendoorbakery.co.uk");
-    // Three people on Starter's one seat: over the plan, so no Add button
+    // Four people on Starter's one seat: over the plan, so no Add button
     // and the reason is said instead.
     expect(html).not.toContain("Add new member");
+    expect(html).toContain("Invite expired");
+    expect(html).toContain('aria-label="Resend invite to saturday@opendoorbakery.co.uk"');
+    // Pending but in date: still offered again, still not called expired.
+    expect(html).toContain('aria-label="Resend invite to newstarter@opendoorbakery.co.uk"');
+    expect(html.match(/Invite expired/g)).toHaveLength(1);
+    // Remove asks first (3.3.6, 28 Nov 2026), and says who in its name.
+    const remove = html.match(/<button[^>]*>Remove<\/button>/)?.[0] ?? "";
+    expect(remove, "no Remove button rendered").not.toBe("");
+    expect(remove).toContain('aria-haspopup="dialog"');
+    expect(remove).toContain('aria-label="Remove sam@opendoorbakery.co.uk"');
+  });
+
+  it("/settings/team on trial — three seats, so a trial can invite", async () => {
+    // A trial had Starter's one seat until 28 Nov 2026: the invite button was
+    // hidden for every trial and "Invite your team" could not be done.
+    h.getWorkspaceEntitlement.mockResolvedValue({
+      plan: "trial",
+      onTrial: true,
+      comped: false,
+      mayReceive: true,
+      maySendCampaigns: true,
+      daysLeft: 30,
+      blockedReason: null,
+    } satisfies Entitlement);
+    h.listTeam.mockResolvedValue([
+      { id: 1, email: "emma@opendoorbakery.co.uk", pending: false, expired: false, role: "owner" },
+    ] satisfies TeamMember[]);
+    const html = renderToStaticMarkup(await TeamPage({ searchParams: Promise.resolve({}) }));
+    expect(html).toContain("Add new member");
   });
 
   it("/settings/team with a free seat — Add new member, and its modal", async () => {
@@ -421,7 +501,7 @@ describe("the signed-in screens that had no harness", () => {
       blockedReason: null,
     } satisfies Entitlement);
     h.listTeam.mockResolvedValue([
-      { id: 1, email: "emma@opendoorbakery.co.uk", pending: false, role: "owner" },
+      { id: 1, email: "emma@opendoorbakery.co.uk", pending: false, expired: false, role: "owner" },
     ] satisfies TeamMember[]);
     /*
       The invite is the shared modal, a native <dialog> that Modal.tsx opens
@@ -467,6 +547,8 @@ describe("the signed-in screens that had no harness", () => {
           field empty rather than only when it is filled.
         */
         consentIp: null,
+        // The People tab's import links each row to its batch.
+        importBatchId: 4,
       },
       lists: [{ id: 1, name: "Bakery news" }],
       suppression: null,
@@ -563,6 +645,7 @@ describe("the signed-in screens that had no harness", () => {
   it("/settings/website — a form that has delivered, a sign-up that has not", async () => {
     h.lastArrivals.mockResolvedValue({
       contactForm: new Date(Date.now() - 26 * 3600_000),
+      email: null,
       signup: null,
     } satisfies Awaited<ReturnType<typeof lastArrivals>>);
     const html = record("website", renderToStaticMarkup(await WebsitePage()));
@@ -570,7 +653,24 @@ describe("the signed-in screens that had no harness", () => {
     expect(html).toContain("Last message 1 day ago.");
     expect(html).toContain("Ready to add");
     expect(html).toContain(WORKSPACE.inboundEmail);
+    expect(html).toContain("No email has arrived yet.");
     expect(html).toContain('href="/api/workspace/export"');
+  });
+
+  /*
+    The forwarding row's "it worked" signal (28 Nov 2026): until then the
+    email row said nothing at all about whether mail was arriving, while the
+    form row above it said "Connected · Last message …".
+  */
+  it("/settings/website — an email has arrived at the Postbox address", async () => {
+    h.lastArrivals.mockResolvedValue({
+      contactForm: null,
+      email: new Date(Date.now() - 3 * 3600_000),
+      signup: null,
+    } satisfies Awaited<ReturnType<typeof lastArrivals>>);
+    const html = record("website-email", renderToStaticMarkup(await WebsitePage()));
+    expect(html).toContain("Receiving. Last email 3 hours ago.");
+    expect(html).not.toContain("No email has arrived yet.");
   });
 
   it("/settings/auto-reply — never set up, so the defaults", async () => {
@@ -615,6 +715,114 @@ describe("the signed-in screens that had no harness", () => {
     expect(html).toContain("Manage");
   });
 
+  /*
+    ── 28 NOV 2026: CHROME NO HARNESS HAD RENDERED ──
+    The trial banner and the operator pill sit above every signed-in screen
+    and had never been rendered by any test. The banner's 'info' tone is the
+    dismissible one, and its server snapshot is "hidden" (TrialBannerDismiss
+    decides on the client), so static markup can only show warn and block;
+    the dismiss button is pinned in tests/trial-banner-dismiss.test.tsx.
+  */
+  it("the trial banner: three days left, and sending blocked", async () => {
+    h.getWorkspaceEntitlement.mockResolvedValue({
+      plan: "trial",
+      onTrial: true,
+      comped: false,
+      mayReceive: true,
+      maySendCampaigns: true,
+      daysLeft: 3,
+      blockedReason: null,
+    } satisfies Entitlement);
+    const warn = record("trial-warn", renderToStaticMarkup((await TrialBanner({ workspaceId: 3, sendingPaused: false }))!));
+    expect(warn).toContain("3 days left of your free trial.");
+
+    h.getWorkspaceEntitlement.mockResolvedValue({
+      plan: "trial",
+      onTrial: false,
+      comped: false,
+      mayReceive: true,
+      maySendCampaigns: false,
+      daysLeft: 0,
+      blockedReason: "trial_expired",
+    } satisfies Entitlement);
+    const block = record("trial-block", renderToStaticMarkup((await TrialBanner({ workspaceId: 3, sendingPaused: false }))!));
+    expect(block).toContain("nothing has been deleted");
+  });
+
+  it("the operator pill, recorded and not recorded", async () => {
+    const workspace = { ...WORKSPACE } satisfies Partial<ImpersonationContext["workspace"]> as ImpersonationContext["workspace"];
+    h.currentImpersonation.mockResolvedValue({
+      workspace,
+      operatorEmail: "jordan@postbox.help",
+      session: {
+        id: 52,
+        adminId: 1,
+        adminEmail: "jordan@postbox.help",
+        adminClerkUserId: "user_abc",
+        workspaceId: 3,
+        workspaceName: "Open Door Bakery",
+        reason: "Customer reported a reply that never arrived",
+        startedAt: at(2),
+        lastSeenAt: at(1),
+        endedAt: null,
+        endedReason: null,
+        chainPrevHash: "a91f3c0e5d7b",
+        chainHash: "c04d2b9e11aa",
+      },
+    } satisfies ImpersonationContext);
+    const recorded = record("impersonation", renderToStaticMarkup((await ImpersonationBanner())!));
+    expect(recorded).toContain("access #52");
+
+    h.currentImpersonation.mockResolvedValue({
+      workspace,
+      operatorEmail: "jordan@postbox.help",
+      session: null,
+    } satisfies ImpersonationContext);
+    const unrecorded = record("impersonation-unrecorded", renderToStaticMarkup((await ImpersonationBanner())!));
+    expect(unrecorded).toContain("not recorded");
+  });
+
+  /*
+    A modal rendered OPEN, heading and cross included. The team-invite page
+    above only has the dialog's open attribute patched in, and Modal draws
+    its head only while `open` is true, so the head had never been measured.
+  */
+  it("the invite modal, open", () => {
+    const html = record(
+      "invite-open",
+      renderToStaticMarkup(<InviteMember action={async () => {}} defaultOpen />).replace(
+        /<dialog class="pb-modal/g,
+        '<dialog open class="pb-modal',
+      ),
+    );
+    expect(html).toContain('<h2 id="');
+    expect(html).toContain('aria-label="Close add new member"');
+    expect(html).toContain('name="email"');
+  });
+
+  /*
+    /getting-started (28 Nov 2026): the checklist as its own page, from the
+    account menu, for phones (which never draw the inbox pane that holds it)
+    and for anybody who pressed "Don't show this again".
+  */
+  it("/getting-started — a new workspace, the address in the first step", async () => {
+    const steps = onboardingSteps(NEW_WORKSPACE, { inboundEmail: WORKSPACE.inboundEmail });
+    h.getOnboardingProgress.mockResolvedValue({
+      steps,
+      done: 0,
+      total: steps.filter((s) => !s.optional).length,
+      complete: false,
+      next: steps[0]!,
+    } satisfies OnboardingProgress);
+    const html = record("getting-started", renderToStaticMarkup(await GettingStartedPage()));
+    expect(html.match(/<h1[\s>]/g)?.length ?? 0).toBe(1);
+    expect(html).toContain("Get set up");
+    expect(html).toContain("Send yourself a test enquiry");
+    expect(html).toContain(WORKSPACE.inboundEmail);
+    expect(html).toContain('aria-label="Copy your Postbox address"');
+    expect(html).not.toMatch(/snippet/i);
+  });
+
   it("writes the browser harness when asked", () => {
     expect(rendered.length).toBeGreaterThanOrEqual(10);
     if (!OUT) return;
@@ -625,6 +833,7 @@ describe("the signed-in screens that had no harness", () => {
       "app/settings.css",
       "app/subscribers.css",
       "app/(dashboard)/settings/forms/forms.css",
+      "components/mail/onboarding.css",
     ];
     for (const src of sheets) {
       copyFileSync(join(process.cwd(), src), join(OUT, src.split("/").pop()!));

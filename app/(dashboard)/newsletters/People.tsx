@@ -20,8 +20,12 @@ import "../../subscribers.css";
  * paging are unchanged; every link now stays inside the Newsletter page
  * (?tab=people), and /subscribers redirects here.
  *
- * Addresses arrive only through the signup form (hosted page or embed),
- * with the consent record that proves they asked. Nobody is added by hand.
+ * Addresses arrive through the signup form (hosted page or embed), or in a
+ * list the business brings from another tool through "Import subscribers"
+ * (/newsletters/import), which records who vouched for the consent and
+ * where the list came from. Nobody is typed in one at a time. "Export
+ * subscribers" downloads everyone, blocked addresses included, as CSV
+ * (/api/subscribers/export), so nobody is locked in.
  */
 export default function People({
   workspaceName,
@@ -50,6 +54,19 @@ export default function People({
 
   return (
     <section className="nl-people" aria-label="People">
+      <div className="psb-tools">
+        <Link prefetch={false} href="/newsletters/import" className="stg-button stg-button--secondary">
+          Import subscribers
+        </Link>
+        {counts.all > 0 && (
+          // A plain anchor: it is a file download from an API route, not a
+          // page, and client navigation would try to render it as one.
+          <a href="/api/subscribers/export" download className="stg-button stg-button--secondary">
+            Export subscribers
+          </a>
+        )}
+      </div>
+
       {counts.all > 0 && (
         <nav className="psb-filters" aria-label="Filter by status">
           <Link prefetch={false}
@@ -80,10 +97,13 @@ export default function People({
         <div className="psb-empty">
           {counts.all === 0 ? (
             <>
-              <p className="psb-empty-title">Nobody has signed up yet</p>
+              <p className="psb-empty-title">Nobody is on your list yet</p>
               <p className="psb-empty-body">
-                People appear here when they sign up to {workspaceName} through
-                your signup form.
+                People appear here when they sign up to {workspaceName} through{" "}
+                {/* The way to get that form, which this sentence used to name
+                    without saying where it was (28 Nov 2026). */}
+                <Link prefetch={false} href="/settings/install">your signup form</Link>, or when you{" "}
+                <Link prefetch={false} href="/newsletters/import">import the list you already have</Link>.
               </p>
             </>
           ) : (

@@ -585,3 +585,195 @@ a.psb-row:hover {
     margin-bottom: 9px;
   }
 }
+
+/* ── Import and export (People tab, /newsletters/import) ─────────────
+   The People tab's two actions sit above the filters as .stg-button
+   secondaries. The import page reuses Settings' field pieces (.stg-field,
+   .stg-input, .stg-error, .stg-identity-warn); only the layout and the
+   counts are drawn here. Tokens and rem only. */
+
+.psb-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 8px;
+  margin: 0 0 16px;
+}
+
+.psb-imp {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  min-width: 0;
+  padding: 20px 28px 32px;
+}
+
+.psb-imp-step {
+  max-width: 40rem;
+  min-width: 0;
+}
+
+/* 40rem is for the counts, the examples and the fields. As a cap on prose it
+   is about 100 characters a line, so the refusal, the warnings and the form
+   error are held to the house reading width (STYLE-GUIDE §3; review,
+   28 Nov 2026). The form error carries .psb-imp-step itself. */
+.psb-imp-step p,
+p.psb-imp-step {
+  max-width: 46ch;
+}
+
+.psb-imp-h {
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 800;
+  margin: 0 0 12px;
+}
+
+.psb-imp-h3 {
+  color: var(--text);
+  font-size: 0.84375rem;
+  font-weight: 800;
+  margin: 20px 0 10px;
+  padding: 0;
+}
+
+.psb-imp-meta {
+  color: var(--muted-2);
+  font-size: 0.84375rem;
+  line-height: 1.55;
+  margin: 0 0 12px;
+  max-width: 46ch;
+  overflow-wrap: anywhere;
+}
+
+.psb-imp-counts {
+  display: grid;
+  gap: 6px;
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+
+.psb-imp-counts li {
+  align-items: baseline;
+  color: var(--text-2);
+  display: flex;
+  font-size: 0.84375rem;
+  gap: 12px;
+  line-height: 1.5;
+}
+
+.psb-imp-count {
+  color: var(--text);
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  min-width: 5ch;
+  text-align: right;
+}
+
+.psb-imp-counts li[data-class="new"] .psb-imp-count {
+  color: var(--accent-text);
+}
+
+.psb-imp-samples {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.psb-imp-samples li {
+  background: var(--surface-2);
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  color: var(--text-2);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 0.8125rem;
+  gap: 2px 10px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  padding: 10px 12px;
+}
+
+.psb-imp-sample-row {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.psb-imp-sample-email {
+  color: var(--text);
+  min-width: 0;
+}
+
+.psb-imp-sample-class {
+  color: var(--text-3);
+  flex-basis: 100%;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.psb-imp-columns {
+  border: 0;
+  margin: 0;
+  min-width: 0;
+  padding: 0;
+}
+
+.psb-imp-select,
+.psb-imp-file {
+  min-height: var(--tap-min, 44px);
+}
+
+.psb-imp-file {
+  padding: 8px 10px;
+}
+
+.psb-imp-error {
+  margin-top: 6px;
+}
+
+.psb-imp-confirm {
+  margin-top: 8px;
+}
+
+.psb-imp-attest-field {
+  margin: 0 0 16px;
+}
+
+/* The label is the target: the whole sentence toggles the box, and it is at
+   least 44px tall (2.5.5). */
+.psb-imp-attest {
+  align-items: flex-start;
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  font-size: 0.84375rem;
+  gap: 12px;
+  line-height: 1.55;
+  max-width: 46ch;
+  min-height: var(--tap-min, 44px);
+  padding: 10px 0;
+}
+
+.psb-imp-attest input {
+  accent-color: var(--accent);
+  flex: none;
+  height: 1.25rem;
+  margin: 0.125rem 0 0;
+  width: 1.25rem;
+}
+
+.psb-imp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+@media (max-width: 768px) {
+  .psb-imp {
+    padding: 18px 18px 28px;
+  }
+}

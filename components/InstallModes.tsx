@@ -77,6 +77,7 @@ function Toggle({
 }) {
   return (
     <button
+      type="button"
       className="sti-mode"
       data-on={active}
       aria-pressed={active}

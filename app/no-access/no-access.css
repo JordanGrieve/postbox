@@ -67,6 +67,19 @@
   text-align: left;
 }
 
+/* A fact about the visitor, not an error: the expired-invite line. The same
+   shape as .pbx-error on the quiet inset ground. */
+.pbx-notice {
+  background: var(--surface-3);
+  color: var(--text);
+  border-radius: 10px;
+  font-size: 0.84375rem;
+  line-height: 1.55;
+  margin: 18px 0 0;
+  padding: 10px 14px;
+  text-align: left;
+}
+
 .pbx-form {
   display: flex;
   flex-direction: column;

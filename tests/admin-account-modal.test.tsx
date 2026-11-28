@@ -22,6 +22,11 @@ vi.mock("../app/(admin)/admin/actions", () => ({
   deleteClientAction: vi.fn(),
   rotateKeyAction: vi.fn(),
   setOptInAction: vi.fn(),
+  pauseSendingAction: vi.fn(),
+  resumeSendingAction: vi.fn(),
+  extendTrialAction: vi.fn(),
+  compPlanAction: vi.fn(),
+  returnToTrialAction: vi.fn(),
   resendInviteAction: vi.fn(),
   selectWorkspaceAction: vi.fn(),
 }));
@@ -53,12 +58,16 @@ const workspace = (over: Partial<WorkspaceSummary> = {}): WorkspaceSummary =>
     subscriptionStatus: "active",
     currentPeriodEnd: ago(-30),
     requireSignupConfirmation: false,
+    sendingPausedAt: null,
+    sendingPausedReason: null,
     trialStartedAt: ago(200),
     createdAt: ago(200),
     openCount: 3,
     totalCount: 24,
     ownerEmail: "hello@opendoorbakery.co.uk",
     pending: false,
+    inviteExpired: false,
+    memberCount: 1,
     firstTicketAt: ago(180),
     lastTicketAt: ago(3),
     ...over,
@@ -81,10 +90,10 @@ const query = {
   account: null,
 } satisfies AdminQuery;
 
-function show() {
+function show(list: WorkspaceSummary[] = accounts) {
   render(
     <AccountsBrowser
-      accounts={accounts}
+      accounts={list}
       teamSizes={{ 3: 2, 4: 1 }}
       recentAccess={{}}
       usage={{}}
@@ -192,6 +201,105 @@ describe("account details content", () => {
     expect(
       within(dialog).getByRole("button", { name: /require a confirmation link/i }),
     ).toBeTruthy();
+  });
+});
+
+/*
+  28 Nov 2026: an operator can pause one workspace's sending, extend a trial,
+  comp a plan, or end a comp, from the account's details. What is offered has
+  to follow the account's state, and a paused account has to SAY it is paused
+  rather than leave it to be inferred from which button is showing.
+*/
+function openAccount(list: WorkspaceSummary[], name: string) {
+  const dialog = show(list);
+  fireEvent.click(screen.getByRole("button", { name: `Details for ${name}` }));
+  expect(dialog.open).toBe(true);
+  return dialog;
+}
+
+const PAUSED_AT = new Date("2026-11-27T10:15:00Z");
+const paused = workspace({
+  id: 5,
+  name: "Riverside Framing",
+  sendingPausedAt: PAUSED_AT,
+  sendingPausedReason: "Signup endpoint scripted with a bought list",
+});
+const onTrial = workspace({
+  id: 6,
+  name: "New Tester",
+  plan: "trial",
+  stripeCustomerId: null,
+  stripeSubscriptionId: null,
+  subscriptionStatus: null,
+  currentPeriodEnd: null,
+  trialStartedAt: new Date("2026-11-20T00:00:00Z"),
+});
+const comped = workspace({
+  id: 7,
+  name: "Pilot Bakery",
+  plan: "growth",
+  stripeCustomerId: null,
+  stripeSubscriptionId: null,
+  subscriptionStatus: null,
+  currentPeriodEnd: null,
+});
+
+describe("pausing a workspace's sending", () => {
+  it("offers a pause, with a required reason, when sending is on", () => {
+    const dialog = openAccount(accounts, "Amoria");
+    const field = within(dialog).getByLabelText(/why are you pausing it/i);
+    expect(field.hasAttribute("required")).toBe(true);
+    expect(field.getAttribute("name")).toBe("reason");
+    expect(within(dialog).getByRole("button", { name: "Pause all sending" })).toBeTruthy();
+    expect(within(dialog).queryByRole("button", { name: "Resume sending" })).toBeNull();
+  });
+
+  it("says a paused workspace is paused, why, and offers only Resume", () => {
+    const dialog = openAccount([...accounts, paused], "Riverside Framing");
+    expect(within(dialog).getByText(/Paused since/)).toBeTruthy();
+    expect(within(dialog).getByText("Paused by Postbox")).toBeTruthy();
+    expect(
+      within(dialog).getByText("Signup endpoint scripted with a bought list"),
+    ).toBeTruthy();
+    const field = within(dialog).getByLabelText(/why are you resuming it/i);
+    expect(field.hasAttribute("required")).toBe(true);
+    expect(within(dialog).getByRole("button", { name: "Resume sending" })).toBeTruthy();
+    expect(within(dialog).queryByRole("button", { name: "Pause all sending" })).toBeNull();
+  });
+
+  it("marks a paused workspace in the accounts table", () => {
+    show([...accounts, paused]);
+    const rows = screen.getAllByText("Sending paused");
+    expect(rows).toHaveLength(1);
+  });
+});
+
+describe("trial and plan controls", () => {
+  it("a trial can be extended or comped, not returned to trial", () => {
+    const dialog = openAccount([...accounts, onTrial], "New Tester");
+    const extend = within(dialog).getByLabelText(/extend the trial/i);
+    const values = Array.from((extend as HTMLSelectElement).options, (o) => o.value);
+    expect(values).toEqual(["7", "14", "30", "restart"]);
+    expect(within(dialog).getByRole("button", { name: "Extend trial" })).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Comp this plan" })).toBeTruthy();
+    expect(within(dialog).queryByRole("button", { name: "Return to trial" })).toBeNull();
+  });
+
+  it("a comped workspace can change plan or return to trial, and is not offered its own plan", () => {
+    const dialog = openAccount([...accounts, comped], "Pilot Bakery");
+    expect(within(dialog).queryByRole("button", { name: "Extend trial" })).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Return to trial" })).toBeTruthy();
+    const plan = within(dialog).getByLabelText(/change the free plan/i) as HTMLSelectElement;
+    expect(Array.from(plan.options, (o) => o.value)).not.toContain("growth");
+  });
+
+  it("a workspace paying through Stripe is offered none of them", () => {
+    // The fixture's default: starter, with a live subscription.
+    const dialog = openAccount(accounts, "Amoria");
+    expect(within(dialog).queryByRole("button", { name: "Extend trial" })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: /comp this plan|change plan/i })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "Return to trial" })).toBeNull();
+    expect(within(dialog).getByText(/Paid through Stripe/)).toBeTruthy();
   });
 });
 

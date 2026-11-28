@@ -17,7 +17,7 @@ export default function PrivacyPage() {
         Privacy Policy
       </h1>
       <p style={{ color: "var(--muted)", marginTop: 0 }}>
-        Last updated: 21 November 2026
+        Last updated: 28 November 2026
       </p>
 
       <h2 style={h2}>Who we are</h2>
@@ -205,8 +205,9 @@ export default function PrivacyPage() {
       </p>
       <p>
         <strong>How someone gets on a list.</strong>{" "}
-        There is exactly one way in, the signup form, and it works in one of
-        two modes. The default is single opt-in: someone enters their address
+        There are two ways in: the signup form, and an import of a list the
+        client already had before coming to Postbox (described below). The
+        signup form works in one of two modes. The default is single opt-in: someone enters their address
         on the form, a subscriber record is created at that moment, and a
         welcome email goes out straight away. A workspace can instead be set to
         double opt-in, and that setting is ours to switch on, not the
@@ -239,10 +240,23 @@ export default function PrivacyPage() {
         link on every later campaign still applies.
       </p>
       <p>
-        <strong>There is currently no import feature.</strong>{" "}
-        Postbox has no way for a client to upload a spreadsheet of addresses, or
-        to add a subscriber by hand from the dashboard. The signup form is the
-        only route in. If that changes, this paragraph changes with it.
+        <strong>Importing an existing list.</strong>{" "}
+        A client moving from another newsletter tool can upload the list they
+        already have, as a spreadsheet exported from that tool. Before anything
+        is added, they confirm that everyone in the file agreed to receive
+        marketing email from them and that they can show how and when, and
+        they say which tool the list came from. For each imported person we
+        store the email address, the name if the file has one, and a consent
+        record: the opt-in date the file gives, or, where it gives none, the
+        date of the client&rsquo;s confirmation, together with the tool, the
+        file and who confirmed it. The record says which of the two dates it
+        holds. Anyone the file marks as unsubscribed, bounced, cleaned or not
+        consenting is left out, as is anyone whose status cannot be read.
+        Nobody who has unsubscribed from that client in Postbox, or whose
+        address has bounced or complained, is ever added back, and an existing
+        subscriber is never changed by an import. Imported people are not sent
+        a welcome email. There is still no way to add a single subscriber by
+        hand from the dashboard.
       </p>
       <p>
         <strong>Lawful basis.</strong>{" "}
@@ -358,7 +372,6 @@ export default function PrivacyPage() {
         reference for the customer and the state of their subscription. Stripe
         sees nothing about a client&rsquo;s customers or subscribers.
       </p>
-
       <h2 style={h2}>Error monitoring</h2>
       <p>
         Sentry receives an event when something breaks. That event can contain
@@ -390,22 +403,27 @@ export default function PrivacyPage() {
       <h2 style={h2}>Deletion, and what we cannot do yet</h2>
       <p>
         Deleting a workspace permanently removes its tickets, messages,
-        contacts, subscribers, lists, suppressions, campaigns and send logs.
+        contacts, subscribers, lists, suppressions, campaigns and send logs,
+        the bug reports its team sent us, and the requests for access it was
+        set up from or that its team made before joining it.
         That is a real, immediate deletion. Clients can ask us to do it at any
-        time.
-      </p>
-      <p>
-        A client can also delete a single conversation. It moves to the trash,
-        where it can be restored until it is permanently deleted. After 30 days
-        it and every message in it are due for permanent deletion, which a
-        daily job carries out, normally within a day.
+        time, by email or with &ldquo;Close workspace&rdquo; under Settings,
+        Billing; either way a person at Postbox confirms it with them first.
+        Before that, a client can download the workspace&rsquo;s conversations,
+        messages and contacts from Settings, Website &amp; email, and its
+        subscriber list from Newsletters, People (see &ldquo;On export&rdquo;
+        below).
       </p>
       <p>
         Beyond that, the honest position is that the software has no
-        delete button. There is no way for a client to delete an individual
-        subscriber or contact from the dashboard, and no self-service
+        delete button. A client cannot delete a single conversation from the
+        dashboard: marking one as done files it under Done, where it stays,
+        with every message in it, until the workspace is deleted. There is no
+        way for a client to delete an individual subscriber or contact from
+        the dashboard either, and no self-service
         route for an individual to erase themselves. A request to remove one
-        person is carried out by hand, by us, against the database. We do
+        conversation or one person is carried out by hand, by us, against the
+        database. We do
         honour verified requests and we will confirm when it is done, but we
         are not going to describe a manual operation as if it were a feature.
         A self-service deletion tool is something we intend to build; it does
@@ -438,12 +456,11 @@ export default function PrivacyPage() {
       <p>
         On export, specifically: clients can download their workspace data as a
         JSON file from within Postbox, and that file contains tickets, messages
-        and support contacts. It does <em>not</em>{" "}
-        currently include
-        subscribers, lists, campaigns or suppressions &mdash; the export was
-        written before the mailing-list side existed and has not caught up. An
-        export covering the newsletter data is produced on request in the
-        meantime.
+        and support contacts. Their subscribers are a separate download, a
+        spreadsheet from Newsletters, People, with each person&rsquo;s status
+        and consent record, and it includes the addresses that are blocked
+        from mailing so an opt-out travels with the list. Lists and campaigns
+        are <em>not</em> in either file yet; we produce them on request.
       </p>
 
       <h2 style={h2}>Cookies</h2>

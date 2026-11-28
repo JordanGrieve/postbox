@@ -164,8 +164,48 @@ export const TRIAL_LIMITS = {
   emails: 500,
 } as const;
 
+/**
+ * People a workspace on trial may have, alongside TRIAL_LIMITS.
+ *
+ * 3, Growth's allowance, from 28 Nov 2026. It was Starter's 1, which hid the
+ * invite button for every trial and made the checklist's "Invite your team"
+ * a step nobody on trial could do — so the shared inbox, the thing being
+ * sold, could not be tried by more than one person. Not Business's 10: the
+ * trial proves the product to a small team, it is not a free Business
+ * account for a month.
+ *
+ * Its own constant rather than a key of TRIAL_LIMITS, whose keys are usage
+ * that lib/trial.ts and lib/usage.ts count against.
+ */
+export const TRIAL_SEATS = 3;
+
 export function planById(id: PlanId): Plan | null {
   return PLANS.find((p) => p.id === id) ?? null;
+}
+
+/**
+ * Seats a workspace in this billing state may fill, and the smallest plan
+ * that would hold one more person (null when none would).
+ *
+ * The one answer to "how many people" for both the Team page and its invite
+ * action, which until 28 Nov 2026 each worked it out — and each read a trial
+ * as Starter.
+ *
+ * `allowed` is null for a plan id this file does not know (the column is
+ * text), which seatLimit() in lib/team.ts reads as its absolute ceiling: a
+ * bad row should not stop a paying customer adding their own staff.
+ */
+export function seatsForPlan(plan: PlanId | "trial"): {
+  allowed: number | null;
+  upgradeTo: { name: string; seats: number } | null;
+} {
+  const allowed = plan === "trial" ? TRIAL_SEATS : (planById(plan)?.limits.seats ?? null);
+  if (allowed === null) return { allowed: null, upgradeTo: null };
+  const next = smallestPlanForSeats(allowed + 1);
+  return {
+    allowed,
+    upgradeTo: next ? { name: next.name, seats: next.limits.seats } : null,
+  };
 }
 
 /**

@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useDismiss } from "@/lib/use-dismiss";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { firstFocusable, inertOutside } from "@/lib/modal-focus";
 import { Icon } from "./icons";
 import SheetGrip from "./SheetGrip";
 import {
@@ -13,7 +14,7 @@ import {
 } from "@/lib/sheet-drag";
 import type { ContactCard } from "./types";
 import ContactNotes from "./ContactNotes";
-import type { ContactNoteDTO } from "./types";
+import type { ContactNoteDTO, NoteResult } from "./types";
 import { detectEmailTypo, describeEmailTypo } from "@/lib/email-typo";
 
 /**
@@ -54,8 +55,8 @@ export default function ContactRail({
    * somebody might type into and lose.
    */
   notes?: ContactNoteDTO[];
-  addNote?: (formData: FormData) => void;
-  deleteNote?: (formData: FormData) => void;
+  addNote?: (formData: FormData) => Promise<NoteResult>;
+  deleteNote?: (formData: FormData) => Promise<NoteResult>;
 }) {
   /*
     How far the sheet has been dragged down, in px. Zero at rest.
@@ -66,7 +67,9 @@ export default function ContactRail({
     toward your finger lags behind it, which reads as lag rather than polish.
   */
   const [dragY, setDragY] = useState(0);
-  const asideRef = useRef<HTMLElement>(null);
+  const asideRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const titleId = useId();
 
   /*
     ── DRAGGING THE SHEET FROM ITS BODY, WITH A THUMB ──
@@ -169,7 +172,35 @@ export default function ContactRail({
     breakpoint, as Thread's own `wide` check does.
   */
   const overlay = useMediaQuery("(max-width: 1180px)");
-  useDismiss(state === "open" && overlay, onClose);
+  const sheetOpen = state === "open" && overlay;
+  useDismiss(sheetOpen, onClose);
+
+  /*
+    ── WHILE IT COVERS THE THREAD, IT IS A DIALOG ──
+    At 1180px and below the panel is a sheet over the conversation — every
+    phone and tablet, and a desktop at 200% zoom (1.4.4, 1.4.10). Until
+    28 Nov 2026 it had no dialog semantics there: focus stayed on "Show
+    details" behind the scrim, Tab walked the hidden thread, and closing put
+    focus nowhere. It now does what the phone nav drawer does (MailNavShell):
+    the rest of the page is inert, focus moves in, and on close focus goes
+    back to whatever opened it, after the page is released so it can take it.
+
+    Above 1180px it is a column beside the thread and none of this applies.
+  */
+  useEffect(() => {
+    if (!sheetOpen) return;
+    const sheet = asideRef.current;
+    if (!sheet) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const restore = inertOutside(sheet, ".pb-scrim, .pbm-rail-scrim");
+    // The cross, not the first focusable: that is the grip, which is
+    // display:none between 769 and 1180px and would refuse focus there.
+    (closeRef.current ?? firstFocusable(sheet) ?? sheet).focus();
+    return () => {
+      restore();
+      if (opener && opener !== document.body && opener.isConnected) opener.focus();
+    };
+  }, [sheetOpen]);
 
   const firstSeen = formatFirstSeen(contact.firstSeenIso);
   // Derived on render, not stored: it is a judgement about the address as it
@@ -184,13 +215,18 @@ export default function ContactRail({
         onClick={onClose}
         aria-hidden
       />
-      <aside
+      {/* A div with a role rather than an <aside>: aside may not take the
+          dialog role (ARIA in HTML), and this one element is a column at one
+          width and a dialog at another. */}
+      <div
         ref={asideRef}
         className="pbm-rail pb-scroll"
         data-rail={state}
         data-dragging={dragY !== 0 || undefined}
         style={dragY ? { transform: `translateY(${dragY}px)` } : undefined}
-        aria-label="Contact details"
+        {...(sheetOpen
+          ? { role: "dialog", "aria-modal": true, "aria-labelledby": titleId, tabIndex: -1 }
+          : { role: "complementary", "aria-label": "Contact details" })}
       >
         <SheetGrip onClose={onClose} onOffset={setDragY} />
         {/*
@@ -201,8 +237,14 @@ export default function ContactRail({
           tracked" line, shared links and the "soon" rows are gone.
         */}
         <div className="pbm-rail-head">
-          <h2 className="pbm-rail-title">About {firstName(contact.name)}</h2>
-          <button className="pbm-rail-close" onClick={onClose} aria-label="Hide details">
+          <h2 className="pbm-rail-title" id={titleId}>About {firstName(contact.name)}</h2>
+          <button
+            ref={closeRef}
+            type="button"
+            className="pbm-rail-close"
+            onClick={onClose}
+            aria-label="Hide details"
+          >
             <Icon name="close" size={16} strokeWidth={2.4} />
           </button>
         </div>
@@ -256,7 +298,7 @@ export default function ContactRail({
           </>
         )}
 
-      </aside>
+      </div>
     </>
   );
 }

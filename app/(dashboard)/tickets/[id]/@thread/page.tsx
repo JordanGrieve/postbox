@@ -3,7 +3,7 @@ import Thread from "@/components/mail/Thread";
 import { parseId } from "@/lib/ids";
 import { currentImpersonation, resolveViewer } from "@/lib/viewer";
 import { recordImpersonationRead } from "@/lib/impersonation-reads";
-import { getTicket, getMessages, TICKETS_PAGE_SIZE } from "@/lib/data";
+import { getMessages, TICKETS_PAGE_SIZE } from "@/lib/data";
 import { toTicketDTO, toMessageDTO } from "@/lib/serialize";
 import { EMAIL_FROM_ADDRESS } from "@/lib/config";
 import {
@@ -11,6 +11,7 @@ import {
   listContactNotes,
   mailCounts,
   parseInboxView,
+  ticketForView,
 } from "../../../queries";
 import {
   addContactNoteAction,
@@ -56,7 +57,8 @@ export default async function TicketThreadSlot({
   if (!viewer.workspace) redirect(viewer.isAdmin ? "/admin" : "/no-access");
   const workspace = viewer.workspace;
 
-  const ticket = await getTicket(workspace.id, ticketId);
+  // Request-cached: the tab title (../page.tsx generateMetadata) read it too.
+  const ticket = await ticketForView(workspace.id, ticketId);
   if (!ticket) notFound();
 
   /*

@@ -24,6 +24,7 @@ import { readinessSteps, readyToSend } from "@/lib/campaign-readiness";
 import type { RecipientStatus } from "@/db/schema";
 import { useDismiss } from "@/lib/use-dismiss";
 import ProductsHeroEditor from "@/components/newsletter/ProductsHeroEditor";
+import LiveRegion from "@/components/LiveRegion";
 import {
   STATUS_LABELS,
   blankProduct,
@@ -260,6 +261,7 @@ export default function Composer({
   const subjectRef = useRef<HTMLInputElement>(null);
   const preheaderRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
+  const errorRef = useRef<HTMLElement>(null);
   const lastFocused = useRef<FieldKey>("body");
   const router = useRouter();
 
@@ -601,6 +603,7 @@ export default function Composer({
       };
       if (!res.ok || !payload.campaign) {
         setError(payload.error ?? "Couldn’t save this campaign.");
+        focusError();
         return;
       }
 
@@ -611,9 +614,19 @@ export default function Composer({
       await refreshList();
     } catch {
       setError("Couldn’t reach the server. Check your connection and retry.");
+      focusError();
     } finally {
       setSaving(false);
     }
+  }
+
+  /*
+    Save disables itself while saving, which drops the keyboard focus that
+    pressed it. A refusal is the moment focus most needs a home, so it goes
+    to the message (3.3.1, and the review's "focus the first error").
+  */
+  function focusError() {
+    requestAnimationFrame(() => errorRef.current?.focus());
   }
 
   /**
@@ -1141,11 +1154,11 @@ export default function Composer({
             </h1>
           </div>
           <div className="nl-head-actions">
-            {saved && !dirty && (
-              <span className="nl-saved" role="status">
-                Saved
-              </span>
-            )}
+            {/* Always mounted, so "Saved" is a change a screen reader
+                hears rather than a new region it may ignore. */}
+            <LiveRegion as="span" className="nl-saved">
+              {saved && !dirty ? "Saved" : null}
+            </LiveRegion>
             {/*
               Only for a saved DRAFT. A campaign that has sent is the record of
               what a client's customers were told, and the server refuses to
@@ -1211,11 +1224,12 @@ export default function Composer({
           </div>
         </header>
 
-        {error && (
-          <p className="nl-error" role="alert">
-            {error}
-          </p>
-        )}
+        {/* Focused after a failed save (none of the server's refusals
+            names a field this screen can point at), and always mounted so
+            the next one is announced too. */}
+        <LiveRegion kind="alert" className="nl-error" id="nl-error" ref={errorRef} focusable>
+          {error}
+        </LiveRegion>
 
         {!editable && (
           <p className="nl-note nl-note--warn">
@@ -1238,7 +1252,7 @@ export default function Composer({
             {draft.id === null && editable && (
               <section className="nl-card">
                 <h2 className="nl-card-title">Start from</h2>
-                <div className="nl-seg" role="group" aria-label="Start from a template">
+                <div className="nl-seg nl-seg--wrap" role="group" aria-label="Start from a template">
                   {CAMPAIGN_TEMPLATES.map((t) => (
                     <button
                       key={t.key}
@@ -1280,7 +1294,11 @@ export default function Composer({
                 </label>
                 <input
                   id="nl-name"
+                  type="text"
+                  name="name"
                   className="nl-input"
+                  required
+                  autoComplete="off"
                   value={draft.name}
                   maxLength={CAMPAIGN_NAME_MAX}
                   disabled={!editable}
@@ -1294,8 +1312,12 @@ export default function Composer({
                 </label>
                 <input
                   id="nl-subject"
+                  type="text"
+                  name="subject"
                   ref={subjectRef}
                   className="nl-input"
+                  required
+                  autoComplete="off"
                   value={draft.subject}
                   maxLength={CAMPAIGN_SUBJECT_MAX}
                   disabled={!editable}
@@ -1320,8 +1342,11 @@ export default function Composer({
                 </label>
                 <input
                   id="nl-preheader"
+                  type="text"
+                  name="preheader"
                   ref={preheaderRef}
                   className="nl-input"
+                  autoComplete="off"
                   value={draft.preheader}
                   maxLength={CAMPAIGN_PREHEADER_MAX}
                   disabled={!editable}
@@ -1394,8 +1419,10 @@ export default function Composer({
                 </label>
                 <textarea
                   id="nl-body"
+                  name="body"
                   ref={bodyRef}
                   className="nl-textarea"
+                  required
                   value={draft.body}
                   maxLength={CAMPAIGN_BODY_MAX}
                   rows={14}

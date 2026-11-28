@@ -17,7 +17,7 @@ export default function TermsPage() {
         Terms of Service
       </h1>
       <p style={{ color: "var(--muted)", marginTop: 0 }}>
-        Last updated: 21 November 2026
+        Last updated: 28 November 2026
       </p>
 
       <h2 style={h2}>1. The service</h2>
@@ -71,9 +71,9 @@ export default function TermsPage() {
         Two limits on that, stated here rather than left to be discovered. There
         is no way to delete an individual subscriber, contact or ticket from the
         dashboard; removing one person is a manual operation we carry out on
-        request. And the self-service export covers tickets, messages and
-        support contacts only &mdash; not subscribers, lists or campaigns. Ask
-        us and we will produce those.
+        request. And the self-service exports cover tickets, messages, support
+        contacts and subscribers &mdash; not lists or campaigns. Ask us and we
+        will produce those.
       </p>
       <p>
         In data-protection terms: <strong>you are the controller</strong>{" "}
@@ -107,14 +107,25 @@ export default function TermsPage() {
         </li>
       </ul>
       <p>
-        As things stand, those rules are easier to keep than they sound, because
-        Postbox gives you no way to break them: there is no import feature and
-        no way to add a subscriber by hand. The only route onto one of your
-        lists is someone entering their address on your signup form (and, where
-        we have set your workspace to double opt-in, confirming it from their
-        own mailbox). If we add an import, these rules
-        are what will govern it, and the consent evidence it demands will not be
-        optional.
+        There are two routes onto one of your lists: someone entering their
+        address on your signup form (and, where we have set your workspace to
+        double opt-in, confirming it from their own mailbox), and an import of
+        a list you already had before you came to Postbox. There is no way to
+        add a subscriber by hand.
+      </p>
+      <p>
+        <strong>When you import a list</strong>, you confirm that everyone in
+        it agreed to receive marketing email from you, or falls within a lawful
+        basis you have identified for your own customers; that it is not a
+        bought, rented or scraped list; and that you keep the original evidence
+        of how and when each person agreed and will produce it if we or a
+        regulator ask. We record that confirmation, who gave it and when, with
+        every address it covers. We leave out anyone your file marks as
+        unsubscribed, bounced or not consenting, and anyone who has
+        unsubscribed from you in Postbox, and imported people are not sent a
+        welcome email. If bounces or complaints from an imported list show
+        that it was not consented, we may pause your sending and remove the
+        addresses that came in with it.
       </p>
       <p>
         The system also enforces two of these conditions itself rather than

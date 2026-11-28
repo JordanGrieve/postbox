@@ -23,7 +23,10 @@ export const metadata: Metadata = {
 export default function SignInPage() {
   return (
     <AuthProvider>
-      <div
+      {/* <main>: the page had no landmark (28 Nov 2026 review), and the
+          skip link in the root layout targets #main. */}
+      <main
+        id="main"
         style={{
           minHeight: "100vh",
           display: "flex",
@@ -37,7 +40,7 @@ export default function SignInPage() {
           <Brand />
           <SignIn appearance={clerkAppearance} />
         </div>
-      </div>
+      </main>
     </AuthProvider>
   );
 }

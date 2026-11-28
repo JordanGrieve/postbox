@@ -57,6 +57,10 @@ const isPublicRoute = createRouteMatcher([
   // confirmation link in their email has no Clerk session and never will;
   // without this line they get a 404 and their consent is never recorded.
   "/s/(.*)",
+  // The invite link (app/invite/[secret]/route.ts). Its visitor has no
+  // account yet. The matcher below also skips it, so Clerk never sees the
+  // secret in its URL; this line is the second lock.
+  "/invite/(.*)",
   /*
     Metadata routes: robots.txt, the sitemap, and the generated Open Graph
     card.
@@ -133,8 +137,12 @@ export const config = {
       "/" is NOT here: it sends a signed-in visitor to their inbox. Nor is
       /contact, which renders per request. tests/proxy-matcher.test.ts asks
       Next's own matcher which paths run.
+
+      /invite/<secret> is skipped for a different reason: its URL carries an
+      invite's secret, and Clerk's middleware can copy the current URL into a
+      handshake redirect. Skipped, the secret's only trip is to the route.
     */
-    "/((?!_next|monitoring|(?:pricing|terms|privacy|faq|shared-inbox|contact-form-to-inbox|newsletters-for-small-business|vs/gmail|vs/help-scout|vs/mailchimp|vs/outlook|robots\\.txt|sitemap\\.xml|llms\\.txt|opengraph-image)$|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)",
+    "/((?!_next|monitoring|(?:pricing|terms|privacy|faq|shared-inbox|contact-form-to-inbox|newsletters-for-small-business|vs/gmail|vs/help-scout|vs/mailchimp|vs/outlook|robots\\.txt|sitemap\\.xml|llms\\.txt|opengraph-image|invite/[^/]+)$|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)",
     // …and always on API routes.
     "/(api|trpc)(.*)",
     // Clerk's handshake / keyless proxy path.

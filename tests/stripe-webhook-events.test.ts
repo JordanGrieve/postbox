@@ -1,0 +1,252 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PgDialect } from "drizzle-orm/pg-core";
+import type { SQL } from "drizzle-orm";
+import type Stripe from "stripe";
+
+/**
+ * The Stripe webhook applies each event once, and in any order (28 Nov 2026).
+ *
+ * It stored no event ids, so a redelivery ran again; and the subscription
+ * events applied their own payload, so a delayed "active" arriving after
+ * "canceled" re-activated an ended plan. Now each id is claimed before it is
+ * applied and released if applying fails, and every event re-reads the
+ * subscription from Stripe.
+ *
+ * Stripe is faked (no network), and the event log is an in-memory stand-in
+ * with the same three answers as lib/stripe-events.ts; its SQL is pinned at
+ * the bottom of this file.
+ */
+
+const h = vi.hoisted(() => {
+  const claimed = new Map<string, "busy" | "done">();
+  return {
+    claimed,
+    retrieve: vi.fn(),
+    constructEvent: vi.fn((raw: string) => JSON.parse(raw)),
+    set: vi.fn(),
+    returning: vi.fn(),
+    claim: vi.fn(async (id: string): Promise<"claimed" | "done" | "busy"> => {
+      const state = claimed.get(id);
+      if (state) return state;
+      claimed.set(id, "busy");
+      return "claimed";
+    }),
+    done: vi.fn(async (id: string) => {
+      claimed.set(id, "done");
+    }),
+    release: vi.fn(async (id: string) => {
+      if (claimed.get(id) === "busy") claimed.delete(id);
+    }),
+  };
+});
+
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/stripe", () => ({
+  stripeClient: () => ({
+    webhooks: { constructEvent: h.constructEvent },
+    subscriptions: { retrieve: h.retrieve },
+  }),
+  planForPriceId: (id: string) => (id === "price_growth" ? "growth" : null),
+}));
+vi.mock("@/lib/stripe-events", () => ({
+  claimStripeEvent: h.claim,
+  markStripeEventDone: h.done,
+  releaseStripeEvent: h.release,
+}));
+vi.mock("@/db", () => ({
+  db: {
+    update: () => ({
+      set: (v: unknown) => {
+        h.set(v);
+        return { where: () => ({ returning: h.returning }) };
+      },
+    }),
+  },
+}));
+
+const { POST } = await import("@/app/api/webhooks/stripe/route");
+
+/**
+ * The fields the webhook reads, named from Stripe's own types so a wrong or
+ * missing one fails typecheck — the deep form of `satisfies Partial<T> as T`
+ * (AGENTS.md, "Never cast a fixture").
+ */
+type SubscriptionRead = Pick<Stripe.Subscription, "id" | "status" | "metadata"> & {
+  items: {
+    data: (Pick<Stripe.SubscriptionItem, "current_period_end"> & {
+      price: Pick<Stripe.Price, "id">;
+    })[];
+  };
+};
+
+function subscription(status: Stripe.Subscription.Status, id = "sub_1"): Stripe.Subscription {
+  // Annotated, not inferred: excess-property checking still rejects a wrong
+  // field name, and the widened type is one Stripe.Subscription narrows to.
+  const read: SubscriptionRead = {
+    id,
+    status,
+    metadata: { workspaceId: "3" },
+    items: {
+      data: [{ price: { id: "price_growth" }, current_period_end: 1_800_000_000 }],
+    },
+  };
+  return read as Stripe.Subscription;
+}
+
+function delivery(event: { id: string; type: string; data: { object: unknown } }): Request {
+  return new Request("https://postbox.test/api/webhooks/stripe", {
+    method: "POST",
+    headers: { "stripe-signature": "t=1,v1=fake" },
+    body: JSON.stringify(event),
+  });
+}
+
+const updated = (id: string, payloadStatus: Stripe.Subscription.Status) => ({
+  id,
+  type: "customer.subscription.updated",
+  data: { object: subscription(payloadStatus) },
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  h.claimed.clear();
+  vi.stubEnv("STRIPE_WEBHOOK_SECRET", "whsec_test");
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  h.retrieve.mockResolvedValue(subscription("active"));
+  h.returning.mockResolvedValue([{ id: 3 }]);
+});
+afterEach(() => vi.unstubAllEnvs());
+
+describe("a redelivered event", () => {
+  it("is applied once", async () => {
+    const first = await POST(delivery(updated("evt_1", "active")));
+    const second = await POST(delivery(updated("evt_1", "active")));
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(await second.text()).toBe("duplicate");
+    expect(h.retrieve).toHaveBeenCalledTimes(1);
+    expect(h.set).toHaveBeenCalledTimes(1);
+  });
+
+  it("arriving while the first is still being applied is retried, not acknowledged", async () => {
+    // Stripe may take a 200 on ANY delivery as the event done, and the first
+    // attempt could still fail.
+    h.claimed.set("evt_2", "busy");
+    const res = await POST(delivery(updated("evt_2", "active")));
+    expect(res.status).toBe(409);
+    expect(h.set).not.toHaveBeenCalled();
+  });
+});
+
+describe("a failure while applying", () => {
+  it("answers 500 and leaves the event to be applied by the retry", async () => {
+    h.returning.mockRejectedValueOnce(new Error("connection reset"));
+    const failed = await POST(delivery(updated("evt_3", "active")));
+    expect(failed.status).toBe(500);
+    expect(h.release).toHaveBeenCalledWith("evt_3");
+    expect(h.done).not.toHaveBeenCalled();
+
+    const retried = await POST(delivery(updated("evt_3", "active")));
+    expect(retried.status).toBe(200);
+    expect(await retried.text()).toBe("ok");
+    expect(h.done).toHaveBeenCalledWith("evt_3");
+  });
+});
+
+describe("order does not matter", () => {
+  it("an old 'active' arriving after the cancel writes the subscription as it is now", async () => {
+    // The payload is a snapshot from when the event was made. Stripe now says
+    // the subscription has ended.
+    h.retrieve.mockResolvedValue(subscription("canceled"));
+    const res = await POST(delivery(updated("evt_old", "active")));
+    expect(res.status).toBe(200);
+    expect(h.retrieve).toHaveBeenCalledWith("sub_1");
+    expect(h.set).toHaveBeenCalledWith(
+      expect.objectContaining({
+        plan: "trial",
+        subscriptionStatus: "canceled",
+        stripeSubscriptionId: null,
+      }),
+    );
+  });
+
+  it("a stale 'canceled' cannot end a subscription Stripe says is active", async () => {
+    h.retrieve.mockResolvedValue(subscription("active"));
+    await POST(
+      delivery({
+        id: "evt_stale",
+        type: "customer.subscription.deleted",
+        data: { object: subscription("canceled") },
+      }),
+    );
+    expect(h.set).toHaveBeenCalledWith(
+      expect.objectContaining({
+        plan: "growth",
+        subscriptionStatus: "active",
+        stripeSubscriptionId: "sub_1",
+      }),
+    );
+  });
+});
+
+describe("what is recorded", () => {
+  it("an event this endpoint does not act on is acknowledged, not recorded", async () => {
+    const res = await POST(
+      delivery({ id: "evt_inv", type: "invoice.paid", data: { object: {} } }),
+    );
+    expect(res.status).toBe(200);
+    expect(h.claim).not.toHaveBeenCalled();
+    expect(h.retrieve).not.toHaveBeenCalled();
+  });
+
+  it("a subscription Stripe no longer has is done with, not retried for ever", async () => {
+    h.retrieve.mockRejectedValue(Object.assign(new Error("No such subscription"), { code: "resource_missing" }));
+    const res = await POST(delivery(updated("evt_gone", "active")));
+    expect(res.status).toBe(200);
+    expect(h.set).not.toHaveBeenCalled();
+    expect(h.done).toHaveBeenCalledWith("evt_gone");
+  });
+});
+
+describe("lib/stripe-events.ts, as SQL", () => {
+  const dialect = new PgDialect();
+  const flat = (q: unknown) => dialect.sqlToQuery(q as SQL).sql.replace(/\s+/g, " ");
+  const execute = vi.hoisted(() => vi.fn());
+
+  async function realEvents() {
+    vi.resetModules();
+    vi.doMock("server-only", () => ({}));
+    vi.doMock("@/db", () => ({ db: { execute } }));
+    return vi.importActual<typeof import("@/lib/stripe-events")>("@/lib/stripe-events");
+  }
+
+  it("claims a new id, or takes over only a stale claim that was never stamped", async () => {
+    execute.mockResolvedValue({ rows: [{ claimed: true, done: false }] });
+    const { claimStripeEvent } = await realEvents();
+    expect(await claimStripeEvent("evt_1", "customer.subscription.updated")).toBe("claimed");
+    const q = flat(execute.mock.calls.at(-1)![0]);
+    expect(q).toContain("INSERT INTO stripe_events (id, type, claimed_at)");
+    expect(q).toMatch(
+      /ON CONFLICT \(id\) DO UPDATE SET claimed_at = now\(\) WHERE stripe_events\.processed_at IS NULL AND stripe_events\.claimed_at < now\(\)/,
+    );
+  });
+
+  it("tells an applied event from one being applied", async () => {
+    const { claimStripeEvent } = await realEvents();
+    execute.mockResolvedValueOnce({ rows: [{ claimed: false, done: true }] });
+    expect(await claimStripeEvent("evt_1", "t")).toBe("done");
+    execute.mockResolvedValueOnce({ rows: [{ claimed: false, done: false }] });
+    expect(await claimStripeEvent("evt_1", "t")).toBe("busy");
+  });
+
+  it("releases only a claim that was never stamped", async () => {
+    execute.mockResolvedValue({ rows: [] });
+    const { releaseStripeEvent } = await realEvents();
+    await releaseStripeEvent("evt_1");
+    expect(flat(execute.mock.calls.at(-1)![0])).toBe(
+      " DELETE FROM stripe_events WHERE id = $1 AND processed_at IS NULL ",
+    );
+  });
+});

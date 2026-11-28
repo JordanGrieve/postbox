@@ -87,6 +87,19 @@ export function contrastRatio(a: Rgb, b: Rgb): number {
 export const MIN_CONTRAST = 4.5;
 
 /**
+ * AAA for body-sized text (1.4.6), the bar every email Postbox sends is held
+ * to since 28 Nov 2026 — the product's own bar (STYLE-GUIDE.md §1). The
+ * light layouts asked only MIN_CONTRAST of a client's brand colour until
+ * then; the editorial layout already asked 7. A brand colour that cannot
+ * reach it is darkened by darkenToContrast, as before, just further.
+ *
+ * A separate constant rather than a new value for MIN_CONTRAST: the app's
+ * token guard (tests/contrast-tokens.test.ts) reads MIN_CONTRAST as its AA
+ * floor, and that is a different question.
+ */
+export const AAA_CONTRAST = 7;
+
+/**
  * The nearest readable version of `accent` on `background`.
  *
  * ── THE PROBLEM THIS SOLVES ──

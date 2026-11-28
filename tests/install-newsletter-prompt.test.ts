@@ -134,8 +134,9 @@ describe("newsletter AI prompt", () => {
      * What remains cannot touch a client's styling: the prompt wires up the
      * form they already have, and the link points at a page we host.
      */
-    // The options handed to InstallModes for section 2, and only those.
-    const start = SRC.indexOf('<Section title="2 · Add a newsletter signup">');
+    // The options handed to InstallModes for the newsletter section (4 since
+    // 28 Nov 2026, after the address and forwarding), and only those.
+    const start = SRC.indexOf('<Section title="4 · Add a newsletter signup">');
     expect(start, "the newsletter section is gone or renamed").toBeGreaterThan(-1);
     const end = SRC.indexOf("panels={{", start);
     expect(end).toBeGreaterThan(start);

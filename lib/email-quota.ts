@@ -24,6 +24,11 @@
  * idea a billing relationship exists. Reaching the cap is our problem to fix,
  * not theirs to absorb, so we count, warn, and let every send through until
  * the provider itself refuses it.
+ *
+ * What stops ONE tenant spending this shared day is per workspace and lives
+ * elsewhere: TRIAL_DAILY_OUTBOUND_CAP in lib/outbound-gate.ts, a quarter of
+ * this cap in each of its two lanes, enforced on a trial's tenant-authored
+ * mail by checkOutbound.
  */
 
 /**

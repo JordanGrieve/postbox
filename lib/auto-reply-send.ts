@@ -26,6 +26,7 @@ import {
   type AutoReplyConfig,
 } from "./auto-reply";
 import { rateLimitDurable } from "./rate-limit-store";
+import { checkOutbound } from "./outbound-gate-store";
 import {
   checkAutoReplyRateLimits,
   decideAutoReply,
@@ -191,7 +192,19 @@ export type AutoReplyOutcome =
   | { sent: true; providerId?: string }
   /** Held for the next working period; see `enqueueDeferredAutoReply`. */
   | { sent: false; reason: "deferred"; dueAt: Date }
-  | { sent: false; reason: SuppressReason | "rate_limited" | "send_failed" };
+  | {
+      sent: false;
+      reason:
+        | SuppressReason
+        | "rate_limited"
+        | "send_failed"
+        /**
+         * checkOutbound said no: an operator's pause, or a trial's daily cap
+         * (lib/outbound-gate-store.ts). Never billing — an acknowledgement is
+         * part of answering a customer.
+         */
+        | "outbound_refused";
+    };
 
 function hasResendKey(): boolean {
   const key = process.env.RESEND_API_KEY;
@@ -208,7 +221,7 @@ function hasResendKey(): boolean {
  * of them would drift. The deferred path is precisely the one where drift is
  * dangerous — see the sweep's header.
  */
-async function deliverDecidedAutoReply(
+export async function deliverDecidedAutoReply(
   workspace: Pick<Workspace, "id" | "name">,
   ticket: Pick<Ticket, "id" | "customerEmail" | "replyToken">,
   decision: Extract<AutoReplyDecision, { send: true }>,
@@ -230,6 +243,14 @@ async function deliverDecidedAutoReply(
   if (!hasResendKey()) {
     console.warn("[auto-reply] RESEND_API_KEY not configured — not sending.");
     return { sent: false, reason: "send_failed" };
+  }
+
+  // The question every send asks, last, right before the provider: an
+  // operator's pause, or a trial's day spent (lib/outbound-gate-store.ts).
+  // After the loop guards, so the day's slot is only taken by a message that
+  // would otherwise have gone. checkOutbound logs the refusal itself.
+  if (!(await checkOutbound(workspace.id, "auto_reply")).ok) {
+    return { sent: false, reason: "outbound_refused" };
   }
 
   const resend = new Resend(process.env.RESEND_API_KEY);
@@ -670,31 +691,50 @@ async function processDeferredAutoReply(
   }
 
   const outcome = await deliverDecidedAutoReply(workspace, ticket, decision);
-  if (outcome.sent) {
-    await settleQueueRow(row.id, "sent", null);
-    return "sent";
+  const next = settlementAfterDelivery(outcome, row.attempts);
+  if (next.kind === "requeue") {
+    await requeueQueueRow(
+      row.id,
+      new Date(now.getTime() + RETRY_BACKOFF_MS),
+      next.attempts,
+      next.reason,
+    );
+    return "requeued";
   }
+  await settleQueueRow(row.id, next.status, next.reason);
+  return next.status;
+}
+
+/**
+ * Where a held acknowledgement goes after one delivery attempt. Pure, so the
+ * which-refusals-are-terminal rule is testable without a queue.
+ */
+export function settlementAfterDelivery(
+  outcome: AutoReplyOutcome,
+  attempts: number,
+):
+  | { kind: "settle"; status: "sent" | "suppressed" | "failed"; reason: string | null }
+  | { kind: "requeue"; attempts: number; reason: string } {
+  if (outcome.sent) return { kind: "settle", status: "sent", reason: null };
 
   // `rate_limited` is TERMINAL, not a retry. The limiter is the mail-loop
   // brake; retrying past it later would be a way of eventually sending
   // everything it refused, which is the same as not having it.
-  if (outcome.reason === "rate_limited") {
-    await settleQueueRow(row.id, "suppressed", "rate_limited");
-    return "suppressed";
+  //
+  // `outbound_refused` is terminal too (28 Nov 2026). A pause is lifted by a
+  // person who has looked into why it was needed, and a backlog of held
+  // acknowledgements firing the moment they press Resume is not what they
+  // agreed to; a trial's spent day is a cap, and retrying past a cap is a way
+  // of not having one.
+  if (outcome.reason === "rate_limited" || outcome.reason === "outbound_refused") {
+    return { kind: "settle", status: "suppressed", reason: outcome.reason };
   }
 
-  const attempts = row.attempts + 1;
-  if (attempts >= MAX_SEND_ATTEMPTS) {
-    await settleQueueRow(row.id, "failed", outcome.reason);
-    return "failed";
+  const next = attempts + 1;
+  if (next >= MAX_SEND_ATTEMPTS) {
+    return { kind: "settle", status: "failed", reason: outcome.reason };
   }
-  await requeueQueueRow(
-    row.id,
-    new Date(now.getTime() + RETRY_BACKOFF_MS),
-    attempts,
-    outcome.reason,
-  );
-  return "requeued";
+  return { kind: "requeue", attempts: next, reason: outcome.reason };
 }
 
 /**

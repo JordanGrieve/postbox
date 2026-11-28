@@ -14,6 +14,7 @@ import {
   formatDate,
   needsAttention,
   KpiGrid,
+  Pill,
   StatusPill,
   type AdminQuery,
   type Filter,
@@ -177,7 +178,7 @@ export default function AccountsBrowser({
 
   return (
     <>
-      <main className="pba-content">
+      <main className="pba-content" id="main">
         {banners}
 
         {deleteTarget && <DeletePanel target={deleteTarget} />}
@@ -273,6 +274,9 @@ export default function AccountsBrowser({
                     <div className="pba-td">{formatDate(w.createdAt)}</div>
                     <div>
                       <StatusPill status={accountStatus(w)} />
+                      {/* Beside the health pill, not instead of it: a paused
+                          workspace can still be receiving, or still be broken. */}
+                      {w.sendingPausedAt && <Pill tone="risk">Sending paused</Pill>}
                     </div>
                     <div>
                       <button

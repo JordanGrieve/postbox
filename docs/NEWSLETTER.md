@@ -75,6 +75,14 @@ no `consentAt`, so an import with no provenance is unmailable.
 ticket and gave no marketing permission; there is no foreign key between the
 tables and there must never be a feature that copies one into the other.
 
+**Imports (Nov 2026).** A client can bring a list from another tool through
+the People tab: `consent_method = import`, the file's opt-in date when it
+has one, the client's attestation and the source tool recorded per batch in
+`subscriber_imports`, no welcome email, and nobody already in the workspace
+touched. "Export subscribers" downloads everyone, blocked addresses
+included. How each tool's export looks, the limits, and what the console
+shows: `docs/SUBSCRIBER-IMPORT.md`.
+
 ## 2. The welcome email
 
 `lib/welcome.ts` (pure) and `lib/welcome-store.ts` (IO). Sent the moment
@@ -83,6 +91,13 @@ sign-off, an optional image and products, through the same `renderCampaign`
 the composer uses. **On by default**: absence of a settings row means the
 default, and the default sends; a row that says off is off. Still gated on
 the postal address.
+
+**It stops for billing** since 28 Nov 2026 (Jordan's call, reversing "the
+welcome is never blocked"): an ended trial, a plan without newsletters, a
+spent monthly allowance, a trial's spent daily cap or an operator's sending
+pause all skip it, through `checkOutbound` in `lib/outbound-gate-store.ts`.
+The subscriber is still recorded, and the newsletter overview says the
+welcome is not being sent and why.
 
 It is the safety valve for single opt-in, not a courtesy. The form is public,
 so anybody can type somebody else's address into it; the person who receives
@@ -120,8 +135,10 @@ suppressions ─┘        idempotent, sends nothing            │
 | `lib/campaign-health.ts` | Pure: the readiness checklist and blockers, including the allowance. |
 | `lib/deliver.ts`, `lib/deliver-log.ts`, `lib/deliver-resend.ts` | The factory, the log deliverer, the Resend deliverer. `lib/delivery-failure.ts` classifies errors. |
 | `lib/usage.ts`, `lib/usage-store.ts` | Monthly usage counters per workspace; the email allowance. |
+| `lib/outbound-gate.ts`, `lib/outbound-gate-store.ts` | May this workspace send mail it authors right now: an operator's pause, billing and the allowance (marketing kinds only), and a trial's daily cap. `checkOutbound` is asked by every send path, campaigns included. |
 | `lib/email-quota.ts`, `lib/email-quota-store.ts` | The platform-wide daily Resend quota; counted, warned, never enforced. |
 | `lib/suppressions.ts`, `lib/campaign-feedback.ts` | Unsubscribe, bounce and complaint handling into `suppressions`. |
+| `lib/csv.ts`, `lib/subscriber-import.ts`, `lib/subscriber-import-store.ts`, `lib/subscriber-export.ts` | CSV in and out; who an import adds (pure); the import's reads and writes; the People tab's export. See `docs/SUBSCRIBER-IMPORT.md`. |
 | `lib/campaign-requeue.ts`, `lib/campaign-reconcile.ts` | Put a wholly-failed campaign back; surface rows the claim loop lost. |
 | `app/api/cron/campaigns/route.ts` | The worker: auth, envelope, deliverer, the sweep. |
 | `app/api/campaigns/**` | CRUD, audience counts, schedule and abort, duplicate, requeue, delete, test send. |
@@ -261,9 +278,10 @@ docs were deleted rather than maintained against an API nothing would call.
 
 What that leaves true: every tenant shares one Resend team, one monthly
 allowance, one daily cap and one sending reputation. The controls are the
-500-email trial ceiling, suppression on bounce and complaint, the welcome
-email's unsubscribe link, the operator's double opt-in switch, and the plan
-email allowances. Per-tenant verified sending domains remain the better
+500-email trial ceiling, a 25-a-day cap on a trial's tenant-authored mail,
+suppression on bounce and complaint, the welcome email's unsubscribe link,
+the operator's double opt-in switch, the operator's per-workspace sending
+pause, and the plan email allowances. Per-tenant verified sending domains remain the better
 answer and are an open decision in `HUMAN_ACTIONS.md`. Gmail counts its
 5,000-a-day bulk-sender threshold across subdomains of a primary domain, and
 bulk-sender status never expires, so a marketing subdomain gives observability

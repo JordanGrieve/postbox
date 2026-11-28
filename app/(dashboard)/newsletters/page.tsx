@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 import { resolveViewer } from "@/lib/viewer";
 import { listCampaigns } from "@/lib/campaign-send";
 import { DEFAULT_WELCOME, getWelcomeEmail } from "@/lib/welcome-store";
+import { outboundStatus } from "@/lib/outbound-gate-store";
+import { welcomeHeldNote } from "@/lib/outbound-gate";
 import { listSubscriberPage, parseStatus, statusCounts } from "../subscribers/queries";
 import People from "./People";
 import { STATUS_LABELS } from "./composer-model";
@@ -40,12 +42,18 @@ export default async function NewslettersPage({
   const status = parseStatus(statusParam);
   const page = Math.max(1, Math.floor(Number(pageParam)) || 1);
 
-  const [campaigns, welcome, counts, people] = await Promise.all([
+  const [campaigns, welcome, counts, people, welcomeGate] = await Promise.all([
     listCampaigns(workspace.id),
     getWelcomeEmail(workspace.id),
     statusCounts(workspace.id),
     // Only on the People tab: the Newsletters tab does not show anyone.
     onPeople ? listSubscriberPage(workspace.id, status, page) : null,
+    // Whether a welcome would go out right now, without spending a slot of
+    // the day's count. Since 28 Nov 2026 it stops for billing, a pause or a
+    // trial's spent day (lib/outbound-gate.ts), and "Sent automatically"
+    // beside a welcome that is being skipped is the silence that rule exists
+    // to end.
+    outboundStatus(workspace.id, "welcome"),
   ]);
   const welcomeSends = welcome ? welcome.enabled : DEFAULT_WELCOME.enabled;
 
@@ -128,9 +136,11 @@ export default async function NewslettersPage({
               <div className="nl-ov-row-text">
                 <p className="nl-ov-row-name">Welcome email</p>
                 <p className="nl-ov-row-meta">
-                  {welcomeSends
-                    ? "Sent automatically when someone signs up"
-                    : "Off — nobody gets a welcome email"}
+                  {!welcomeSends
+                    ? "Off — nobody gets a welcome email"
+                    : welcomeGate.ok
+                      ? "Sent automatically when someone signs up"
+                      : welcomeHeldNote(welcomeGate.refusal)}
                 </p>
               </div>
               <Link prefetch={false}

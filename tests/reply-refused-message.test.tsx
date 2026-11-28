@@ -1,0 +1,94 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import Thread from "../components/mail/Thread";
+import type { ContactCard } from "../components/mail/types";
+import type { TicketDTO } from "../lib/serialize";
+
+/*
+  28 Nov 2026. The reply route refuses a send when Postbox has paused the
+  workspace or a trial has used its day (lib/outbound-gate.ts), and says why
+  in `error`. The composer used to replace any refusal with "Couldn't send
+  your reply. Please try again." — wrong for both, since trying again changes
+  nothing. It shows the route's words now, and keeps the text in the box.
+*/
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  usePathname: () => "/inbox",
+}));
+vi.mock("@/lib/use-inbox-live", () => ({ useInboxLive: () => undefined }));
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const ticket = {
+  id: 7,
+  customerName: "Lesley Calder",
+  customerEmail: "lesley@example.com",
+  subject: "Website contact form",
+  status: "open",
+  source: "contact_form",
+  orderId: null,
+} satisfies Partial<TicketDTO> as TicketDTO;
+
+const contact = {
+  name: "Lesley Calder",
+  email: "lesley@example.com",
+  firstSeenIso: null,
+  ticketCount: 3,
+} satisfies ContactCard;
+
+function showThread() {
+  window.matchMedia = vi.fn().mockReturnValue({
+    matches: false,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  });
+  render(
+    <Thread
+      ticket={ticket}
+      messages={[]}
+      fromAddress="Open Door Bakery <replies@postbox.help>"
+      contact={contact}
+      notes={[]}
+      addNote={vi.fn()}
+      deleteNote={vi.fn()}
+      backHref="/inbox"
+    />,
+  );
+}
+
+async function sendAndGetError(response: Response): Promise<string> {
+  vi.stubGlobal("fetch", vi.fn(async () => response));
+  showThread();
+  fireEvent.change(screen.getByLabelText("Reply to Lesley"), { target: { value: "Thanks!" } });
+  fireEvent.click(screen.getByRole("button", { name: /Send/ }));
+  // The alert regions are always in the page (components/LiveRegion.tsx), so
+  // a screen reader hears text arriving in them; find the one that spoke.
+  const alert = await vi.waitFor(() => {
+    const spoken = screen.getAllByRole("alert").filter((a) => (a.textContent ?? "").trim() !== "");
+    expect(spoken).toHaveLength(1);
+    return spoken[0]!;
+  });
+  return alert.textContent ?? "";
+}
+
+describe("a refused reply", () => {
+  it("shows the route's reason, and keeps what was written", async () => {
+    const message =
+      "Postbox has paused sending from this workspace, so replies, newsletters and automatic emails are not going out.";
+    const text = await sendAndGetError(
+      new Response(JSON.stringify({ error: message }), { status: 403 }),
+    );
+    expect(text).toBe(message);
+    expect((screen.getByLabelText("Reply to Lesley") as HTMLTextAreaElement).value).toBe("Thanks!");
+  });
+
+  it("falls back to the general message when the route gave none", async () => {
+    const text = await sendAndGetError(new Response("Bad gateway", { status: 502 }));
+    expect(text).toBe("Couldn't send your reply. Please try again.");
+  });
+});

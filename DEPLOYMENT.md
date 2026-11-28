@@ -11,7 +11,15 @@ configuration that was removed on 14 September; none of it applies.
 - **Migrations run on deploy**: `vercel.json` sets
   `buildCommand: "npm run db:migrate && npm run build"`, so the schema lands
   before the code that depends on it. A deploy with no new migrations is a
-  no-op.
+  no-op. **Migrations 0034 and 0035 (28 Nov 2026) must be applied to
+  production before the code from the same day serves**: the invite claim,
+  the console and the workspace deletion read their columns and keys. The
+  build order above does that; never ship that code by a path that skips
+  `db:migrate`. While the build runs, the old code serves against the new
+  schema, which is safe: 0035 only adds nullable columns, constraints every
+  current writer satisfies, and a trigger the current send path satisfies.
+  An invite created by the old code in that window has no link secret and
+  needs **Resend invite** once the new code is live.
 - Functions are pinned to `lhr1` (London) next to the Neon database. Keep the
   region pin; it roughly halves request latency.
 - `npm ci` on Vercel and in CI runs on npm 10. The lockfile has to be one
@@ -30,6 +38,29 @@ The build uses dummy env values declared in the workflow. Every page is
 dynamic, so nothing contacts a real service at build time; a page that runs
 queries during static generation would start failing CI and should be kept
 dynamic.
+
+### The database suite (`npm run test:db`)
+
+The unit suite stubs `@/db`, so it proves no SQL. `tests/db/` runs real
+`lib/` functions against real Postgres with its own config
+(`vitest.db.config.mts`); the unit config excludes it. Each file makes a
+throwaway workspace with `provisionWorkspace` and deletes it afterwards.
+`tests/db/setup.ts` deletes `RESEND_API_KEY`, stands in for the Resend SDK
+and Clerk with modules that throw, and refuses any database not declared
+with `DATABASE_ENV=development` (so never on Vercel, never under
+`ALLOW_PRODUCTION_DB`).
+
+- **Locally** it runs against the dev branch in `.env.local`. Run
+  `npm run db:migrate` first if the branch is behind.
+- **In CI** the `db-tests` job creates a Neon branch from `dev` for the run
+  (`neondatabase/create-branch-action`, named `ci-db-<run>-<attempt>`,
+  expiring after two hours), applies the migrations, runs the suite and
+  deletes the branch whatever happened (`neondatabase/delete-branch-action`,
+  `if: always()`). It refuses to start if the parent is the project's default
+  (production) branch. It needs the `POSTBOX_NEON_DB` secret (the Neon API key) and the
+  `NEON_PROJECT_ID` variable (`NEON_DEV_BRANCH` if dev is not called `dev`),
+  and fails, naming what is missing, without them. A Postgres container
+  would not do: the app talks to Neon over HTTP.
 
 ## Scheduled jobs
 
@@ -60,6 +91,14 @@ Things to know:
 - **A failed tick is a red run.** The curl uses `--fail-with-body`, so a
   non-2xx fails the job and logs the status and body. A cron that silently
   401s for weeks is the failure mode that cost five weeks on `/api/inbound`.
+- **A missing tick is a Sentry alert.** Each cron route checks in with a
+  Sentry Cron Monitor (`withCronMonitor` in `lib/cron-monitor.ts`) after its
+  secret check, in production only. Sentry creates the three monitors from
+  the config each check-in carries and alerts when a run is missed, fails
+  (a non-2xx or a throw) or overruns. Their schedules must equal the
+  workflows' cron lines; `tests/cron-monitor.test.ts` fails if they differ.
+  A check-in never changes a job's response: with no DSN it does nothing,
+  and the flush runs after the response.
 - **Every cron route fails closed.** `authorizeCronRequest` returns 503 to
   every caller while `CRON_SECRET` is unset; 401 means the two copies differ.
   The campaign sweep 503s again, separately, without `CAMPAIGN_FROM_ADDRESS`.
@@ -119,6 +158,42 @@ permission to mail a subscriber list.
 `STRIPE_WEBHOOK_SECRET` (every webhook refused), `SUBSCRIBE_TOKEN_SECRET`
 (signups refused with a 503, falling back to the inbound secret so the
 feature is not dead on arrival), `RESEND_WEBHOOK_SIGNING_SECRET` or
-`INBOUND_WEBHOOK_SECRET` (inbound mail refused). `STRIPE_SECRET_KEY` unset
+`INBOUND_WEBHOOK_SECRET` (inbound mail refused), `CLERK_WEBHOOK_SIGNING_SECRET`
+(the Clerk webhook refused with a 503; see below). `STRIPE_SECRET_KEY` unset
 simply means billing says it is not set up; a missing billing key cannot take
 the inbox down.
+
+### The Clerk webhook
+
+`/api/webhooks/clerk` keeps the agents table in step with Clerk: on
+`user.deleted` it removes that user's agent row (so they stop getting
+new-ticket emails and the address is free to invite elsewhere; their
+workspace and its data are kept, and the console marks a workspace nobody
+can sign in to), and on `user.updated` it copies a changed, verified primary
+address onto the row. An operator's admin row is unlinked, never deleted.
+
+Set up once per Clerk instance (production; the development instance only if
+previews need it):
+
+1. dashboard.clerk.com → the instance → Configure → **Webhooks** → Add
+   Endpoint.
+2. URL: `https://postbox.help/api/webhooks/clerk` (a preview's own URL for
+   the development instance).
+3. Subscribe to **`user.deleted`** and **`user.updated`** only.
+4. Copy the endpoint's **Signing Secret** (`whsec_…`) into Vercel as
+   `CLERK_WEBHOOK_SIGNING_SECRET`, scoped to the matching environment, then
+   redeploy.
+5. Clerk → the endpoint → Testing → send `user.updated`: expect 200. A 503
+   means the variable is not in the running deployment; a 400 means it is
+   the wrong endpoint's secret.
+
+Verification uses `lib/svix.ts`, the same verifier as the Resend webhooks.
+
+### Stripe webhook events
+
+The Stripe endpoint records the id of each event it applies in
+`stripe_events`, so a redelivery is applied once, and re-reads the
+subscription from Stripe on every event, so delivery order does not matter.
+It acts on `checkout.session.completed` and `customer.subscription.created`,
+`.updated` and `.deleted`; anything else it is subscribed to is acknowledged
+and ignored. No invoice events are needed.

@@ -17,10 +17,14 @@ import Modal from "@/components/Modal";
  */
 export default function InviteMember({
   action,
+  defaultOpen = false,
 }: {
   action: (formData: FormData) => Promise<void>;
+  /** Starts open. For tests/dashboard-views-render, which measures the
+      modal open, heading and cross included. */
+  defaultOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
 
   return (
     <>

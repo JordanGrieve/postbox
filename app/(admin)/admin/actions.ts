@@ -3,7 +3,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { requireAdmin, requireAdminRow, ADMIN_WS_COOKIE } from "@/lib/viewer";
+import { requireAdminRow, ADMIN_WS_COOKIE } from "@/lib/viewer";
 import { recordAdminAction } from "@/lib/admin-audit";
 import { parseId } from "@/lib/ids";
 import { addAdmin, findAdminByEmail, getAdminById, removeAdmin } from "@/lib/admin";
@@ -22,10 +22,18 @@ import {
   rotateWorkspaceApiKey,
   setSignupConfirmation,
 } from "@/lib/data";
-import { provisionWorkspace, generateApiKey, ownerClerkId } from "@/lib/workspace";
+import {
+  provisionWorkspace,
+  generateApiKey,
+  ownerClerkId,
+  renewInvite,
+  withdrawTeammateInvite,
+} from "@/lib/workspace";
+import { isWithdrawableInvite } from "@/lib/invite-expiry";
+import type { Admin } from "@/db/schema";
 import { getBugReport, markBugReportFixed, reopenBugReport } from "@/lib/bug-reports";
 import { sendInviteEmail } from "@/lib/email";
-import { APP_URL, EMAIL_FROM_ADDRESS } from "@/lib/config";
+import { EMAIL_FROM_ADDRESS } from "@/lib/config";
 import { isValidEmail } from "@/lib/http";
 import {
   decideAccessRequest,
@@ -34,11 +42,68 @@ import {
   MAX_BUSINESS_NAME,
   reopenAccessRequest,
 } from "@/lib/access-requests";
+import {
+  PAUSE_REASON_MAX,
+  pauseWorkspaceSending,
+  resumeWorkspaceSending,
+} from "@/lib/sending-pause";
+import { extendedTrialStart, isTrialExtension, trialEndsAt } from "@/lib/trial";
+import { compPlan, returnToTrial, setTrialStart } from "@/lib/trial-controls";
+import { PLANS } from "@/lib/pricing";
+import { formatDate } from "@/lib/utc-time";
 
 const REQUESTS = "/admin?section=requests";
 
 function requestsError(message: string): never {
   redirect(`${REQUESTS}&error=${encodeURIComponent(message)}`);
+}
+
+/**
+ * One address, one workspace — as the operator applies it (28 Nov 2026).
+ *
+ * getAgentByEmail finds whoever holds an address in ANY workspace: a
+ * signed-in member, a demo seed, or an invite still in its 48 hours. A
+ * tenant's teammate invite counted, so any tenant could stop the operator
+ * creating a workspace for somebody, approving their request, or renewing
+ * their invite, simply by inviting the address first. Now such an invite is
+ * withdrawn: recorded first and fail-closed ("invite_withdrawn", naming the
+ * workspace whose invite it was), then deleted. Anything else still holds the
+ * address and the caller refuses as before — isWithdrawableInvite says why an
+ * owner's invite is not withdrawn.
+ *
+ * The refusals stay in the callers and name no other workspace. They are
+ * shown only to operators, but the rule for tenants (lib/team.ts) is that
+ * where an address is held is not theirs to learn, and the console keeps it.
+ *
+ * True when the address is free. Not exported: every export of a "use
+ * server" file is a public endpoint, and this trusts its arguments.
+ */
+async function freeAddressForOperator(
+  email: string,
+  actor: Admin,
+  why: string,
+  except: { agentId?: number } = {},
+): Promise<boolean> {
+  // Rounds rather than one pass, for an address held twice (which
+  // getAgentByEmail exists to prevent). Bounded, so a row that keeps coming
+  // back cannot loop. A withdrawal that finds the invite claimed meanwhile
+  // deletes nothing, and the next round sees the new member and refuses.
+  for (let round = 0; round < 3; round++) {
+    const holder = await getAgentByEmail(email, except);
+    if (!holder) return true;
+    if (!isWithdrawableInvite(holder)) return false;
+    const holderWorkspace = await getWorkspaceById(holder.workspaceId);
+    await recordAdminAction({
+      action: "invite_withdrawn",
+      actorAdminId: actor.id,
+      actorEmail: actor.email,
+      targetId: holder.workspaceId,
+      targetLabel: holderWorkspace?.name ?? null,
+      detail: `teammate invite to ${email}, withdrawn ${why}`,
+    });
+    await withdrawTeammateInvite(holder.id);
+  }
+  return (await getAgentByEmail(email, except)) === null;
 }
 
 /**
@@ -76,8 +141,16 @@ export async function approveAccessRequestAction(formData: FormData): Promise<vo
     requestsError("That request has already been dealt with.");
   }
   // One email, one workspace — the rule createClientAction keeps. They may
-  // have been invited by hand since asking.
-  if (await getAgentByEmail(request.email)) {
+  // have been invited by hand since asking. A tenant's teammate invite to the
+  // address is withdrawn rather than allowed to block this, and an expired
+  // one never counted (freeAddressForOperator).
+  if (
+    !(await freeAddressForOperator(
+      request.email,
+      actor,
+      `to approve access request #${request.id}`,
+    ))
+  ) {
     requestsError(
       `${request.email} is already linked to a workspace. Decline the request instead.`,
     );
@@ -109,14 +182,14 @@ export async function approveAccessRequestAction(formData: FormData): Promise<vo
   await linkAccessRequestWorkspace(id, workspaceId);
 
   // Best effort, as for an invite: the workspace exists either way, and the
-  // banner says whether they were told.
+  // banner says whether they were told. No link secret: the workspace is on
+  // their own login, so there is no invite to claim and the button is the inbox.
   const email = await sendInviteEmail({
     to: request.email,
     businessName: name,
-    signUpUrl: `${APP_URL}/inbox`,
     from: EMAIL_FROM_ADDRESS,
     inviterEmail: actor.email,
-    approved: true,
+    kind: "approved",
   });
 
   revalidatePath("/admin");
@@ -293,7 +366,9 @@ export async function createClientAction(formData: FormData): Promise<void> {
   // run their own business on the product — and gets their real Clerk id on
   // the row when they have one, so the console never shows their own
   // workspace as awaiting a sign-in that already happened. See ownerClerkId.
-  if (await getAgentByEmail(email)) {
+  // A tenant's teammate invite to the address is withdrawn, and an expired
+  // one never counted (freeAddressForOperator).
+  if (!(await freeAddressForOperator(email, actor, `so it could own ${name}`))) {
     redirect("/admin?error=That email is already linked to a workspace.");
   }
   const ownerAdmin = await findAdminByEmail(email);
@@ -313,7 +388,7 @@ export async function createClientAction(formData: FormData): Promise<void> {
     detail: `owner ${email}`,
   });
 
-  await provisionWorkspace({
+  const { inviteSecret } = await provisionWorkspace({
     name,
     ownerEmail: email,
     clerkUserId: ownerClerkId(ownerAdmin),
@@ -321,19 +396,25 @@ export async function createClientAction(formData: FormData): Promise<void> {
 
   // An operator who owns the workspace is already in the console; an
   // invitation to sign up would tell them to do something they have done.
+  // (Their row is claimed without a link: claimInviteForEmail's `operator`.)
   if (ownerAdmin) {
     revalidatePath("/admin");
     redirect(`/admin?created=${encodeURIComponent(name)}&self=1`);
   }
+  // Not an admin, so ownerClerkId gave an INVITE_ id and provisionWorkspace
+  // made its secret. Unreachable otherwise; said loudly if it ever is.
+  if (!inviteSecret) throw new Error("[admin] a client invite was created without a link");
 
   // Best-effort invite email — the workspace exists either way, and the
-  // banner tells the admin whether the client was emailed.
+  // banner tells the admin whether the client was emailed. Its button is the
+  // only copy of the link's secret; Resend invite makes a new one.
   const invite = await sendInviteEmail({
     to: email,
     businessName: name,
-    signUpUrl: `${APP_URL}/sign-up`,
     from: EMAIL_FROM_ADDRESS,
     inviterEmail: adminEmail,
+    kind: "client",
+    secret: inviteSecret,
   });
 
   revalidatePath("/admin");
@@ -377,9 +458,16 @@ export async function removeAdminAction(formData: FormData): Promise<void> {
   redirect(`/admin?removed=${encodeURIComponent(target.email)}`);
 }
 
-/** Re-send the sign-up invitation for a client who hasn't joined yet. */
+/**
+ * Re-send the sign-up invitation for a client who hasn't joined yet, with a
+ * fresh 48 hours to claim it (lib/invite-expiry.ts) and a new link — which is
+ * also how an expired one is brought back, and how an invite sent before
+ * links carried a secret gets one. The previous email's link stops working.
+ */
 export async function resendInviteAction(formData: FormData): Promise<void> {
-  const adminEmail = await requireAdmin();
+  // The row, not just the email: withdrawing a tenant's invite is recorded
+  // against a specific operator.
+  const actor = await requireAdminRow();
 
   const id = parseId(formData.get("workspaceId"));
   if (id === null) redirect("/admin?error=Invalid workspace.");
@@ -392,12 +480,35 @@ export async function resendInviteAction(formData: FormData): Promise<void> {
     redirect("/admin?error=That client has already signed in — nothing to resend.");
   }
 
+  // While it was expired the address was free, so somebody else may have
+  // been given it since. Renewing this one too would put two claimable rows
+  // on one address, and the first sign-in would pick between them. A
+  // tenant's teammate invite is withdrawn instead (freeAddressForOperator).
+  if (
+    !(await freeAddressForOperator(
+      pending.email,
+      actor,
+      `to renew its invite to own ${workspace.name}`,
+      { agentId: pending.id },
+    ))
+  ) {
+    redirect(
+      "/admin?error=That email is now linked to another workspace, so this invite can't be renewed.",
+    );
+  }
+  const renewed = await renewInvite(pending.id, id);
+  // Claimed since getPendingAgent, or a SEED_ demo row: nothing to send.
+  if (!renewed) {
+    redirect("/admin?error=That workspace has no invite to resend.");
+  }
+
   const invite = await sendInviteEmail({
     to: pending.email,
     businessName: workspace.name,
-    signUpUrl: `${APP_URL}/sign-up`,
     from: EMAIL_FROM_ADDRESS,
-    inviterEmail: adminEmail,
+    inviterEmail: actor.email,
+    kind: "client",
+    secret: renewed.secret,
   });
 
   redirect(
@@ -409,8 +520,9 @@ export async function resendInviteAction(formData: FormData): Promise<void> {
  * Permanently delete a client workspace — double-confirmed: the admin must
  * first click Delete (opens the confirm panel), then type the workspace's
  * exact name. Everything in it (tickets, messages, contacts, agents) is
- * erased by cascade. The client's login itself remains in Clerk; if they sign
- * in again they'd start a fresh blank workspace.
+ * erased by cascade, and its bug reports and its people's access requests
+ * with it (deleteWorkspace). The client's login itself remains in Clerk; if
+ * they sign in again they'd start a fresh blank workspace.
  */
 export async function deleteClientAction(formData: FormData): Promise<void> {
   const actor = await requireAdminRow();
@@ -591,6 +703,276 @@ export async function setOptInAction(formData: FormData): Promise<void> {
 
   revalidatePath("/admin");
   redirect(`/admin?account=${workspace.id}&optin=${required ? "double" : "single"}`);
+}
+
+// ── Sending pause ────────────────────────────────────────────────
+
+/**
+ * The reason a pause or resume form carried, or a redirect saying it is
+ * required. Required both ways: a pause nobody explained is one nobody can
+ * safely lift, and a resume nobody explained is one nobody can account for.
+ */
+function requiredReason(formData: FormData, id: number): string {
+  const reason = String(formData.get("reason") ?? "").trim();
+  if (!reason) {
+    redirect(
+      `/admin?account=${id}&error=${encodeURIComponent(
+        "Say why. The reason is recorded in the action log with your name.",
+      )}`,
+    );
+  }
+  return reason.slice(0, PAUSE_REASON_MAX);
+}
+
+/**
+ * Stop ALL outbound mail from one workspace: replies, acknowledgements,
+ * welcome and confirmation emails, test sends, campaigns (Send now and the
+ * sweep) and team invites. Enforced in checkOutbound
+ * (lib/outbound-gate-store.ts), which every send path asks. Inbound mail and
+ * form submissions keep arriving — the client loses the ability to send, never
+ * their customers' enquiries.
+ *
+ * Until this existed, the only answer to a tenant abusing the shared sending
+ * reputation was deleting the workspace, which deleted those enquiries too.
+ *
+ * No typed name, unlike the delete and the key rotation: it breaks nothing
+ * that Resume does not restore, and the required reason is the pause for
+ * thought. Recorded BEFORE the write and fail-closed, so a client's sending
+ * cannot stop without a row naming who stopped it.
+ */
+export async function pauseSendingAction(formData: FormData): Promise<void> {
+  const actor = await requireAdminRow();
+
+  const id = parseId(formData.get("workspaceId"));
+  if (id === null) redirect("/admin?error=Invalid workspace.");
+
+  const workspace = await getWorkspaceById(id);
+  if (!workspace) redirect("/admin?error=That workspace no longer exists.");
+  if (workspace.sendingPausedAt) {
+    redirect(`/admin?account=${id}&error=${encodeURIComponent("Sending is already paused.")}`);
+  }
+  const reason = requiredReason(formData, id);
+
+  await recordAdminAction({
+    action: "workspace_sending_paused",
+    actorAdminId: actor.id,
+    actorEmail: actor.email,
+    targetId: workspace.id,
+    targetLabel: workspace.name,
+    detail: reason,
+  });
+
+  const paused = await pauseWorkspaceSending(workspace.id, reason);
+  if (!paused) {
+    redirect(
+      `/admin?account=${id}&error=${encodeURIComponent(
+        "Nothing changed: sending was already paused, or the workspace has gone.",
+      )}`,
+    );
+  }
+
+  revalidatePath("/admin");
+  redirect(`/admin?account=${id}&paused=${encodeURIComponent(workspace.name)}`);
+}
+
+/** Lift a pause. Recorded first, with its reason, like the pause. */
+export async function resumeSendingAction(formData: FormData): Promise<void> {
+  const actor = await requireAdminRow();
+
+  const id = parseId(formData.get("workspaceId"));
+  if (id === null) redirect("/admin?error=Invalid workspace.");
+
+  const workspace = await getWorkspaceById(id);
+  if (!workspace) redirect("/admin?error=That workspace no longer exists.");
+  if (!workspace.sendingPausedAt) {
+    redirect(`/admin?account=${id}&error=${encodeURIComponent("Sending is not paused.")}`);
+  }
+  const reason = requiredReason(formData, id);
+
+  await recordAdminAction({
+    action: "workspace_sending_resumed",
+    actorAdminId: actor.id,
+    actorEmail: actor.email,
+    targetId: workspace.id,
+    targetLabel: workspace.name,
+    detail: reason,
+  });
+
+  const resumed = await resumeWorkspaceSending(workspace.id);
+  if (!resumed) {
+    redirect(
+      `/admin?account=${id}&error=${encodeURIComponent(
+        "Nothing changed: sending was not paused, or the workspace has gone.",
+      )}`,
+    );
+  }
+
+  revalidatePath("/admin");
+  redirect(`/admin?account=${id}&resumed=${encodeURIComponent(workspace.name)}`);
+}
+
+// ── Trial and plan ───────────────────────────────────────────────
+
+/**
+ * Give a trial more days, or restart it today. Moves trialStartedAt; see
+ * extendedTrialStart in lib/trial.ts for why, and for what it does to the
+ * trial's ticket ceiling.
+ *
+ * Recorded before the write, fail-closed, with the old and new end dates in
+ * the detail — "extended the trial" says nothing anyone can check later.
+ */
+export async function extendTrialAction(formData: FormData): Promise<void> {
+  const actor = await requireAdminRow();
+
+  const id = parseId(formData.get("workspaceId"));
+  if (id === null) redirect("/admin?error=Invalid workspace.");
+
+  const workspace = await getWorkspaceById(id);
+  if (!workspace) redirect("/admin?error=That workspace no longer exists.");
+  if (workspace.plan !== "trial") {
+    redirect(
+      `/admin?account=${id}&error=${encodeURIComponent(
+        "Only a workspace on the trial can have its trial extended.",
+      )}`,
+    );
+  }
+
+  const extension = isTrialExtension(String(formData.get("extension") ?? ""));
+  if (extension === null) {
+    redirect(`/admin?account=${id}&error=${encodeURIComponent("Pick how long to extend it by.")}`);
+  }
+
+  const now = new Date();
+  const was = trialEndsAt(workspace.trialStartedAt);
+  const start = extendedTrialStart(workspace.trialStartedAt, extension, now);
+  const ends = trialEndsAt(start);
+
+  await recordAdminAction({
+    action: "workspace_trial_extended",
+    actorAdminId: actor.id,
+    actorEmail: actor.email,
+    targetId: workspace.id,
+    targetLabel: workspace.name,
+    detail:
+      (extension === "restart" ? "restarted today" : `+${extension} days`) +
+      `; trial now ends ${formatDate(ends)} (was ${formatDate(was)})`,
+  });
+
+  const updated = await setTrialStart(workspace.id, start);
+  if (!updated) {
+    redirect(
+      `/admin?account=${id}&error=${encodeURIComponent(
+        "Nothing changed: the workspace is no longer on the trial.",
+      )}`,
+    );
+  }
+
+  revalidatePath("/admin");
+  redirect(
+    `/admin?account=${id}&extended=${encodeURIComponent(workspace.name)}&ends=${encodeURIComponent(
+      formatDate(ends),
+    )}`,
+  );
+}
+
+/**
+ * Free access: a paid plan with no Stripe subscription, which lib/trial.ts
+ * calls comped — entitled to everything, never expiring, nothing owed.
+ * Refused while a live subscription exists (stripeSubscriptionId is cleared
+ * by the webhook the moment one ends, so non-null means live): comping over
+ * it would leave the customer charged for one plan and entitled to another.
+ * Also how an already comped workspace moves between paid plans.
+ */
+export async function compPlanAction(formData: FormData): Promise<void> {
+  const actor = await requireAdminRow();
+
+  const id = parseId(formData.get("workspaceId"));
+  if (id === null) redirect("/admin?error=Invalid workspace.");
+
+  const workspace = await getWorkspaceById(id);
+  if (!workspace) redirect("/admin?error=That workspace no longer exists.");
+
+  const rawPlan = String(formData.get("plan") ?? "");
+  const plan = PLANS.find((p) => p.id === rawPlan);
+  if (!plan) redirect(`/admin?account=${id}&error=${encodeURIComponent("Pick a plan to give them.")}`);
+
+  if (workspace.stripeSubscriptionId) {
+    redirect(
+      `/admin?account=${id}&error=${encodeURIComponent(
+        "This workspace has a live Stripe subscription, so its plan follows Stripe. Cancel or change it there first.",
+      )}`,
+    );
+  }
+  if (workspace.plan === plan.id) {
+    redirect(`/admin?account=${id}&error=${encodeURIComponent(`They are already on ${plan.name}.`)}`);
+  }
+
+  await recordAdminAction({
+    action: "workspace_plan_comped",
+    actorAdminId: actor.id,
+    actorEmail: actor.email,
+    targetId: workspace.id,
+    targetLabel: workspace.name,
+    detail: `${plan.name}, free, no Stripe subscription (was ${workspace.plan})`,
+  });
+
+  const updated = await compPlan(workspace.id, plan.id);
+  if (!updated) {
+    redirect(
+      `/admin?account=${id}&error=${encodeURIComponent(
+        "Nothing changed: a Stripe subscription appeared on this workspace while you were deciding.",
+      )}`,
+    );
+  }
+
+  revalidatePath("/admin");
+  redirect(
+    `/admin?account=${id}&comped=${encodeURIComponent(workspace.name)}&plan=${encodeURIComponent(plan.name)}`,
+  );
+}
+
+/**
+ * End a comp: back to the trial plan, trial clock untouched (returnToTrial in
+ * lib/trial-controls.ts says why). Only for a comped workspace; somebody
+ * paying leaves through Stripe.
+ */
+export async function returnToTrialAction(formData: FormData): Promise<void> {
+  const actor = await requireAdminRow();
+
+  const id = parseId(formData.get("workspaceId"));
+  if (id === null) redirect("/admin?error=Invalid workspace.");
+
+  const workspace = await getWorkspaceById(id);
+  if (!workspace) redirect("/admin?error=That workspace no longer exists.");
+  if (workspace.plan === "trial" || workspace.stripeSubscriptionId) {
+    redirect(
+      `/admin?account=${id}&error=${encodeURIComponent(
+        "Only a comped workspace can be returned to the trial here.",
+      )}`,
+    );
+  }
+
+  const ends = trialEndsAt(workspace.trialStartedAt);
+  await recordAdminAction({
+    action: "workspace_returned_to_trial",
+    actorAdminId: actor.id,
+    actorEmail: actor.email,
+    targetId: workspace.id,
+    targetLabel: workspace.name,
+    detail: `was ${workspace.plan}, comped; trial ends ${formatDate(ends)}`,
+  });
+
+  const updated = await returnToTrial(workspace.id);
+  if (!updated) {
+    redirect(
+      `/admin?account=${id}&error=${encodeURIComponent(
+        "Nothing changed: the workspace is no longer comped.",
+      )}`,
+    );
+  }
+
+  revalidatePath("/admin");
+  redirect(`/admin?account=${id}&untrialled=${encodeURIComponent(workspace.name)}`);
 }
 
 /** Grant super-admin to another email (a collaborator who can help clients). */

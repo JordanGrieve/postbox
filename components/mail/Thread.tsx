@@ -1,17 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useDismiss } from "@/lib/use-dismiss";
 import { useInboxLive } from "@/lib/use-inbox-live";
+import LiveRegion from "@/components/LiveRegion";
 import { useTipDismiss } from "@/lib/use-tip-dismiss";
 import type { TicketDTO, MessageDTO } from "@/lib/serialize";
 import { formatDateTime } from "@/lib/serialize";
 import type { TicketStatus } from "@/db/schema";
 import { Icon, OverflowIcon } from "./icons";
 import ContactRail from "./ContactRail";
-import type { ContactNoteDTO } from "./types";
+import type { ContactNoteDTO, NoteResult } from "./types";
 import { describeDeliveryStatus } from "@/lib/delivery-events";
 import type { ContactCard } from "./types";
 
@@ -55,8 +55,8 @@ export default function Thread({
    * to every export in it, and the rule in this codebase is that those modules
    * are reached from Server Components only.
    */
-  addNote: (formData: FormData) => void;
-  deleteNote: (formData: FormData) => void;
+  addNote: (formData: FormData) => Promise<NoteResult>;
+  deleteNote: (formData: FormData) => Promise<NoteResult>;
   backHref: string;
 }) {
   const router = useRouter();
@@ -87,8 +87,16 @@ export default function Thread({
   const [sending, setSending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** What the polite region says: "Reply sent.", or who just wrote in. */
+  const [notice, setNotice] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const transcriptRef = useRef<HTMLDivElement>(null);
+  /** Whether the reader was at the newest message before the last change. */
+  const atEndRef = useRef(true);
+  /** Set by our own send, so the refresh that brings the reply back scrolls. */
+  const justSentRef = useRef(false);
+  const seenCountRef = useRef(messages.length);
 
   // Mirrors the mail.css breakpoint. Only used to keep aria-expanded truthful
   // while the panel is still in its "auto" state — layout is CSS's job.
@@ -100,8 +108,13 @@ export default function Thread({
     return () => mq.removeEventListener("change", sync);
   }, []);
 
-  // Below 1180px the panel is an overlay over the thread, so Esc must close it.
-  useDismiss(railOpen, () => setRail("closed"));
+  /*
+    Escape and the panel: ContactRail handles it, and only while the panel
+    is an overlay (1180px and below). This component also closed it on
+    Escape at EVERY width until 28 Nov 2026, so on a desktop, where the
+    panel is a column covering nothing, Escape pressed for anything else
+    took the column away.
+  */
 
   // Escape hides the header's tooltips (WCAG 1.4.13).
   useTipDismiss();
@@ -109,10 +122,51 @@ export default function Thread({
   // Customer replies should appear without a manual reload.
   useInboxLive();
 
-  // Land on the newest message, like every other messaging client.
+  /*
+    ── LAND ON THE NEWEST MESSAGE, BUT NEVER MOVE A READER ──
+    On opening, the transcript starts at its end like every messaging
+    client. After that, a live refresh (lib/use-inbox-live.ts) can bring a
+    new message at any moment, and until 28 Nov 2026 every one scrolled the
+    pane to the end — taking the page out from under somebody reading
+    further up, or a screen reader part way through an older message
+    (2.2.4, interruptions). Now it follows only when the reader was already
+    at the end, or has just sent: the reply they wrote is what they expect
+    to see. Arrivals from the customer are announced politely either way.
+  */
   useEffect(() => {
+    const el = transcriptRef.current;
+    if (!el) return;
+    const onScroll = () => {
+      atEndRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
+  }, []);
+
+  useLayoutEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
+  }, []);
+
+  useEffect(() => {
+    const before = seenCountRef.current;
+    seenCountRef.current = messages.length;
+    if (messages.length <= before) return;
+    const follow = justSentRef.current || atEndRef.current;
+    justSentRef.current = false;
+    if (follow) endRef.current?.scrollIntoView({ block: "end" });
   }, [messages.length]);
+
+  // The announcement, adjusted during render (the pattern serverStatus uses
+  // above) rather than set from the effect.
+  const [shownCount, setShownCount] = useState(messages.length);
+  if (shownCount !== messages.length) {
+    setShownCount(messages.length);
+    const arrived = messages.slice(shownCount).filter((m) => m.direction === "inbound").length;
+    if (messages.length > shownCount && arrived > 0) {
+      const who = firstName(ticket.customerName);
+      setNotice(arrived === 1 ? `New message from ${who}.` : `${arrived} new messages from ${who}.`);
+    }
+  }
 
   const done = status === "closed";
   /*
@@ -165,26 +219,52 @@ export default function Thread({
     if (!message || sending || busy) return;
     setSending(true);
     setError(null);
-    const res = await fetch(`/api/tickets/${ticket.id}/reply`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message }),
-    });
-    setSending(false);
-    if (!res.ok) {
-      setError("Couldn't send your reply. Please try again.");
+    setNotice(null);
+    /*
+      A dropped connection REJECTS. Until 28 Nov 2026 there was no try here,
+      so it threw past setSending(false) and the button said "Sending…" for
+      good, with the reply still in the box and nothing said. The same fix
+      toggleDone had (CodeRabbit, PR 29). The text is kept on any failure.
+    */
+    let data: { emailSent?: boolean } | null = null;
+    let refusal: string | null = null;
+    try {
+      const res = await fetch(`/api/tickets/${ticket.id}/reply`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message }),
+      });
+      if (res.ok) {
+        data = (await res.json().catch(() => ({}))) as { emailSent?: boolean };
+      } else {
+        // The route's own words when it has some: a paused workspace or a
+        // trial's spent day (lib/outbound-gate.ts) says why and what to do,
+        // and "try again" would be wrong for both.
+        const body = (await res.json().catch(() => null)) as { error?: string } | null;
+        refusal = body?.error ?? "Couldn't send your reply. Please try again.";
+      }
+    } catch {
+      data = null;
+    } finally {
+      setSending(false);
+    }
+    if (!data) {
+      setError(refusal ?? "Couldn't send your reply. Check your connection and try again.");
       return;
     }
-    const data = (await res.json()) as { emailSent?: boolean };
     setReplyText("");
     if (inputRef.current) inputRef.current.style.height = "auto";
+    // The refresh brings the reply into the transcript; follow it there.
+    justSentRef.current = true;
     if (data.emailSent === false) {
       // Not sent, so not done: the route leaves it in To reply.
       if (status !== "closed") setStatus("in_progress");
       setError("Saved to the thread, but email delivery isn't configured yet.");
     } else {
-      // Sent: the route moved it to Done.
+      // Sent: the route moved it to Done. Said aloud as well as shown: the
+      // box clearing is the only other sign, and a screen reader hears none.
       setStatus("closed");
+      setNotice("Reply sent. This conversation is now in Done.");
     }
     router.refresh();
   }
@@ -205,17 +285,21 @@ export default function Thread({
             <p className="pbm-thread-email">{ticket.customerEmail}</p>
           </div>
           <div className="pbm-thread-actions">
+            {/* aria-disabled, not disabled: a disabled button drops the
+                keyboard focus that just pressed it to <body>. toggleDone
+                already ignores a press while either request is out. */}
             <button
               type="button"
               className="pbm-done-btn"
               onClick={() => void toggleDone()}
-              disabled={busy || sending}
+              aria-disabled={busy || sending || undefined}
               aria-pressed={done}
             >
               <Icon name={done ? "mail" : "check"} size={15} strokeWidth={2.2} />
               {done ? "Reopen" : "Mark as done"}
             </button>
             <button
+              type="button"
               className="pbm-icon-btn"
               onClick={() => setRail(railOpen ? "closed" : "open")}
               aria-expanded={railOpen}
@@ -231,7 +315,7 @@ export default function Thread({
         {/* No subject row (19 Nov 2026, Jordan's mockup): it was almost
             always "Website contact form", and the header already says who
             this is. The subject still travels on every reply email. */}
-        <div className="pbm-transcript pb-scroll">
+        <div className="pbm-transcript pb-scroll" ref={transcriptRef}>
           {hasOlderMessages && (
             <p className="pbm-transcript-note">
               Showing the latest {messages.length} messages — older history is
@@ -297,8 +381,10 @@ export default function Thread({
               ref={inputRef}
               className="pbm-composer-input"
               rows={3}
+              name="message"
               value={replyText}
               placeholder="Write your reply…"
+              aria-describedby={error ? `pbm-reply-error-${ticket.id}` : undefined}
               onChange={(e) => {
                 setReplyText(e.target.value);
                 e.target.style.height = "auto";
@@ -319,20 +405,24 @@ export default function Thread({
               }}
             />
             <div className="pbm-reply-foot">
-              <p className="pbm-composer-foot" role={error ? "alert" : undefined}>
-                {error ? (
-                  <span className="pbm-error">{error}</span>
-                ) : (
-                  <>
-                    Sends as <b>{businessName(fromAddress)}</b> and moves this to
-                    Done. If they write back, it comes back to To reply.
-                  </>
-                )}
-              </p>
+              {/* Both regions are always mounted (components/LiveRegion.tsx),
+                  so what they say is a change a screen reader announces. */}
+              <LiveRegion kind="alert" id={`pbm-reply-error-${ticket.id}`} className="pbm-composer-foot pbm-error">
+                {error}
+              </LiveRegion>
+              <LiveRegion className="pbm-composer-foot">{error ? null : notice}</LiveRegion>
+              {!error && !notice && (
+                <p className="pbm-composer-foot">
+                  Sends as <b>{businessName(fromAddress)}</b> and moves this to
+                  Done. If they write back, it comes back to To reply.
+                </p>
+              )}
+              {/* aria-disabled for the reason the Done button gives. */}
               <button
+                type="button"
                 className="pbm-send"
                 onClick={() => void sendReply()}
-                disabled={!canSend}
+                aria-disabled={!canSend || undefined}
                 // Ctrl/⌘+Enter, said where the person looks for "how do I
                 // send", not in a sentence nobody reads.
                 title="Send (Ctrl+Enter)"

@@ -1,6 +1,7 @@
 import { json } from "@/lib/http";
 import { runCampaignSweep } from "@/lib/campaign-sweep-run";
 import { authorizeCronRequest, CRON_SECRET_ENV } from "@/lib/campaign-cron";
+import { withCronMonitor } from "@/lib/cron-monitor";
 
 /**
  * GET /api/cron/campaigns — the scheduled campaign sweep.
@@ -69,30 +70,36 @@ export async function GET(req: Request) {
     console.error(auth.log);
     return json({ error: auth.error }, { status: auth.status });
   }
-  /*
-    The loop itself is lib/campaign-sweep-run.ts, shared with "Send now".
 
-    It used to live here and nowhere else, which is why arming a campaign for
-    "now" meant waiting up to an hour for the next tick. One copy, two callers:
-    a second loop in the schedule route would have to repeat claim-before-send,
-    per-campaign settling and the try/catch that stops one tenant's bad row
-    abandoning another's send — and would eventually stop repeating one of them.
-  */
-  const run = await runCampaignSweep();
-  if (!run.ok) {
-    console.error(`[cron/campaigns] ${run.detail}`);
-    return json(
-      {
-        error:
-          run.reason === "not_configured"
-            ? "Campaign sending not configured."
-            : "Delivery misconfigured.",
-      },
-      { status: 503 },
-    );
-  }
+  // A Sentry check-in around the sweep, after the secret and never before:
+  // a stranger's request must not count as a run. A 503 below is a failed
+  // run; a sweep that stops arriving is a missed one. lib/cron-monitor.ts.
+  return withCronMonitor("campaigns", async () => {
+    /*
+      The loop itself is lib/campaign-sweep-run.ts, shared with "Send now".
 
-  // Counts only — never addresses. This response goes into the sweep's log,
-  // which is a different audience from the tenant whose subscribers these are.
-  return json({ ok: true, ...run.summary });
+      It used to live here and nowhere else, which is why arming a campaign for
+      "now" meant waiting up to an hour for the next tick. One copy, two callers:
+      a second loop in the schedule route would have to repeat claim-before-send,
+      per-campaign settling and the try/catch that stops one tenant's bad row
+      abandoning another's send — and would eventually stop repeating one of them.
+    */
+    const run = await runCampaignSweep();
+    if (!run.ok) {
+      console.error(`[cron/campaigns] ${run.detail}`);
+      return json(
+        {
+          error:
+            run.reason === "not_configured"
+              ? "Campaign sending not configured."
+              : "Delivery misconfigured.",
+        },
+        { status: 503 },
+      );
+    }
+
+    // Counts only — never addresses. This response goes into the sweep's log,
+    // which is a different audience from the tenant whose subscribers these are.
+    return json({ ok: true, ...run.summary });
+  });
 }

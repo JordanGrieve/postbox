@@ -57,7 +57,7 @@ export default function ContactPage() {
   return (
     <div className="home">
       <MarketingNav current="contact" />
-      <main className="ct-wrap">
+      <main className="ct-wrap" id="main">
         <div className="ct-col">
           <h1 className="ct-title">Get in touch</h1>
           <p className="ct-lede">

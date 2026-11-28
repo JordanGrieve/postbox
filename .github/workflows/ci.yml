@@ -78,3 +78,134 @@ jobs:
         run: npm test
       - name: Production build
         run: npm run build
+
+  # ── REAL SQL, AGAINST A NEON BRANCH THAT LIVES FOR ONE RUN ──
+  #
+  # The unit suite above stubs the database: nothing in it proves a query
+  # works. This job runs tests/db (npm run test:db, vitest.db.config.mts) —
+  # real lib/ functions against real Postgres — on a branch made from the DEV
+  # branch for this run alone, and deletes it afterwards whatever happened.
+  #
+  # Never from production. Production is the project's default branch and
+  # holds customer data; a copy of it would put real names and addresses in a
+  # CI database. The dev branch was made schema-only and holds fakes
+  # (docs/DEV-DATABASE.md). The second step refuses to go on if the parent it
+  # was given turns out to be the default branch.
+  #
+  # A plain Postgres container would not do: the app talks to Neon over HTTP
+  # (@neondatabase/serverless + drizzle-orm/neon-http), so only a Neon
+  # endpoint exercises the driver the product actually uses.
+  #
+  # Needs, set once by a human (HUMAN_ACTIONS.md):
+  #   secret   POSTBOX_NEON_DB   a Neon API key for the project (Jordan's
+  #                              name for it; read into NEON_API_KEY below)
+  #   variable NEON_PROJECT_ID   Neon → project → Settings
+  #   variable NEON_DEV_BRANCH   optional; the parent's name, default "dev"
+  # A missing secret FAILS the job and says which. Skipping would be green.
+  # That includes pull requests from forks, which GitHub gives no secrets.
+  db-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
+      NEON_PARENT_BRANCH: ${{ vars.NEON_DEV_BRANCH || 'dev' }}
+      # Unique per run AND per re-run, so two runs never share a branch and
+      # the create action never hands back an old one.
+      CI_BRANCH: ci-db-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Check the Neon credentials are set
+        shell: bash
+        env:
+          NEON_API_KEY: ${{ secrets.POSTBOX_NEON_DB }}
+        run: |
+          missing=0
+          if [ -z "${NEON_API_KEY}" ]; then
+            echo "::error::Repository secret POSTBOX_NEON_DB (the Neon API key) is not set. The database tests need a Neon API key to create their branch (Settings → Secrets and variables → Actions → New repository secret). See HUMAN_ACTIONS.md."
+            missing=1
+          fi
+          if [ -z "${NEON_PROJECT_ID}" ]; then
+            echo "::error::Repository variable NEON_PROJECT_ID is not set. Set it to the Neon project id (Neon → project → Settings), under Settings → Secrets and variables → Actions → Variables."
+            missing=1
+          fi
+          exit "${missing}"
+
+      - name: Refuse to branch from production
+        shell: bash
+        env:
+          NEON_API_KEY: ${{ secrets.POSTBOX_NEON_DB }}
+        run: |
+          set -euo pipefail
+          BRANCHES=$(curl --fail-with-body -sS --max-time 30 \
+            -H "Authorization: Bearer ${NEON_API_KEY}" \
+            -H "Accept: application/json" \
+            "https://console.neon.tech/api/v2/projects/${NEON_PROJECT_ID}/branches")
+          PARENT=$(printf '%s' "${BRANCHES}" | jq -c --arg p "${NEON_PARENT_BRANCH}" \
+            'first(.branches[] | select(.name == $p or .id == $p)) // empty')
+          if [ -z "${PARENT}" ]; then
+            echo "::error::No branch named ${NEON_PARENT_BRANCH} in Neon project ${NEON_PROJECT_ID}. Set the NEON_DEV_BRANCH variable to the dev branch's name."
+            exit 1
+          fi
+          if [ "$(printf '%s' "${PARENT}" | jq -r '(.default // false) or (.primary // false)')" = "true" ]; then
+            echo "::error::${NEON_PARENT_BRANCH} is the project's default branch, which is production. The database tests branch from dev only."
+            exit 1
+          fi
+          echo "Parent: ${NEON_PARENT_BRANCH} ($(printf '%s' "${PARENT}" | jq -r '.id')), not the default branch."
+
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # npm 11 for the same reason as the job above: the lockfile is written
+      # with npm 11 and npm 10's `npm ci` rejects it.
+      - run: npm install -g npm@11
+      - run: npm ci
+
+      # A safety net under the delete step at the end: if this job is killed
+      # in a way that skips it, Neon deletes the branch itself.
+      - name: Work out when the branch expires
+        id: expiry
+        run: echo "at=$(date -u -d '+2 hours' +'%Y-%m-%dT%H:%M:%SZ')" >> "${GITHUB_OUTPUT}"
+
+      - name: Create the CI branch from dev
+        id: branch
+        uses: neondatabase/create-branch-action@v6
+        with:
+          project_id: ${{ vars.NEON_PROJECT_ID }}
+          api_key: ${{ secrets.POSTBOX_NEON_DB }}
+          parent_branch: ${{ env.NEON_PARENT_BRANCH }}
+          branch_name: ${{ env.CI_BRANCH }}
+          expires_at: ${{ steps.expiry.outputs.at }}
+          # The dev branch's database and role, which are Neon's defaults.
+          database: neondb
+          role: neondb_owner
+
+      # DATABASE_ENV=development is true here, not a workaround: the branch is
+      # a child of dev, made a minute ago, deleted in a minute. It is what lets
+      # db/guard.ts (and drizzle.config.ts, which repeats it) accept the
+      # connection, and the suite's setup refuses any other reason to connect.
+      - name: Apply the migrations
+        env:
+          DATABASE_URL: ${{ steps.branch.outputs.db_url }}
+          DATABASE_ENV: development
+        run: npm run db:migrate
+
+      - name: Database tests
+        env:
+          DATABASE_URL: ${{ steps.branch.outputs.db_url }}
+          DATABASE_ENV: development
+          NEXT_PUBLIC_APP_URL: http://localhost:3000
+          INBOUND_EMAIL_DOMAIN: ci.invalid
+          # No RESEND_API_KEY, on purpose. tests/db/setup.ts deletes it anyway
+          # and fails the run if it is still there.
+        run: npm run test:db
+
+      # always(): on success, on failure, and on cancellation. By name, so a
+      # create step that made the branch and then failed is still cleaned up.
+      - name: Delete the CI branch
+        if: always() && steps.branch.outcome != 'skipped'
+        uses: neondatabase/delete-branch-action@v3
+        with:
+          project_id: ${{ vars.NEON_PROJECT_ID }}
+          api_key: ${{ secrets.POSTBOX_NEON_DB }}
+          branch: ${{ env.CI_BRANCH }}

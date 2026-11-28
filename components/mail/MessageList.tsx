@@ -31,7 +31,14 @@ export default function MessageList({
   total,
   selectedId,
   hideOnMobile = false,
+  intro,
 }: {
+  /**
+   * Drawn at the top of the list, above the first conversation: the setup
+   * card on a phone (components/mail/OnboardingNext.tsx), which hides itself
+   * above 768px. Inside the scroller, so it scrolls away with the cards.
+   */
+  intro?: React.ReactNode;
   rows: MailRow[];
   view: InboxView;
   /** The two tab counts: open (To reply) and closed (Done). */
@@ -113,6 +120,9 @@ export default function MessageList({
             <SearchIcon size={16} />
           </span>
           <input
+            type="search"
+            name="q"
+            autoComplete="off"
             className="pbm-search-input"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -129,6 +139,7 @@ export default function MessageList({
       </div>
 
       <div className="pbm-list-scroll pb-scroll">
+        {intro}
         {visible.length === 0 ? (
           <EmptyList
             view={view}
@@ -245,7 +256,7 @@ function EmptyList({
       <p className="pbm-empty-body">{body}</p>
       {refined ? (
         <div className="pbm-empty-actions">
-          <button className="pbm-btn" onClick={onClear}>
+          <button type="button" className="pbm-btn" onClick={onClear}>
             Clear
           </button>
           {/* The box filters THIS PAGE only; /search reads every message in

@@ -2,7 +2,7 @@ import "server-only";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { agents } from "@/db/schema";
-import { isPlaceholderClerkId } from "@/lib/workspace";
+import { isInviteExpired, isPlaceholderClerkId } from "@/lib/invite-expiry";
 import type { TeamMember } from "@/lib/team";
 
 /**
@@ -28,14 +28,17 @@ export async function listTeam(workspaceId: number): Promise<TeamMember[]> {
       email: agents.email,
       clerkUserId: agents.clerkUserId,
       role: agents.role,
+      inviteExpiresAt: agents.inviteExpiresAt,
     })
     .from(agents)
     .where(eq(agents.workspaceId, workspaceId));
 
+  const now = new Date();
   return rows.map((r) => ({
     id: r.id,
     email: r.email,
     pending: isPlaceholderClerkId(r.clerkUserId),
+    expired: isInviteExpired(r, now),
     role: r.role,
   }));
 }

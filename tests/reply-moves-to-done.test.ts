@@ -14,8 +14,11 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const h = vi.hoisted(() => ({
   sendReplyEmail: vi.fn(),
   addMessage: vi.fn(async (m: unknown) => m),
+  checkOutbound: vi.fn(),
   ticket: { id: 5, status: "open", subject: "Hello", customerEmail: "c@example.com", replyToken: "t" },
 }));
+
+vi.mock("@/lib/outbound-gate-store", () => ({ checkOutbound: h.checkOutbound }));
 
 vi.mock("@clerk/nextjs/server", () => ({ auth: async () => ({ userId: "u1" }) }));
 vi.mock("@/lib/viewer", () => ({
@@ -33,19 +36,28 @@ vi.mock("@/lib/data", () => ({
   addMessage: h.addMessage,
 }));
 
-async function reply(): Promise<{ status: string }> {
+type Verdict = Awaited<ReturnType<typeof import("@/lib/outbound-gate-store").checkOutbound>>;
+
+async function post(): Promise<Response> {
   const { POST } = await import("../app/api/tickets/[id]/reply/route");
   const req = new Request("http://x/api/tickets/5/reply", {
     method: "POST",
     body: JSON.stringify({ message: "Thanks, see you Saturday." }),
   });
-  const res = await POST(req, { params: Promise.resolve({ id: "5" }) } as never);
+  return POST(req, { params: Promise.resolve({ id: "5" }) } as never);
+}
+
+async function reply(): Promise<{ status: string }> {
+  const res = await post();
   expect(res.status).toBe(201);
   return h.addMessage.mock.calls.at(-1)![0] as { status: string };
 }
 
 beforeEach(() => {
   h.addMessage.mockClear();
+  h.sendReplyEmail.mockClear();
+  h.checkOutbound.mockReset();
+  h.checkOutbound.mockResolvedValue({ ok: true, monthlyRemaining: null } satisfies Verdict);
   h.ticket.status = "open";
 });
 
@@ -65,4 +77,46 @@ describe("replying", () => {
     h.sendReplyEmail.mockResolvedValue({ sent: false, error: "not configured" });
     expect((await reply()).status).toBe("closed");
   });
+
+  it("asks the outbound gate, as a reply, for this workspace", async () => {
+    h.sendReplyEmail.mockResolvedValue({ sent: true, id: "re_1" });
+    await reply();
+    expect(h.checkOutbound).toHaveBeenCalledWith(3, "reply");
+  });
+});
+
+/*
+  28 Nov 2026. A reply is refused by an operator's pause, or by a trial's
+  daily cap — never by billing (lib/outbound-gate.ts). When it is refused,
+  nothing has happened: no email, no message saved, and the composer gets
+  the reason so the text stays in the box.
+*/
+describe("when the workspace may not send", () => {
+  const refusals = [
+    {
+      ok: false,
+      refusal: { reason: "paused" },
+      message: "Postbox has paused sending from this workspace. Email hello@postbox.help.",
+      status: 403,
+    },
+    {
+      ok: false,
+      refusal: { reason: "daily_cap", cap: 25 },
+      message: "A workspace on a free trial can send 25 emails a day.",
+      status: 429,
+    },
+  ] satisfies Verdict[];
+
+  for (const verdict of refusals) {
+    it(`refuses with the gate's words (${verdict.refusal.reason}), sending and saving nothing`, async () => {
+      h.checkOutbound.mockResolvedValue(verdict);
+      const res = await post();
+      const body = (await res.json()) as { error?: string };
+
+      expect(res.status).toBe(verdict.status);
+      expect(body.error).toBe(verdict.message);
+      expect(h.sendReplyEmail).not.toHaveBeenCalled();
+      expect(h.addMessage).not.toHaveBeenCalled();
+    });
+  }
 });

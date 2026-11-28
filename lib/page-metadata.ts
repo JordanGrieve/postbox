@@ -32,6 +32,22 @@ export function inboxTitle(toReply: number): string {
   return toReply > 0 ? `Inbox (${toReply})` : "Inbox";
 }
 
+/**
+ * A conversation's tab title: its subject, then who it is with —
+ * "Two loaves for Saturday · Lesley Calder". Every conversation's tab said
+ * "Conversation" until 28 Nov 2026, so ten open tabs were ten identical
+ * titles (2.4.2). The name goes in as well because most subjects are
+ * "Website contact form". A long subject is cut so the name still shows.
+ */
+export function conversationTitle(
+  ticket: { subject: string; customerName: string } | null,
+): string {
+  if (!ticket) return "Conversation";
+  const subject = ticket.subject.trim();
+  const short = subject.length > 60 ? `${subject.slice(0, 59).trimEnd()}…` : subject;
+  return [short, ticket.customerName.trim()].filter(Boolean).join(" · ") || "Conversation";
+}
+
 const OG_IMAGE = {
   url: "/opengraph-image",
   width: 1200,

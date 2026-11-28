@@ -3,7 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { formatPrice } from "@/lib/pricing";
-import { EditorActions, SettingRow, escapeCloses, useSave, type Done } from "../SettingRow";
+import LiveRegion from "@/components/LiveRegion";
+import { EditorActions, SettingRow, escapeCloses, useFieldError, useSave, type Done } from "../SettingRow";
 
 /**
  * The interactive parts of Settings → Billing (20 Nov 2026 design): choosing
@@ -42,6 +43,7 @@ function PlanPicker({ plans, done }: { plans: PlanSummary[]; done: Done }) {
     refresh: false,
   });
   const [choice, setChoice] = useState(plans[0]?.id ?? "");
+  const { errorId } = useFieldError(error);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -81,6 +83,7 @@ function PlanPicker({ plans, done }: { plans: PlanSummary[]; done: Done }) {
         saveText="Continue to payment"
         onCancel={() => done(false)}
         error={error}
+        errorId={errorId}
       />
     </form>
   );
@@ -106,11 +109,9 @@ export function ManageBillingButton() {
       >
         {saving ? "Opening…" : "Manage"}
       </button>
-      {error && (
-        <span className="stg-biz-note" role="alert">
-          {error}
-        </span>
-      )}
+      <LiveRegion as="span" kind="alert" className="stg-biz-note">
+        {error}
+      </LiveRegion>
     </>
   );
 }
@@ -125,25 +126,24 @@ export function CloseWorkspaceRow({
 }) {
   const [sent, setSent] = useState(false);
 
-  if (sent) {
-    return (
-      <div className="stg-biz-row">
-        <dt className="stg-sr-only">Close this workspace</dt>
-        <dd className="stg-biz-body">
-          <span className="stg-biz-value">Request sent</span>
-          <span className="stg-biz-note stg-biz-note--quiet" role="status">
-            We’ll email {email} to confirm before anything is deleted.
-          </span>
-        </dd>
-      </div>
-    );
-  }
-
+  /*
+    ── THE SAME ROW BEFORE AND AFTER ──
+    Until 28 Nov 2026 a sent request swapped this whole row for a new one
+    whose role="status" mounted with its text, and took the focused button
+    with it: nothing was announced and focus fell to <body>. The SettingRow
+    now stays; its always-mounted status region says the request went, and
+    with no action left, focus lands on the row's value.
+  */
   return (
     <SettingRow
       label="Close this workspace"
-      read={<span className="stg-biz-value">Close this workspace</span>}
+      read={<span className="stg-biz-value">{sent ? "Request sent" : "Close this workspace"}</span>}
+      savedText={`Request sent. We’ll email ${email} to confirm before anything is deleted.`}
+      actionHidden={sent}
+      // Once sent, the status region carries the sentence; a note as well
+      // would print it twice.
       note={
+        sent ? undefined : (
         <>
           Deletes your messages, newsletters and subscribers for good.{" "}
           <Link prefetch={false} href="/settings/website" className="stg-biz-inline">
@@ -151,6 +151,7 @@ export function CloseWorkspaceRow({
           </Link>{" "}
           first if you want to keep it.
         </>
+        )
       }
       quietNote
       actionText="Close workspace"
@@ -158,7 +159,14 @@ export function CloseWorkspaceRow({
       danger
       hideLabel
       editor={(done) => (
-        <CloseRequest workspaceName={workspaceName} done={done} onSent={() => setSent(true)} />
+        <CloseRequest
+          workspaceName={workspaceName}
+          done={done}
+          onSent={() => {
+            setSent(true);
+            done(true);
+          }}
+        />
       )}
     />
   );
@@ -178,6 +186,7 @@ function CloseRequest({
     method: "POST",
     refresh: false,
   });
+  const { errorId, fieldProps } = useFieldError(error);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -194,10 +203,12 @@ function CloseRequest({
         <span className="stg-field-label">Anything we should know? (optional)</span>
         <textarea
           className="stg-input stg-textarea"
+          name="reason"
           rows={3}
           maxLength={1000}
           value={reason}
           autoFocus
+          {...fieldProps}
           onChange={(e) => setReason(e.target.value)}
           onKeyDown={escapeCloses(done)}
         />
@@ -207,6 +218,7 @@ function CloseRequest({
         saveText="Ask us to close it"
         onCancel={() => done(false)}
         error={error}
+        errorId={errorId}
       />
     </form>
   );
