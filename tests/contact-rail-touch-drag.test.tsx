@@ -42,7 +42,7 @@ const contact = {
 } satisfies Partial<ContactCard> as ContactCard;
 
 function sheet(): HTMLElement {
-  const el = document.querySelector("aside.pbm-rail");
+  const el = document.querySelector(".pbm-rail");
   expect(el, "the sheet did not render").not.toBeNull();
   return el as HTMLElement;
 }

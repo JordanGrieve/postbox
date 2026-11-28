@@ -20,3 +20,14 @@ describe("the Clerk card's controls", () => {
     });
   }
 });
+
+/*
+  The primary button's ink follows the theme. It was "#ffffff" until 28 Nov
+  2026: white on the dark palette's #8fd4ac accent, about 1.7:1, on the
+  sign-in page anyone with a dark system sees (it carries no data-theme).
+*/
+describe("the Clerk card's primary button", () => {
+  it("reads --on-accent for its ink, never a literal colour", () => {
+    expect(clerkAppearance.variables.colorPrimaryForeground).toBe("var(--on-accent)");
+  });
+});

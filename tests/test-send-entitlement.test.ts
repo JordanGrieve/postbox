@@ -3,22 +3,31 @@ import type { Campaign, Workspace } from "@/db/schema";
 import type { RateLimitResult } from "@/lib/rate-limit";
 import type { Viewer } from "@/lib/viewer";
 import { describeBlock, entitlement, type WorkspaceBilling } from "@/lib/trial";
+import {
+  decideOutbound,
+  describeOutboundRefusal,
+  refusalStatus,
+} from "@/lib/outbound-gate";
 
 /**
  * POST /api/campaigns/:id/test-send performs a real send and never read the
  * billing entitlement (BACKEND-REVIEW S4, 11 Sep 2026): an expired trial or a
  * lapsed card could still make mail leave, one message per call.
  *
- * The entitlements below are produced by the real entitlement() from real
- * billing rows, not written out by hand, so they cannot be a state the product
- * never produces.
+ * Since 28 Nov 2026 the route asks checkOutbound (lib/outbound-gate-store.ts)
+ * like every other send, so the billing rule itself is pinned in
+ * tests/outbound-gate.test.ts. Here: that the route asks, as a test send, and
+ * does what the answer says. The refusal below is produced by the REAL
+ * decideOutbound from a real entitlement() from real billing rows, so it
+ * cannot be a state the product never produces.
  */
 
 vi.mock("server-only", () => ({}));
 vi.mock("@clerk/nextjs/server", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/config", () => ({ APP_URL: "https://postbox.test" }));
 vi.mock("@/lib/viewer", () => ({ resolveViewer: vi.fn() }));
-vi.mock("@/lib/billing-query", () => ({ getWorkspaceEntitlement: vi.fn() }));
+vi.mock("@/lib/outbound-gate-store", () => ({ checkOutbound: vi.fn() }));
+vi.mock("@/lib/usage-store", () => ({ recordUsage: vi.fn() }));
 vi.mock("@/lib/rate-limit-store", () => ({ rateLimitDurable: vi.fn() }));
 vi.mock("@/lib/campaign-send", () => ({ getCampaign: vi.fn() }));
 vi.mock("@/lib/email-quota-store", () => ({ recordTransactionalSend: vi.fn() }));
@@ -31,10 +40,13 @@ vi.mock("@/lib/deliver", () => ({
 const { POST } = await import("@/app/api/campaigns/[id]/test-send/route");
 const { auth } = await import("@clerk/nextjs/server");
 const { resolveViewer } = await import("@/lib/viewer");
-const { getWorkspaceEntitlement } = await import("@/lib/billing-query");
+const { checkOutbound } = await import("@/lib/outbound-gate-store");
+const { recordUsage } = await import("@/lib/usage-store");
 const { rateLimitDurable } = await import("@/lib/rate-limit-store");
 const { getCampaign } = await import("@/lib/campaign-send");
-const { createCampaignDeliverer } = await import("@/lib/deliver");
+const { createCampaignDeliverer, isLiveDeliveryMode } = await import("@/lib/deliver");
+
+type Verdict = Awaited<ReturnType<typeof checkOutbound>>;
 
 type ClerkAuth = Awaited<ReturnType<typeof auth>>;
 
@@ -56,6 +68,25 @@ const trialStartedLongAgo = {
 const noUsage = { tickets: 0, subscribers: 0 };
 const active = entitlement(trialStartedToday, noUsage, NOW);
 const expired = entitlement(trialStartedLongAgo, noUsage, NOW);
+
+const allowed = { ok: true, monthlyRemaining: 480 } satisfies Verdict;
+
+/** What checkOutbound answers for the expired trial, built from the real rules. */
+function refusedFor(e: typeof expired): Verdict {
+  const decision = decideOutbound({
+    kind: "test_send",
+    paused: false,
+    entitlement: e,
+    usedThisMonth: 0,
+  });
+  if (decision.ok) throw new Error("the expired fixture was allowed to send");
+  return {
+    ok: false,
+    refusal: decision.refusal,
+    message: describeOutboundRefusal(decision.refusal, "hello@postbox.test"),
+    status: refusalStatus(decision.refusal),
+  };
+}
 
 const workspace = {
   id: 42,
@@ -82,9 +113,10 @@ const viewer = {
   email: "owner@bakery.example",
   workspace,
   agentEmail: "owner@bakery.example",
+  agentRole: "owner",
 } satisfies Viewer;
 
-const allowed = {
+const limiterAllows = {
   ok: true,
   remaining: 5,
   limit: 6,
@@ -107,9 +139,10 @@ beforeEach(() => {
     { userId: "user_1" } satisfies Partial<ClerkAuth> as ClerkAuth,
   );
   vi.mocked(resolveViewer).mockResolvedValue(viewer);
-  vi.mocked(rateLimitDurable).mockResolvedValue(allowed);
+  vi.mocked(rateLimitDurable).mockResolvedValue(limiterAllows);
   vi.mocked(getCampaign).mockResolvedValue(campaign);
   vi.mocked(createCampaignDeliverer).mockReturnValue(deliver);
+  vi.mocked(isLiveDeliveryMode).mockReturnValue(true);
 });
 
 describe("the fixtures are the states they claim to be", () => {
@@ -121,18 +154,18 @@ describe("the fixtures are the states they claim to be", () => {
 });
 
 describe("POST /api/campaigns/:id/test-send", () => {
-  it("sends when the workspace is entitled to send", async () => {
-    vi.mocked(getWorkspaceEntitlement).mockResolvedValue(active);
+  it("asks the gate as a test send, and sends when it says yes", async () => {
+    vi.mocked(checkOutbound).mockResolvedValue(allowed);
 
     const res = await send();
 
     expect(res.status).toBe(200);
-    expect(getWorkspaceEntitlement).toHaveBeenCalledWith(42);
+    expect(checkOutbound).toHaveBeenCalledWith(42, "test_send");
     expect(deliver).toHaveBeenCalledTimes(1);
   });
 
-  it("refuses with a 402 and the account holder's wording when it is not", async () => {
-    vi.mocked(getWorkspaceEntitlement).mockResolvedValue(expired);
+  it("refuses with a 402 and the account holder's wording when the trial has ended", async () => {
+    vi.mocked(checkOutbound).mockResolvedValue(refusedFor(expired));
 
     const res = await send();
     const body = (await res.json()) as { error?: string };
@@ -140,19 +173,25 @@ describe("POST /api/campaigns/:id/test-send", () => {
     expect(res.status).toBe(402);
     expect(body.error).toBe(describeBlock("trial_expired"));
     expect(deliver).not.toHaveBeenCalled();
-    expect(createCampaignDeliverer).not.toHaveBeenCalled();
-    // Refused before the limiter, so a blocked account spends none of its
-    // six test sends finding out.
-    expect(rateLimitDurable).not.toHaveBeenCalled();
+    expect(recordUsage).not.toHaveBeenCalled();
   });
 
-  it("does not block when the entitlement could not be read", async () => {
-    // getWorkspaceEntitlement documents null as "do not block".
-    vi.mocked(getWorkspaceEntitlement).mockResolvedValue(null);
+  it("counts a transmitted test toward the workspace's month", async () => {
+    // It leaves through the campaign deliverer, which counts only the
+    // provider's day; without this a test send was an email nobody billed.
+    vi.mocked(checkOutbound).mockResolvedValue(allowed);
 
-    const res = await send();
+    await send();
 
-    expect(res.status).toBe(200);
-    expect(deliver).toHaveBeenCalledTimes(1);
+    expect(recordUsage).toHaveBeenCalledWith(42, "emails_sent", 1);
+  });
+
+  it("does not count a test that log mode never transmitted", async () => {
+    vi.mocked(checkOutbound).mockResolvedValue(allowed);
+    vi.mocked(isLiveDeliveryMode).mockReturnValue(false);
+
+    await send();
+
+    expect(recordUsage).not.toHaveBeenCalled();
   });
 });

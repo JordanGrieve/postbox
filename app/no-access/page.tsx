@@ -29,9 +29,11 @@ import { resolveViewer } from "@/lib/viewer";
 import { PostboxLockup } from "@/components/Logo";
 import {
   latestAccessRequestFor,
+  mayFileAccessRequest,
   MAX_BUSINESS_NAME,
   MAX_REQUEST_MESSAGE,
 } from "@/lib/access-requests";
+import { findInviteFor } from "@/lib/workspace";
 import { formatDate } from "@/lib/utc-time";
 import { requestAccessAction } from "./actions";
 
@@ -55,12 +57,17 @@ export default async function NoAccessPage({
   if (viewer.workspace) redirect("/inbox");
 
   const { userId } = await auth();
-  const request = userId ? await latestAccessRequestFor(userId) : null;
+  const [request, invite] = await Promise.all([
+    userId ? latestAccessRequestFor(userId) : null,
+    // Only a verified address is ever set on viewer.email.
+    viewer.email ? findInviteFor(viewer.email) : null,
+  ]);
+  const filing = mayFileAccessRequest(request);
   const { error } = await searchParams;
 
   return (
     <AuthProvider>
-      <div className="pbx-page">
+      <main className="pbx-page" id="main">
         <div className="pbx-card">
           <div className="pbx-lockup">
             <PostboxLockup />
@@ -76,7 +83,7 @@ export default async function NoAccessPage({
                 a day.
               </p>
             </>
-          ) : request?.status === "declined" ? (
+          ) : request && !filing.ok && filing.reason === "declined" ? (
             <>
               <h1 className="pbx-title">Request not approved</h1>
               <p className="pbx-text">
@@ -96,8 +103,28 @@ export default async function NoAccessPage({
                 invitation went to.
               </p>
 
+              {/* A late invitee lands here too. Without this they ask for a
+                  business of their own, and approving it makes a second
+                  workspace instead of putting them in the team that asked.
+                  So does one who signed in on a device that never opened
+                  the invite link (lib/invite-link.ts): the claim needs the
+                  link's secret, which only that device holds. */}
+              {invite?.state === "open_link" && (
+                <p className="pbx-notice" role="status">
+                  You have an invitation to <b>{invite.workspaceName}</b>. To
+                  accept it, open the link in your newest invitation email on
+                  this device.
+                </p>
+              )}
+              {invite?.state === "expired" && (
+                <p className="pbx-notice" role="status">
+                  Your invitation to <b>{invite.workspaceName}</b> has
+                  expired. Ask whoever invited you to send it again.
+                </p>
+              )}
+
               {error && (
-                <p className="pbx-error" role="alert">
+                <p className="pbx-error" role="alert" id="pbx-error">
                   {error}
                 </p>
               )}
@@ -105,6 +132,9 @@ export default async function NoAccessPage({
               <form action={requestAccessAction} className="pbx-form">
                 <label className="pbx-field">
                   <span className="pbx-label">Business name</span>
+                  {/* The action's refusals are about this field (a missing
+                      or over-long name), so the field carries the error and
+                      takes focus when the page comes back with one. */}
                   <input
                     type="text"
                     name="businessName"
@@ -112,6 +142,9 @@ export default async function NoAccessPage({
                     maxLength={MAX_BUSINESS_NAME}
                     autoComplete="organization"
                     className="pbx-input"
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={error ? "pbx-error" : undefined}
+                    autoFocus={Boolean(error)}
                   />
                 </label>
                 <label className="pbx-field">
@@ -138,7 +171,7 @@ export default async function NoAccessPage({
             </AuditedSignOutButton>
           </div>
         </div>
-      </div>
+      </main>
     </AuthProvider>
   );
 }

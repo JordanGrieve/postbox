@@ -16,6 +16,7 @@ import type { ContactFormState } from "@/lib/forms";
 import "./console.css";
 import {
   formatDate,
+  formatDateTime,
   KpiGrid,
 } from "./ui";
 
@@ -91,6 +92,7 @@ export function OverviewSection({
   // so this needs no mapping. The rollup only ever reads the three billing
   // columns it declares.
   const rollup = planRollup(accounts, now);
+  const paused = accounts.filter((w) => w.sendingPausedAt !== null);
 
   return (
     <>
@@ -133,6 +135,32 @@ export function OverviewSection({
               <code>POSTBOX_CONTACT_KEY</code> to it in Vercel and redeploy.
             </p>
           )}
+        </div>
+      )}
+
+      {/*
+        Every workspace whose sending an operator has paused, with the reason
+        they gave. An alarm card, like the one above, because each of these is
+        a client who cannot answer their customers until somebody acts — and
+        a pause nobody remembers is a pause nobody lifts.
+      */}
+      {paused.length > 0 && (
+        <div className="pba-card" data-alarm>
+          <div className="pba-card-head">
+            <h2 className="pba-card-title">
+              Sending paused for {paused.length}{" "}
+              {paused.length === 1 ? "workspace" : "workspaces"}
+            </h2>
+          </div>
+          {paused.map((w) => (
+            <div key={w.id} className="pba-log-entry">
+              <div className="pba-log-who">{w.name}</div>
+              <div className="pba-log-when">
+                Since {formatDateTime(w.sendingPausedAt!)}
+                {w.sendingPausedReason ? ` · ${w.sendingPausedReason}` : ""}
+              </div>
+            </div>
+          ))}
         </div>
       )}
 

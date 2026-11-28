@@ -6,6 +6,7 @@ import { getTicket, getMessages, addMessage } from "@/lib/data";
 import { activeWorkspace } from "@/lib/viewer";
 import { recordOperatorAction } from "@/lib/operator-actions";
 import { sendReplyEmail } from "@/lib/email";
+import { checkOutbound } from "@/lib/outbound-gate-store";
 import { buildReplyTo } from "@/lib/tickets";
 import { EMAIL_FROM_ADDRESS } from "@/lib/config";
 
@@ -65,6 +66,21 @@ export async function POST(
   }
   const ticket = await getTicket(workspace.id, ticketId);
   if (!ticket) return json({ error: "Not found" }, { status: 404 });
+
+  /*
+    The one question every send asks (lib/outbound-gate-store.ts). For a
+    reply that is an operator's pause and, on a trial, the day's cap — never
+    billing: an expired trial must not stop a business answering the customer
+    in front of it.
+
+    Refused BEFORE anything is saved, unlike a provider failure below. Nothing
+    has happened yet, so the composer keeps the text and shows the reason,
+    rather than the thread gaining a message the customer will never get.
+  */
+  const gate = await checkOutbound(workspace.id, "reply");
+  if (!gate.ok) {
+    return json({ error: gate.message }, { status: gate.status });
+  }
 
   // A Postbox operator replying as the client is recorded first, or refused.
   const unrecorded = await recordOperatorAction(

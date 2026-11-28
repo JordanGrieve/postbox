@@ -1,0 +1,256 @@
+// @vitest-environment happy-dom
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
+import { render, cleanup, fireEvent, screen, act } from "@testing-library/react";
+import Thread from "../components/mail/Thread";
+import ContactRail from "../components/mail/ContactRail";
+import type { ContactCard } from "../components/mail/types";
+import type { MessageDTO, TicketDTO } from "../lib/serialize";
+
+/**
+ * The conversation, for somebody who cannot see it (28 Nov 2026 review).
+ *
+ *  - A sent reply is said, from a region that was there before it.
+ *  - Send keeps the keyboard focus that pressed it, and a dropped connection
+ *    ends "Sending…" with the reply still in the box.
+ *  - A live refresh never scrolls a reader who has scrolled up; it says who
+ *    wrote instead.
+ *  - Escape leaves the details COLUMN alone on a desktop.
+ *  - Below 1180px the details sheet is a dialog: focus in, page inert,
+ *    focus back to the opener.
+ *
+ * happy-dom evaluates no media queries, so matchMedia is stubbed per case.
+ */
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  usePathname: () => "/tickets/7",
+}));
+vi.mock("@/lib/use-inbox-live", () => ({ useInboxLive: () => undefined }));
+
+let wide = false;
+function stubMatchMedia() {
+  window.matchMedia = ((query: string) => ({
+    // Thread asks min-width 1181px for "is the panel a column"; ContactRail
+    // asks max-width 1180px for "is it an overlay". One viewport answers both.
+    matches: query === "(min-width: 1181px)" ? wide : query === "(max-width: 1180px)" ? !wide : false,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    onchange: null,
+    dispatchEvent: () => false,
+  })) as typeof window.matchMedia;
+}
+
+const scrolls = vi.fn();
+beforeEach(() => {
+  wide = false;
+  stubMatchMedia();
+  scrolls.mockClear();
+  Element.prototype.scrollIntoView = scrolls;
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const ticket = {
+  id: 7,
+  customerName: "Lesley Calder",
+  customerEmail: "lesley@example.com",
+  subject: "Two loaves for Saturday",
+  status: "open",
+  source: "contact_form",
+  orderId: null,
+} satisfies Partial<TicketDTO> as TicketDTO;
+
+const contact = {
+  name: "Lesley Calder",
+  email: "lesley@example.com",
+  firstSeenIso: "2026-11-01T09:00:00.000Z",
+  ticketCount: 2,
+} satisfies ContactCard;
+
+const first = {
+  id: 1,
+  direction: "inbound",
+  body: "Could I reserve two loaves?",
+  sentAtIso: "2026-11-19T09:12:00.000Z",
+  deliveryStatus: null,
+} satisfies Partial<MessageDTO> as MessageDTO;
+
+const props = {
+  ticket,
+  messages: [first],
+  fromAddress: "Open Door Bakery <replies@postbox.help>",
+  contact,
+  notes: [],
+  addNote: vi.fn(),
+  deleteNote: vi.fn(),
+  backHref: "/inbox",
+};
+
+function statusRegions() {
+  return [...document.querySelectorAll('[role="status"]')];
+}
+
+describe("sending a reply", () => {
+  it("is announced from a status region that was already in the page", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ emailSent: true }), { status: 201 })));
+    render(<Thread {...props} />);
+    const before = statusRegions();
+    expect(before.length, "no status region before sending").toBeGreaterThan(0);
+
+    fireEvent.change(screen.getByLabelText("Reply to Lesley"), { target: { value: "Of course." } });
+    fireEvent.click(screen.getByRole("button", { name: /Send/ }));
+
+    await vi.waitFor(() => {
+      const spoken = statusRegions().find((r) => /Reply sent/.test(r.textContent ?? ""));
+      expect(spoken, "nothing said the reply was sent").toBeTruthy();
+      // The same node: a region that mounts with its text is often not read.
+      expect(before).toContain(spoken);
+    });
+  });
+
+  it("keeps focus on Send while it goes, instead of disabling it out from under the keyboard", async () => {
+    let release!: (r: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((r) => (release = r))));
+    render(<Thread {...props} />);
+    fireEvent.change(screen.getByLabelText("Reply to Lesley"), { target: { value: "Of course." } });
+    const send = screen.getByRole("button", { name: /Send/ }) as HTMLButtonElement;
+    send.focus();
+    fireEvent.click(send);
+    await vi.waitFor(() => expect(send.textContent).toContain("Sending…"));
+    expect(send.disabled, "a disabled button gives its focus to <body>").toBe(false);
+    expect(document.activeElement).toBe(send);
+    release(new Response(JSON.stringify({ emailSent: true }), { status: 201 }));
+    await vi.waitFor(() => expect(send.textContent).not.toContain("Sending…"));
+  });
+
+  it("a dropped connection ends Sending…, says so, and keeps what was written", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
+    render(<Thread {...props} />);
+    const box = screen.getByLabelText("Reply to Lesley") as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Of course." } });
+    fireEvent.click(screen.getByRole("button", { name: /Send/ }));
+    const spoke = () => screen.getAllByRole("alert").find((a) => /Couldn't send your reply/.test(a.textContent ?? ""));
+    await vi.waitFor(() => expect(spoke(), "the failure was not said").toBeTruthy());
+    expect(screen.getByRole("button", { name: /Send/ }).textContent).not.toContain("Sending…");
+    expect(box.value).toBe("Of course.");
+    // The box is described by the error, so returning to it reads it.
+    expect(box.getAttribute("aria-describedby")).toBe(spoke()!.id);
+  });
+});
+
+describe("a message arriving by live refresh", () => {
+  const reply = { ...first, id: 2, body: "Also a cake?", sentAtIso: "2026-11-19T10:00:00.000Z" };
+
+  function scrolledUp(el: HTMLElement) {
+    Object.defineProperty(el, "scrollHeight", { configurable: true, value: 2000 });
+    Object.defineProperty(el, "clientHeight", { configurable: true, value: 500 });
+    el.scrollTop = 300;
+    fireEvent.scroll(el);
+  }
+
+  it("does not scroll a reader who has scrolled up, and says who wrote", () => {
+    const { container, rerender } = render(<Thread {...props} />);
+    const transcript = container.querySelector<HTMLElement>(".pbm-transcript");
+    expect(transcript, "no transcript").not.toBeNull();
+    scrolledUp(transcript!);
+    scrolls.mockClear();
+
+    rerender(<Thread {...props} messages={[first, reply]} />);
+    expect(scrolls, "the page moved under the reader").not.toHaveBeenCalled();
+    const spoken = statusRegions().map((r) => r.textContent).join(" ");
+    expect(spoken).toContain("New message from Lesley.");
+  });
+
+  it("follows the new message when the reader is already at the end", () => {
+    const { rerender } = render(<Thread {...props} />);
+    scrolls.mockClear();
+    rerender(<Thread {...props} messages={[first, reply]} />);
+    expect(scrolls).toHaveBeenCalled();
+  });
+});
+
+describe("Escape and the details panel", () => {
+  it("leaves the column alone on a desktop, where it covers nothing", () => {
+    wide = true;
+    stubMatchMedia();
+    const { container } = render(<Thread {...props} />);
+    // The header's toggle (the rail's own cross shares its name).
+    const toggle = container.querySelector<HTMLElement>(".pbm-thread-actions [aria-expanded]");
+    expect(toggle, "no details toggle in the header").not.toBeNull();
+    expect(toggle!.getAttribute("aria-expanded")).toBe("true");
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(toggle!.getAttribute("aria-expanded"), "Escape closed a column").toBe("true");
+  });
+});
+
+describe("the details sheet below 1180px is a dialog", () => {
+  function shell(state: "open" | "closed", onClose = vi.fn()) {
+    return render(
+      <div>
+        <section className="pbm-thread">
+          <button type="button">Show details</button>
+        </section>
+        <ContactRail contact={contact} state={state} onClose={onClose} />
+      </div>,
+    );
+  }
+
+  it("is named by its heading and modal while open", () => {
+    shell("open");
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    const heading = document.getElementById(dialog.getAttribute("aria-labelledby") ?? "");
+    expect(heading?.textContent).toBe("About Lesley");
+  });
+
+  it("moves focus in and makes the thread behind it unreachable", () => {
+    shell("open");
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.contains(document.activeElement), "focus stayed behind the sheet").toBe(true);
+    expect(document.querySelector(".pbm-thread")!.hasAttribute("inert")).toBe(true);
+    // The scrim is the way out and must stay clickable.
+    expect(document.querySelector(".pbm-rail-scrim")!.hasAttribute("inert")).toBe(false);
+  });
+
+  it("gives focus back to what opened it, and the page back, on close", () => {
+    const { rerender } = render(
+      <div>
+        <section className="pbm-thread">
+          <button type="button">Show details</button>
+        </section>
+        <ContactRail contact={contact} state="closed" onClose={vi.fn()} />
+      </div>,
+    );
+    const opener = screen.getByRole("button", { name: "Show details" });
+    opener.focus();
+    const tree = (state: "open" | "closed") => (
+      <div>
+        <section className="pbm-thread">
+          <button type="button">Show details</button>
+        </section>
+        <ContactRail contact={contact} state={state} onClose={vi.fn()} />
+      </div>
+    );
+    rerender(tree("open"));
+    expect(document.activeElement).not.toBe(opener);
+    rerender(tree("closed"));
+    expect(document.querySelector(".pbm-thread")!.hasAttribute("inert")).toBe(false);
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("is a labelled complementary column, not a dialog, on a desktop", () => {
+    wide = true;
+    stubMatchMedia();
+    shell("open");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("complementary", { name: "Contact details" })).toBeTruthy();
+    expect(document.querySelector(".pbm-thread")!.hasAttribute("inert")).toBe(false);
+  });
+});

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { resolveViewer } from "@/lib/viewer";
 import { listForms } from "@/lib/forms";
 import { countTicketsPerForm } from "./queries";
+import ConfirmButton from "@/components/ConfirmButton";
 import {
   createFormAction,
   renameFormAction,
@@ -77,8 +78,10 @@ export default async function FormsSettingsPage() {
           <div className="pbf-newrow">
             <input
               id="pbf-new-name"
+              type="text"
               className="pbf-input"
               name="name"
+              autoComplete="off"
               required
               maxLength={80}
               placeholder="Wholesale enquiries"
@@ -110,8 +113,11 @@ export default async function FormsSettingsPage() {
                         and pressing enter is the whole interaction.
                       */}
                       <input
+                        type="text"
                         className="pbf-input pbf-input--name"
                         name="name"
+                        autoComplete="off"
+                        required
                         defaultValue={f.name}
                         maxLength={80}
                         aria-label={`Rename ${f.name}`}
@@ -124,13 +130,29 @@ export default async function FormsSettingsPage() {
 
                   {f.key ? (
                     <div className="pbf-keyrow">
-                      <code className="pbf-key">{f.key}</code>
-                      <form action={revokeFormKeyAction}>
-                        <input type="hidden" name="formId" value={f.id} />
-                        <button className="pbf-btn" type="submit">
-                          Revoke
-                        </button>
-                      </form>
+                      <code className="pbf-key" translate="no">{f.key}</code>
+                      {/*
+                        Asks first (3.3.6; 28 Nov 2026 review). Revoking
+                        stops the client's LIVE form that second: every
+                        visitor who presses Send afterwards is turned away
+                        until a new key is pasted into their site.
+                      */}
+                      <ConfirmButton
+                        label="Revoke"
+                        ariaLabel={`Revoke the key for ${f.name}`}
+                        buttonClassName="pbf-btn"
+                        title={`Revoke the key for ${f.name}?`}
+                        confirmText="Revoke key"
+                        closeLabel="Close revoke key"
+                        action={revokeFormKeyAction}
+                        fields={{ formId: f.id }}
+                      >
+                        <p>
+                          The form on your site stops accepting messages
+                          straight away, and keeps refusing them until you
+                          issue a new key and paste it in.
+                        </p>
+                      </ConfirmButton>
                     </div>
                   ) : (
                     <div className="pbf-keyrow">

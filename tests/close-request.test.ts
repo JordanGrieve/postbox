@@ -62,6 +62,7 @@ beforeEach(() => {
     email: "emma@opendoorbakery.co.uk",
     workspace: CLIENT,
     agentEmail: "emma@opendoorbakery.co.uk",
+    agentRole: "owner",
   });
   h.rateLimitDurable.mockResolvedValue({ ok: true, retryAfterSeconds: 0 });
   h.resolveIngestKey.mockResolvedValue({ workspace: POSTBOX, form: null });

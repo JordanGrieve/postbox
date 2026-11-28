@@ -31,7 +31,15 @@ export default defineConfig({
      * tests/auto-reply-loop-guards.test.ts is counted once per checkout — which
      * is why the expected-fail total read 3 instead of 1.
      */
-    exclude: [...configDefaults.exclude, "**/.claude/**"],
+    exclude: [
+      ...configDefaults.exclude,
+      "**/.claude/**",
+      // The database suite: real SQL against a Neon branch, with its own
+      // config (vitest.db.config.mts) and its own CI job. Here `@/db` is the
+      // throwing stub, so every one of those files would fail on its first
+      // query; they run under `npm run test:db` instead.
+      "tests/db/**",
+    ],
 
     /*
       A DOM, but only for the files that ask for it.

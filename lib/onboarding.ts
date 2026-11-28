@@ -44,6 +44,19 @@ export type OnboardingStep = {
   href: string;
   /** Skippable steps do not hold back "you're set up". */
   optional: boolean;
+  /**
+   * An address to show in the step with a copy button: the workspace's own
+   * Postbox address, on the test-enquiry step. Until 28 Nov 2026 that step
+   * said "email your Postbox address" and its "Do it" landed on a page where
+   * the address was in section 3, marked optional.
+   */
+  address?: string;
+};
+
+/** What a step needs to say that is not evidence of anything. */
+export type OnboardingContext = {
+  /** The workspace's intake address, e.g. bakery-k3f9@inbound.postbox.help. */
+  inboundEmail?: string;
 };
 
 export type OnboardingFacts = {
@@ -95,7 +108,10 @@ export type OnboardingFacts = {
   newslettersAvailable: boolean;
 };
 
-export function onboardingSteps(f: OnboardingFacts): OnboardingStep[] {
+export function onboardingSteps(
+  f: OnboardingFacts,
+  ctx: OnboardingContext = {},
+): OnboardingStep[] {
   const steps: OnboardingStep[] = [
     {
       /*
@@ -129,14 +145,22 @@ export function onboardingSteps(f: OnboardingFacts): OnboardingStep[] {
        * It is also why this REPLACED the old step rather than joining it. Two
        * steps satisfied by one ticket would tick together, and a checklist
        * where one action fills two boxes reads as padding.
+       *
+       * ── THE ADDRESS IS IN THE STEP ──
+       * 28 Nov 2026: it said "email your Postbox address" without giving it,
+       * and "add the snippet" when no snippet had been offered since the
+       * setup page moved to a prompt and the form's own action. The address
+       * comes in through `ctx` with a copy button, and "Do it" goes to the
+       * setup steps, which now start with the same address.
        */
       id: "test_enquiry",
       title: "Send yourself a test enquiry",
       detail:
-        "Email your Postbox address from your phone and watch it arrive here. Nothing needs setting up first — then add the snippet to your website, or forward your support address, so real ones come the same way.",
+        "Email this address from your phone. It arrives here as a conversation. Then connect your website's contact form or forward your support email, so real enquiries come the same way.",
       done: f.hasFormTicket || f.hasAnyTicket,
       href: "/settings/install",
       optional: false,
+      ...(ctx.inboundEmail ? { address: ctx.inboundEmail } : {}),
     },
     {
       /*
@@ -296,8 +320,11 @@ export type OnboardingProgress = {
   next: OnboardingStep | null;
 };
 
-export function onboardingProgress(f: OnboardingFacts): OnboardingProgress {
-  const steps = onboardingSteps(f);
+export function onboardingProgress(
+  f: OnboardingFacts,
+  ctx: OnboardingContext = {},
+): OnboardingProgress {
+  const steps = onboardingSteps(f, ctx);
   const required = steps.filter((s) => !s.optional);
   const done = required.filter((s) => s.done).length;
 

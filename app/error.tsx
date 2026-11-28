@@ -35,7 +35,7 @@ export default function ErrorPage({
         </>
       }
     >
-      <button onClick={() => reset()} style={ERROR_BUTTON}>
+      <button type="button" onClick={() => reset()} style={ERROR_BUTTON}>
         Try again
       </button>
       <Link prefetch={false} href="/" style={ERROR_BUTTON_QUIET}>

@@ -178,9 +178,14 @@ describe("the install view no longer ships a pasteable script", () => {
   });
 
   it("offers exactly two contact modes", () => {
-    // The options handed to InstallModes for section 1, and only those.
-    const start = SRC.indexOf('<Section title="1 · Connect your contact form">');
-    expect(start, "the contact section is gone or renamed").toBeGreaterThan(-1);
+    // The options handed to the contact form's InstallModes, and only those.
+    // Since 28 Nov 2026 they sit under the builder picker's "Other or not
+    // sure" panel (lib/form-platforms.ts), declared once as contactModes.
+    expect(SRC, "the contact section is gone or renamed").toContain(
+      '<Section title="2 · Connect your contact form">',
+    );
+    const start = SRC.indexOf("const contactModes = (");
+    expect(start, "contactModes is gone or renamed").toBeGreaterThan(-1);
     const end = SRC.indexOf("panels={{", start);
     expect(end).toBeGreaterThan(start);
     const options = SRC.slice(start, end);

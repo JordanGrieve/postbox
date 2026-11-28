@@ -220,3 +220,159 @@
 .pbo-dismiss:hover {
   color: var(--text-2);
 }
+
+/*
+ * ── The Postbox address inside a step (28 Nov 2026) ──
+ * The test-enquiry step names the address it asks people to email, with a
+ * copy button. Mono on the inset ground, like the setup page's fields. It
+ * wraps rather than truncating: on a phone this is the string somebody has
+ * to read back to check what they are about to paste.
+ */
+.pbo-address {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.pbo-address-value {
+  flex: 1 1 12rem;
+  min-width: 0;
+  min-height: var(--tap-min, 44px);
+  display: flex;
+  align-items: center;
+  padding: 6px 12px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-3);
+  color: var(--text);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.78125rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* The pill keeps its look (.pb-copy); this only makes it a 44px target. */
+.pbo-copy {
+  height: auto;
+  min-height: var(--tap-min, 44px);
+}
+
+/*
+ * ── The phone card (OnboardingNext) ──
+ * Drawn at the top of the conversation list. Phones only: above 768px the
+ * empty conversation pane carries the whole checklist instead.
+ */
+.pbo-phone {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .pbo-phone {
+    display: block;
+    flex: none;
+    margin: 4px 0 10px;
+  }
+}
+
+/* Paints its own ground on the list's --surface-2, so it sets its own ink. */
+.pbo-next {
+  padding: 16px;
+  border-radius: 20px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+}
+
+.pbo-next-title {
+  margin: 0 0 8px;
+  font-size: 0.84375rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.pbo-next-count {
+  font-weight: 600;
+  color: var(--text-4);
+}
+
+.pbo-next-step {
+  margin: 0 0 3px;
+  font-size: 0.90625rem;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--text);
+}
+
+.pbo-next .pbo-detail {
+  display: block;
+  margin: 0;
+}
+
+.pbo-next-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 12px;
+}
+
+/* Inside the card the button is a real 44px box, not a grown hit area. */
+.pbo-next .pbo-go {
+  width: auto;
+  margin-left: 0;
+  min-height: var(--tap-min, 44px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 18px;
+}
+
+.pbo-all {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap-min, 44px);
+  padding: 0 6px;
+  font-size: 0.78125rem;
+  font-weight: 700;
+  color: var(--text-2);
+  border-radius: 9px;
+}
+
+.pbo-all:hover {
+  color: var(--text);
+}
+
+/* Under the phone card, the dismiss sits at the left edge with the card. */
+.pbo-phone .pbo-dismiss {
+  margin: 6px 0 0;
+}
+
+/*
+ * ── /getting-started ──
+ * The checklist as a page. The card brings its own width and padding; the
+ * page only gives it the gutter every settings-shaped page has.
+ */
+.pbo-page {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+@media (max-width: 768px) {
+  .pbo-page {
+    /* .pbm-page already clears the fixed top bar; 18px is the phone gutter. */
+    padding: 12px 18px 32px;
+  }
+}
+
+.pbo-restored {
+  margin: 0;
+  font-size: 0.84375rem;
+  color: var(--text-2);
+}

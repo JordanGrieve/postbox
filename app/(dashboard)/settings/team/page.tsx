@@ -3,11 +3,16 @@ import { redirect } from "next/navigation";
 import { resolveViewer } from "@/lib/viewer";
 import { sortTeam, seatLimit } from "@/lib/team";
 import { getWorkspaceEntitlement } from "@/lib/billing-query";
-import { planById, smallestPlanForSeats } from "@/lib/pricing";
+import { seatsForPlan } from "@/lib/pricing";
 import { initials } from "@/lib/tickets";
-import { inviteTeammateAction, revokeTeammateAction } from "./actions";
+import {
+  inviteTeammateAction,
+  resendTeammateInviteAction,
+  revokeTeammateAction,
+} from "./actions";
 import { listTeam } from "./queries";
 import InviteMember from "./InviteMember";
+import ConfirmButton from "@/components/ConfirmButton";
 import { InfoRow, RowGroup, RowLink } from "../rows";
 
 export const metadata = { title: "Team · Settings" };
@@ -19,8 +24,10 @@ export const metadata = { title: "Team · Settings" };
  * There is ONE role distinction and it is narrow: only the owner can remove
  * people. Everything else an invite grants is total access — read every
  * customer message, reply as the business, change the settings, send campaigns.
- * And it is claimed by EMAIL MATCH, with no token — so a mistyped address does
- * not fail, it hands a stranger the inbox.
+ * It was claimed by EMAIL MATCH alone, so a mistyped address handed a stranger
+ * the inbox. Since 28 Nov 2026 the claim also needs the secret in the invite
+ * email's link (lib/invite-link.ts) — which a stranger at a mistyped address
+ * still receives. So the warning stands.
  *
  * A screen that presented that as a tidy "+ Add member" would be lying by
  * omission. The consequence is stated next to the field, before the button.
@@ -50,13 +57,12 @@ export default async function TeamSettingsPage({
       m.role === "owner" &&
       m.email.toLowerCase() === viewer.email.toLowerCase(),
   );
-  // Seats follow the PLAN. On trial they follow Starter — the trial proves
-  // the product, it is not a free Business account for a fortnight.
+  // Seats follow the PLAN, and a trial has TRIAL_SEATS — the same answer the
+  // invite action gets (seatsForPlan), so the button and the server agree.
   const ent = await getWorkspaceEntitlement(workspace.id);
-  const planId = !ent || ent.plan === "trial" ? "starter" : ent.plan;
-  const seats = planById(planId)?.limits.seats ?? null;
-  const limit = seatLimit(seats);
-  const nextPlan = smallestPlanForSeats(limit + 1);
+  const seats = ent ? seatsForPlan(ent.plan) : { allowed: null, upgradeTo: null };
+  const limit = seatLimit(seats.allowed);
+  const nextPlan = seats.upgradeTo;
 
   // >= not >, and "over" is a state that can be reached WITHOUT inviting
   // anybody: downgrading from Business to Growth leaves eight people in a
@@ -116,12 +122,32 @@ export default async function TeamSettingsPage({
                     )}
                   </span>
                   <span className="stc-email">
-                    {m.pending
-                      ? "Invited — hasn’t signed in yet"
-                      : "Has signed in"}
+                    {m.expired
+                      ? "Invite expired"
+                      : m.pending
+                        ? "Invited — hasn’t signed in yet"
+                        : "Has signed in"}
                   </span>
                 </span>
                 <span className="stc-meta">
+                  {/*
+                    Renews the invite for 48 hours and sends the email again
+                    (checkInvite's renew). Anyone on the team may, as anyone
+                    may invite; it counts against the workspace's invite
+                    limit like any other.
+                  */}
+                  {m.pending && (
+                    <form action={resendTeammateInviteAction}>
+                      <input type="hidden" name="agentId" value={m.id} />
+                      <button
+                        className="stg-button stg-button--secondary"
+                        type="submit"
+                        aria-label={`Resend invite to ${m.email}`}
+                      >
+                        Resend invite
+                      </button>
+                    </form>
+                  )}
                   {/*
                     No button for yourself. Removing your own access is one
                     click from having no way back in, and the recovery path is
@@ -143,12 +169,23 @@ export default async function TeamSettingsPage({
                     there so a member is not shown a button that always fails.
                   */}
                   {viewerIsOwner && !isSelf && m.role !== "owner" && team.length > 1 && (
-                    <form action={revokeTeammateAction}>
-                      <input type="hidden" name="agentId" value={m.id} />
-                      <button className="stg-remove" type="submit">
-                        Remove
-                      </button>
-                    </form>
+                    /* Asks first (3.3.6; 28 Nov 2026 review): removing
+                       someone signs them out of this workspace at once. */
+                    <ConfirmButton
+                      label="Remove"
+                      ariaLabel={`Remove ${m.email}`}
+                      buttonClassName="stg-remove"
+                      title={`Remove ${m.email}?`}
+                      confirmText="Remove"
+                      closeLabel="Close remove teammate"
+                      action={revokeTeammateAction}
+                      fields={{ agentId: m.id }}
+                    >
+                      <p>
+                        They lose access to this workspace straight away. You
+                        can invite them again later.
+                      </p>
+                    </ConfirmButton>
                   )}
                 </span>
               </li>
@@ -175,9 +212,9 @@ export default async function TeamSettingsPage({
                 until you&rsquo;re back within it.
               </>
             )}{" "}
-            {nextPlan && nextPlan.limits.seats > limit ? (
+            {nextPlan && nextPlan.seats > limit ? (
               <Link prefetch={false} href="/settings/billing" className="stg-biz-inline">
-                Upgrade to {nextPlan.name} for {nextPlan.limits.seats}
+                Upgrade to {nextPlan.name} for {nextPlan.seats}
               </Link>
             ) : (
               <>Remove somebody to add another.</>

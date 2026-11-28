@@ -130,7 +130,10 @@ export function diagnoseCampaign(input: CampaignHealthInput): CampaignHealth {
     blockers.push({
       code: "no_recipients",
       message:
-        "Nobody is queued to receive this yet. Queue the recipients, and check the list has confirmed subscribers on it.",
+        // Plain words from 28 Nov 2026; it said "Queue the recipients, and
+        // check the list…" when the button is "Add your subscribers" and
+        // there are no lists.
+        "Nobody has been added to this newsletter yet. Press “Add your subscribers” to add everyone who has confirmed.",
       blocking: true,
       operatorOnly: false,
     });

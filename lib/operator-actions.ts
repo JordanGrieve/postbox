@@ -28,7 +28,11 @@ import { currentImpersonation, type ImpersonationContext } from "./viewer";
  */
 export type OperatorActionKind = Extract<
   AdminActionKind,
-  "operator_replied" | "operator_campaign_sent" | "operator_settings_changed"
+  | "operator_replied"
+  | "operator_campaign_sent"
+  | "operator_settings_changed"
+  | "operator_subscribers_imported"
+  | "operator_subscribers_exported"
 >;
 
 export const OPERATOR_RECORD_FAILED =

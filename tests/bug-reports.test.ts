@@ -71,6 +71,7 @@ describe("POST /api/bug-reports", () => {
       email: "owner@bakery.test",
       workspace: bakery,
       agentEmail: "owner@bakery.test",
+      agentRole: "owner",
     } satisfies Viewer);
     vi.mocked(rateLimitDurable).mockResolvedValue(allowed);
     vi.mocked(listAdmins).mockResolvedValue([

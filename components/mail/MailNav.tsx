@@ -1,8 +1,10 @@
 import { activeWorkspace } from "@/lib/viewer";
 import { getWorkspaceEntitlement } from "@/lib/billing-query";
 import { planCard } from "@/lib/trial";
+import { PUBLIC_CONTACT_EMAIL } from "@/lib/config";
 import MailNavShell from "./MailNavShell";
 import type { MailCountsDTO } from "./types";
+import type { AgentRole } from "@/db/schema";
 
 /**
  * Server half of the navigation column.
@@ -15,11 +17,14 @@ import type { MailCountsDTO } from "./types";
 export default async function MailNav({
   workspaceName,
   userLabel,
+  role = null,
   counts,
   isAdmin = false,
 }: {
   workspaceName: string;
   userLabel: string;
+  /** The signed-in person's role in the workspace; null for an operator. */
+  role?: AgentRole | null;
   counts: MailCountsDTO;
   isAdmin?: boolean;
 }) {
@@ -38,9 +43,11 @@ export default async function MailNav({
     <MailNavShell
       workspaceName={workspaceName}
       userLabel={userLabel}
+      role={role}
       counts={counts}
       billing={billing}
       isAdmin={isAdmin}
+      contactEmail={PUBLIC_CONTACT_EMAIL}
     />
   );
 }

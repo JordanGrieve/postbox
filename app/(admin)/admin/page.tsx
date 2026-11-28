@@ -24,6 +24,8 @@ import {
   listRecentlyFixedBugReports,
 } from "@/lib/bug-reports";
 import { BugReportsSection } from "./bug-reports-section";
+import { recentSubscriberImports } from "@/lib/subscriber-import-store";
+import { SubscriberImportsCard } from "./imports-section";
 import {
   agentCountsByWorkspace,
   campaignDeliveryTotals,
@@ -129,6 +131,13 @@ export default async function AdminHomePage({
     key?: string;
     approved?: string;
     declined?: string;
+    paused?: string;
+    resumed?: string;
+    extended?: string;
+    ends?: string;
+    comped?: string;
+    plan?: string;
+    untrialled?: string;
   }>;
 }) {
   // The layout's requireAdmin() is not enough on its own. Layouts are skipped
@@ -218,6 +227,10 @@ export default async function AdminHomePage({
   // Our own provider allowance, only where it is shown.
   const allowance =
     section === "deliverability" ? await providerAllowance() : null;
+  // Imported subscriber lists, on the same pane: they are what puts the
+  // shared sending reputation at risk (imports-section.tsx).
+  const imports =
+    section === "deliverability" ? await recentSubscriberImports() : [];
   const recentAccessByAccount =
     section === "accounts"
       ? Object.fromEntries(await recentAccessByWorkspace(5))
@@ -381,7 +394,7 @@ export default async function AdminHomePage({
                 banners={<Banners params={params} />}
               />
             ) : (
-            <main className="pba-content">
+            <main className="pba-content" id="main">
               <Banners params={params} />
 
               {/* The "Postbox admins" card went on 16 Nov 2026: Jordan is the
@@ -413,6 +426,7 @@ export default async function AdminHomePage({
                   gates={gates}
                 />
               )}
+              {section === "deliverability" && <SubscriberImportsCard imports={imports} />}
             </main>
             )}
           </div>
@@ -461,6 +475,13 @@ function Banners({
     key?: string;
     approved?: string;
     declined?: string;
+    paused?: string;
+    resumed?: string;
+    extended?: string;
+    ends?: string;
+    comped?: string;
+    plan?: string;
+    untrialled?: string;
   };
 }) {
   const {
@@ -475,10 +496,50 @@ function Banners({
     optin,
     approved,
     declined,
+    paused,
+    resumed,
+    extended,
+    ends,
+    comped,
+    plan,
+    untrialled,
   } = params;
   return (
     <>
       {error && <div className="pba-banner pba-banner-err">{error}</div>}
+      {/*
+        Not "ok" styling, for the rotation's reason below: the pause worked,
+        and a client is now unable to answer their customers until somebody
+        lifts it. It is a success that still needs reading.
+      */}
+      {paused && (
+        <div className="pba-banner pba-banner-err">
+          Sending is paused for <b>{paused}</b>. Nothing they write leaves
+          Postbox until you resume it; their inbox is still receiving, and they
+          see a notice telling them to contact us.
+        </div>
+      )}
+      {resumed && (
+        <div className="pba-banner pba-banner-ok">
+          <b>{resumed}</b> can send again.
+        </div>
+      )}
+      {extended && (
+        <div className="pba-banner pba-banner-ok">
+          <b>{extended}</b>&rsquo;s trial now ends {ends ?? "later"}.
+        </div>
+      )}
+      {comped && (
+        <div className="pba-banner pba-banner-ok">
+          <b>{comped}</b> is on {plan ?? "a paid plan"}, free, with nothing to pay.
+        </div>
+      )}
+      {untrialled && (
+        <div className="pba-banner pba-banner-ok">
+          <b>{untrialled}</b> is back on the trial. If it has already ended, extend
+          it to give them time.
+        </div>
+      )}
       {approved && (
         <div className="pba-banner pba-banner-ok">
           {emailed === "1" ? (
@@ -536,7 +597,8 @@ function Banners({
         <div className="pba-banner pba-banner-err">
           <b>{rotated}</b> has a new ingestion key{key ? <>: <b>{key}</b></> : null}.
           Their contact form and newsletter signup are not reaching Postbox until
-          the snippet on their website is replaced. Tell them now.
+          each form on their website is given the new address from their Setup
+          steps page. Tell them now.
         </div>
       )}
       {created && (
@@ -554,8 +616,9 @@ function Banners({
           ) : (
             <>
               <b>{created}</b> is ready, but the invite email couldn&rsquo;t be
-              sent. Ask the client to sign up at <b>postbox.help</b> using the
-              email you entered.
+              sent, so the client can&rsquo;t join yet: signing up only claims
+              the workspace through the link in that email. Press Resend
+              invite on the account to try again.
             </>
           )}
         </div>

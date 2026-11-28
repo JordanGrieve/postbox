@@ -72,7 +72,7 @@ const HEALTH_BEFORE = {
   blockers: [
     {
       code: "no_recipients",
-      message: "Nobody is queued to receive this yet.",
+      message: "Nobody has been added to this newsletter yet.",
       blocking: true,
       operatorOnly: false,
     },
@@ -165,9 +165,9 @@ describe("the diagnosis keeps up with what you just did", () => {
     show();
     openCampaign();
 
-    await screen.findByText(/Nobody is queued to receive this yet/);
+    await screen.findByText(/Nobody has been added to this newsletter yet/);
 
-    fireEvent.click(screen.getByRole("button", { name: "Queue recipients" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add your subscribers" }));
 
     // The refetch itself. Asserted directly, because the defect WAS a request
     // that never happened — and a test that only watched the text would have
@@ -183,7 +183,7 @@ describe("the diagnosis keeps up with what you just did", () => {
     // And the stale sentence is gone from the screen.
     await waitFor(() => {
       expect(
-        screen.queryByText(/Nobody is queued to receive this yet/),
+        screen.queryByText(/Nobody has been added to this newsletter yet/),
         "the panel still says nobody is queued, directly under a line saying three rows were created",
       ).toBeNull();
     });
@@ -196,7 +196,7 @@ describe("a step points at the thing it is asking for", () => {
     show();
     openCampaign();
 
-    const step = await screen.findByRole("button", { name: /Recipients queued/ });
+    const step = await screen.findByRole("button", { name: /Subscribers not added yet/ });
     expect(
       document.querySelector("[data-chasing]"),
       "something was already marked before anybody asked",
@@ -220,10 +220,10 @@ describe("a step points at the thing it is asking for", () => {
     show();
     openCampaign();
 
-    fireEvent.click(await screen.findByRole("button", { name: /Recipients queued/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Subscribers not added yet/ }));
     expect(document.querySelector("[data-chasing]")).not.toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Queue recipients" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add your subscribers" }));
 
     await waitFor(() => {
       expect(

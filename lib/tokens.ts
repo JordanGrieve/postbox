@@ -47,6 +47,16 @@ export function generateReplyToken(): string {
 }
 
 /**
+ * The secret in an invite email's link (64 hex chars, 256 bits). Only its
+ * hash is stored; see lib/invite-link.ts. Wider than the others because it is
+ * half of what lets a stranger into a client's customer mail, and nobody ever
+ * types it.
+ */
+export function generateInviteSecret(): string {
+  return randomHex(32);
+}
+
+/**
  * Constant-time equality for a token a caller presents against the stored one.
  *
  * Every other secret the product verifies (Svix signature, unsubscribe and

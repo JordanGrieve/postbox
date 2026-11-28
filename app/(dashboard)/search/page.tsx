@@ -284,7 +284,7 @@ function ContactResult({ hit, now }: { hit: ContactHit; now: Date }) {
       </span>
       <span className="pbm-result-meta">
         <span className="pbm-result-count">
-          {hit.ticketCount} {hit.ticketCount === 1 ? "ticket" : "tickets"}
+          {hit.ticketCount} {hit.ticketCount === 1 ? "conversation" : "conversations"}
         </span>
         <span className="pbm-result-time">
           first seen {relativeTime(hit.firstSeen, now)} ago

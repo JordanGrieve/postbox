@@ -9,6 +9,7 @@ import {
   uniqueIndex,
   index,
   primaryKey,
+  check,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
@@ -161,6 +162,29 @@ export const workspaces = pgTable("workspaces", {
   requireSignupConfirmation: boolean("require_signup_confirmation")
     .notNull()
     .default(false),
+
+  /*
+   * ── AN OPERATOR HAS PAUSED THIS WORKSPACE'S SENDING ──
+   *
+   * Set by "Pause sending" in the console, cleared by "Resume sending". While
+   * set, nothing this workspace authors leaves the building: replies,
+   * acknowledgements, welcome and confirmation emails, test sends, campaigns
+   * and team invites are all refused by checkOutbound (lib/outbound-gate-store.ts),
+   * which is the one place that asks. Inbound mail and form submissions are
+   * untouched — see "THE RULE THAT MATTERS MOST" in lib/trial.ts.
+   *
+   * Before this the only answer to a tenant abusing the shared sending
+   * reputation was deleting their workspace, which also deleted every
+   * customer's enquiry in it.
+   *
+   * Null is "not paused", and it is the only state a workspace starts in. The
+   * reason is the operator's own words, for the console; the client is shown a
+   * fixed notice with Postbox's contact address instead, because a reason
+   * written for colleagues ("looks like a bought list") is not a message for
+   * the person it is about. Who paused it, and when, is in admin_actions.
+   */
+  sendingPausedAt: timestamp("sending_paused_at", { withTimezone: true }),
+  sendingPausedReason: text("sending_paused_reason"),
 
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
@@ -481,8 +505,41 @@ export const agents = pgTable(
     // Defaults to 'member' so an invite created by any older code path cannot
     // accidentally mint a second owner.
     role: text("role").$type<AgentRole>().notNull().default("member"),
+    /*
+     * When an INVITE_ placeholder stops being claimable (lib/invite-expiry.ts,
+     * 48 hours from when it was sent or last resent). Null on every row a
+     * person has signed in to, and on SEED_ demo rows, which never expire.
+     *
+     * An INVITE_ row with a NULL here is treated as expired, not as eternal:
+     * the claim compares it with now(), and NULL compares as unknown. So a
+     * code path that forgets to set it fails closed.
+     */
+    inviteExpiresAt: timestamp("invite_expires_at", { withTimezone: true }),
+    /*
+     * SHA-256 (hex) of the secret in the invite email's link (lib/invite-link.ts,
+     * 28 Nov 2026). The claim needs it AS WELL AS the verified address: the
+     * address proves who signed up, the secret proves they opened the email.
+     *
+     * Only the hash is stored, so a read of this table cannot be turned into
+     * a working invite link. A new one is written whenever the invite is sent
+     * or renewed (the old link stops working), and it is cleared by the claim,
+     * so a link works once. The CHECK below makes "only an unclaimed invite
+     * carries one" a rule Postgres keeps: a claim that forgot to clear it
+     * fails instead of leaving a reusable secret on a member's row.
+     *
+     * Null on an invite sent before links carried a secret. Such an invite
+     * cannot be claimed (migration 0035 marks them expired); "Resend invite"
+     * gives it a link.
+     */
+    inviteTokenHash: text("invite_token_hash"),
   },
-  (t) => [index("agents_workspace_idx").on(t.workspaceId)],
+  (t) => [
+    index("agents_workspace_idx").on(t.workspaceId),
+    check(
+      "agents_invite_token_only_on_invites",
+      sql`${t.inviteTokenHash} IS NULL OR ${t.clerkUserId} LIKE 'INVITE\\_%'`,
+    ),
+  ],
 );
 
 /**
@@ -1048,6 +1105,12 @@ export const subscribers = pgTable(
     // subscribedAt is "since when are they on the list", consentAt is "what can
     // we show a regulator". Never backfill these on import — an import with no
     // provenance is an import we cannot lawfully send to.
+    //
+    // The People tab's import (lib/subscriber-import-store.ts, Nov 2026) has
+    // provenance: the client attests that everyone in the file opted in, and
+    // says which tool it came from. consentAt is the file's own opt-in date
+    // when it has a readable one, and otherwise the moment of that
+    // attestation; consentSource says which, in words, with the raw date.
     consentMethod: text("consent_method").$type<ConsentMethod>(),
     consentAt: timestamp("consent_at", { withTimezone: true }),
     // Free-text evidence: the URL of the form, the checkbox wording shown, or
@@ -1072,6 +1135,17 @@ export const subscribers = pgTable(
     // X-Forwarded-For and throw away the record rather than keep an imperfect
     // one — and we never query it by range, only ever read it back on one row.
     consentIp: text("consent_ip"),
+    /*
+     * The import this row arrived in, when it arrived in one. That batch
+     * holds the rest of the evidence a regulator would ask for: who attested,
+     * the exact sentence they agreed to, which tool, which file, and when.
+     *
+     * Nullable and permanently so: a signup has no batch. "set null" rather
+     * than cascade, so removing a batch record could never delete people.
+     */
+    importBatchId: integer("import_batch_id").references(() => subscriberImports.id, {
+      onDelete: "set null",
+    }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -1081,6 +1155,24 @@ export const subscribers = pgTable(
     uniqueIndex("subscribers_workspace_email_idx").on(t.workspaceId, t.email),
     // Audience listings and "how many can we actually mail" counts.
     index("subscribers_workspace_status_idx").on(t.workspaceId, t.status),
+    /*
+     * The database's half of "nobody is mailed without consent" (28 Nov 2026).
+     * Until then only app code kept it. A row may be 'subscribed' only with a
+     * consent method AND a consent time; the two writers (confirmSubscription
+     * and the import) always write both.
+     *
+     * Added NOT VALID by migration 0035, and validated there only if no
+     * existing row breaks it: production may hold rows from before consent was
+     * recorded, and the migration must neither fail on them nor invent consent
+     * for them. Until it is validated, those old rows are not checked — but
+     * every INSERT, and every UPDATE of any row, is. The send path's own
+     * backstop (the campaign_recipients trigger in 0035) refuses to queue a
+     * subscriber with no consent time whatever this constraint's state.
+     */
+    check(
+      "subscribers_subscribed_has_consent",
+      sql`${t.status} <> 'subscribed' OR (${t.consentMethod} IS NOT NULL AND ${t.consentAt} IS NOT NULL)`,
+    ),
   ],
 );
 
@@ -1148,6 +1240,67 @@ export const suppressions = pgTable(
   (t) => [
     // One block per address; re-suppressing is an upsert.
     uniqueIndex("suppressions_workspace_email_idx").on(t.workspaceId, t.email),
+  ],
+);
+
+/**
+ * Every list a client brought into Postbox from another tool (the People
+ * tab's "Import subscribers"), one row per confirmed import.
+ *
+ * ── WHY IT EXISTS ──
+ * An imported list is the largest single risk to the sending reputation every
+ * tenant shares, and the consent behind it is the client's word rather than a
+ * form we served. So the record of that word is kept as a row: who gave it,
+ * the exact sentence, where the list came from, the file it was in, and what
+ * the import did with each row. Operators see these in the console; each
+ * imported subscriber points back here through subscribers.import_batch_id.
+ *
+ * The counts are what the server classified at the moment of the confirm.
+ * `importedCount` is incremented by the same statement that inserts each
+ * chunk of subscribers, so it cannot drift from the rows; `completedAt` is
+ * null if the import stopped part-way (neon-http has no transactions), and a
+ * re-run of the same file then adds only the people still missing.
+ *
+ * No file is stored. The browser keeps it between preview and confirm and
+ * sends it twice; `fileSha256` proves the second copy is the first.
+ */
+export const subscriberImports = pgTable(
+  "subscriber_imports",
+  {
+    id: serial("id").primaryKey(),
+    workspaceId: integer("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    /** Who attested: the signed-in person's email, client or operator. */
+    actorEmail: text("actor_email").notNull(),
+    /** A Postbox operator did it from inside the workspace. */
+    byOperator: boolean("by_operator").notNull().default(false),
+    fileName: text("file_name").notNull(),
+    fileSha256: text("file_sha256").notNull(),
+    /** An ImportSourceId from lib/subscriber-import.ts, e.g. "mailchimp". */
+    sourceTool: text("source_tool").notNull(),
+    /** What the client typed when the source was "Somewhere else". */
+    sourceDetail: text("source_detail"),
+    /** The attestation, verbatim, as the checkbox showed it. */
+    attestation: text("attestation").notNull(),
+    rowsInFile: integer("rows_in_file").notNull(),
+    newCount: integer("new_count").notNull(),
+    existingCount: integer("existing_count").notNull(),
+    suppressedCount: integer("suppressed_count").notNull(),
+    optedOutCount: integer("opted_out_count").notNull(),
+    invalidCount: integer("invalid_count").notNull(),
+    duplicateCount: integer("duplicate_count").notNull(),
+    importedCount: integer("imported_count").notNull().default(0),
+    /** The attestation's moment. Imported rows with no opt-in date use it. */
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+  },
+  (t) => [
+    // The console's list, newest first, and one workspace's history.
+    index("subscriber_imports_created_idx").on(t.createdAt),
+    index("subscriber_imports_workspace_idx").on(t.workspaceId, t.createdAt),
   ],
 );
 
@@ -1354,6 +1507,14 @@ export type RecipientStatus =
  * call loses that email rather than duplicating it. Losing one beats mailing
  * someone twice, but it does mean stuck rows need a reconciliation sweep by
  * providerMessageId.
+ *
+ * ── A TRIGGER REFUSES AN UNCONSENTED ROW (migration 0035, 28 Nov 2026) ──
+ * campaign_recipients_require_consent runs before every INSERT and raises
+ * unless the row names a subscriber who is 'subscribed', has a consent time
+ * (the same test as hasMarketingConsent in lib/newsletter.ts), and belongs to
+ * the campaign's workspace. App code already filters all three; the trigger
+ * is there for the day it does not. Not declared here: Drizzle has no trigger
+ * support, so the migration is its only home.
  */
 export const campaignRecipients = pgTable(
   "campaign_recipients",
@@ -1744,13 +1905,49 @@ export type AdminActionKind =
   | "operator_campaign_sent"
   | "operator_settings_changed"
   /*
+   * An operator, inside a client's workspace, imported a subscriber list or
+   * downloaded the subscriber CSV. Same rule and same writer as the three
+   * above (recordOperatorAction, before the action). Import is its own kind
+   * because it adds people the client will be mailing on our word; export
+   * because it is the client's whole audience leaving in one file. `detail`
+   * names the file or says which export.
+   */
+  | "operator_subscribers_imported"
+  | "operator_subscribers_exported"
+  /*
    * An operator turned down somebody's request for access (access_requests,
    * below). Approving one is "workspace_created", because that is what it
    * does; the row's detail names the request.
    */
   | "access_request_declined"
   /** A bug report marked fixed in the console's Bug reports pane. */
-  | "bug_report_fixed";
+  | "bug_report_fixed"
+  /*
+   * An operator stopped, or restarted, ALL outbound mail from one workspace
+   * (workspaces.sending_paused_at). The detail carries the reason, which is
+   * required for both: a pause with no stated cause is one nobody can safely
+   * lift, and a resume with none is one nobody can explain afterwards.
+   */
+  | "workspace_sending_paused"
+  | "workspace_sending_resumed"
+  /*
+   * Trial and plan changes made by hand, from the console (28 Nov 2026), for
+   * beta testers and pilots. The detail states the before and after — the
+   * new trial end date, or which plan was comped — because "changed the
+   * plan" is not something anyone can reason about later.
+   */
+  | "workspace_trial_extended"
+  | "workspace_plan_comped"
+  | "workspace_returned_to_trial"
+  /*
+   * An operator creating a workspace for an address, approving its owner's
+   * access request, or renewing its invite withdrew ANOTHER workspace's
+   * unclaimed teammate invite to that address (28 Nov 2026). Without this, any
+   * tenant could hold somebody's address against the operator for 48 hours
+   * by inviting it. targetId/targetLabel name the workspace whose invite was
+   * withdrawn; the detail names the address and why.
+   */
+  | "invite_withdrawn";
 
 /**
  * Somebody signed in with no workspace asked for one.
@@ -1770,8 +1967,9 @@ export type AdminActionKind =
  *
  * At most one PENDING request per person (the partial unique index), so a
  * double-click or a reload cannot queue the same person twice. A declined
- * request stays declined: the page says so rather than offering the button
- * again.
+ * request stands for DECLINED_REQUEST_COOLDOWN_DAYS (lib/access-requests.ts):
+ * the page says so rather than offering the button, and the action refuses
+ * a post that did not come from it. Filing is also rate limited.
  */
 export const accessRequests = pgTable(
   "access_requests",
@@ -1787,14 +1985,24 @@ export const accessRequests = pgTable(
     decidedAt: timestamp("decided_at", { withTimezone: true }),
     /** The operator who decided. Not a foreign key: revoking an admin must not erase it. */
     decidedByAdminId: integer("decided_by_admin_id"),
-    /** The workspace an approval created. */
-    workspaceId: integer("workspace_id"),
+    /*
+     * The workspace an approval created. Cascades (migration 0035): the
+     * request is the business name and note somebody sent us, and the privacy
+     * policy says deleting a workspace deletes what it holds. Requests its
+     * PEOPLE filed (pending or declined, so no workspace_id) are deleted by
+     * deleteWorkspace in lib/data.ts, matched on their Clerk ids.
+     */
+    workspaceId: integer("workspace_id").references(() => workspaces.id, {
+      onDelete: "cascade",
+    }),
   },
   (t) => [
     uniqueIndex("access_requests_one_pending_idx")
       .on(t.clerkUserId)
       .where(sql`${t.status} = 'pending'`),
     index("access_requests_status_idx").on(t.status, t.createdAt),
+    // The cascade's lookup when a workspace is deleted.
+    index("access_requests_workspace_idx").on(t.workspaceId),
   ],
 );
 
@@ -1806,14 +2014,20 @@ export type AccessRequest = typeof accessRequests.$inferSelect;
  * fixed by operators in the console's Bug reports pane.
  *
  * `workspace_id` is the workspace the reporter was in, and null for an
- * operator reporting from outside one. Not a foreign key: closing a workspace
- * must not erase the bugs its people found.
+ * operator reporting from outside one. A foreign key that cascades, since
+ * migration 0035 (28 Nov 2026). It was deliberately not one ("closing a
+ * workspace must not erase the bugs its people found"), but a report is
+ * somebody's own words about the client's inbox, often with customer details
+ * in them, and the privacy policy says deleting a workspace deletes what it
+ * holds. Fix what a report found before deleting the workspace it came from.
  */
 export const bugReports = pgTable(
   "bug_reports",
   {
     id: serial("id").primaryKey(),
-    workspaceId: integer("workspace_id"),
+    workspaceId: integer("workspace_id").references(() => workspaces.id, {
+      onDelete: "cascade",
+    }),
     reporterClerkId: text("reporter_clerk_id").notNull(),
     reporterEmail: text("reporter_email").notNull(),
     /** What they wrote. Shown as text, never as HTML. */
@@ -1827,7 +2041,11 @@ export const bugReports = pgTable(
     /** Not a foreign key, for the same reason as access_requests. */
     resolvedByAdminId: integer("resolved_by_admin_id"),
   },
-  (t) => [index("bug_reports_status_idx").on(t.status, t.createdAt)],
+  (t) => [
+    index("bug_reports_status_idx").on(t.status, t.createdAt),
+    // The cascade's lookup when a workspace is deleted.
+    index("bug_reports_workspace_idx").on(t.workspaceId),
+  ],
 );
 
 export type BugReportStatus = "open" | "fixed";
@@ -1982,6 +2200,24 @@ export const usageCounters = pgTable(
   ],
 );
 
+/**
+ * Stripe events this deployment has applied, so a redelivery is applied once.
+ *
+ * A row is written (claimed) BEFORE the event is applied and stamped
+ * `processed_at` after. A failure while applying deletes the claim, so
+ * Stripe's retry finds nothing and applies it then. A claim that is neither
+ * stamped nor deleted (the function was killed mid-way) goes stale after a
+ * couple of minutes and the next delivery takes it over — see
+ * lib/stripe-events.ts. Only the event types the webhook acts on are recorded.
+ */
+export const stripeEvents = pgTable("stripe_events", {
+  /** Stripe's event id, evt_… */
+  id: text("id").primaryKey(),
+  type: text("type").notNull(),
+  claimedAt: timestamp("claimed_at", { withTimezone: true }).notNull().defaultNow(),
+  processedAt: timestamp("processed_at", { withTimezone: true }),
+});
+
 export type Ticket = typeof tickets.$inferSelect;
 export type TicketMessage = typeof ticketMessages.$inferSelect;
 export type Contact = typeof contacts.$inferSelect;
@@ -2001,6 +2237,7 @@ export type WelcomeEmail = typeof welcomeEmails.$inferSelect;
 export type List = typeof lists.$inferSelect;
 export type ListSubscriber = typeof listSubscribers.$inferSelect;
 export type Suppression = typeof suppressions.$inferSelect;
+export type SubscriberImport = typeof subscriberImports.$inferSelect;
 export type Campaign = typeof campaigns.$inferSelect;
 export type CampaignRecipient = typeof campaignRecipients.$inferSelect;
 export type SendingDomain = typeof sendingDomains.$inferSelect;

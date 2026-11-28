@@ -67,7 +67,23 @@ describe("the accent a message is actually sent with", () => {
   });
 
   it("keeps a readable pick exactly as chosen", () => {
-    expect(emailAccent("#1a5c9e", "#ffffff")).toBe("#1a5c9e");
+    // 9.49:1 on white: past AAA, so untouched.
+    expect(emailAccent("#14477a", "#ffffff")).toBe("#14477a");
+  });
+
+  /*
+    AAA since 28 Nov 2026. #1a5c9e is 6.84:1 on white: it passed the AA bar
+    the light layouts used to ask and was sent as authored. It is darkened
+    now, as little as gets it to 7:1.
+  */
+  it("darkens a pick that is AA but not AAA", () => {
+    const out = emailAccent("#1a5c9e", "#ffffff");
+    expect(out).not.toBe("#1a5c9e");
+    expect(contrastRatio(parseHex(out)!, parseHex("#ffffff")!)).toBeGreaterThanOrEqual(7);
+    // Still recognisably the client's blue, not washed to black or grey.
+    const rgb = parseHex(out)!;
+    expect(rgb.b).toBeGreaterThan(rgb.g);
+    expect(rgb.g).toBeGreaterThan(rgb.r);
   });
 
   it("darkens a pick that could not be read", () => {
@@ -99,9 +115,18 @@ describe("the accent a message is actually sent with", () => {
 
 describe("what comes out of the renderer", () => {
   it("paints body links and the unsubscribe link in the accent", () => {
-    const { html } = render({ accentHex: "#1a5c9e", signOff: null });
-    expect(html).toContain('style="color:#1a5c9e;"');
-    expect(html).toContain("color:#1a5c9e;text-decoration:underline;");
+    const { html } = render({ accentHex: "#14477a", signOff: null });
+    expect(html).toContain('style="color:#14477a;"');
+    expect(html).toContain("color:#14477a;text-decoration:underline;");
+  });
+
+  it("every layout says its language and carries the subject as its title", () => {
+    // 3.1.1 and 2.4.2 (28 Nov 2026): no <html lang>, no <title>, in any of the three.
+    for (const layout of ["plain", "branded", "editorial"] as const) {
+      const { html, subject } = render({ accentHex: null, signOff: null }, layout);
+      expect(html, layout).toMatch(/<html lang="en-GB">/);
+      expect(html, layout).toContain(`<title>${subject}</title>`);
+    }
   });
 
   it("never writes an unreadable colour into the markup", () => {
@@ -110,10 +135,10 @@ describe("what comes out of the renderer", () => {
   });
 
   it("draws the masthead rule only on the branded template", () => {
-    const branded = render({ accentHex: "#1a5c9e", signOff: null }, "branded");
-    const plain = render({ accentHex: "#1a5c9e", signOff: null }, "plain");
-    expect(branded.html).toContain("background:#1a5c9e");
-    expect(plain.html).not.toContain("background:#1a5c9e");
+    const branded = render({ accentHex: "#14477a", signOff: null }, "branded");
+    const plain = render({ accentHex: "#14477a", signOff: null }, "plain");
+    expect(branded.html).toContain("background:#14477a");
+    expect(plain.html).not.toContain("background:#14477a");
   });
 
   it("puts the sign-off in BOTH parts, above the unsubscribe line", () => {

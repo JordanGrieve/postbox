@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
 /*
@@ -20,11 +20,17 @@ import { renderToStaticMarkup } from "react-dom/server";
 // vi.mock is hoisted above every const in the file, so the stand-ins have to
 // be created inside vi.hoisted() or the factory below closes over a binding
 // that does not exist yet.
-const { listSubscriberPage, statusCounts, listCampaigns } = vi.hoisted(() => ({
+const { listSubscriberPage, statusCounts, listCampaigns, outboundStatus } = vi.hoisted(() => ({
   listSubscriberPage: vi.fn(),
   statusCounts: vi.fn(),
   listCampaigns: vi.fn(async () => [] as CampaignSummary[]),
+  outboundStatus: vi.fn(),
 }));
+
+// Whether a welcome would go out right now (lib/outbound-gate-store.ts). Its
+// rules are tested in tests/outbound-gate.test.ts; here only what the page
+// shows for each answer.
+vi.mock("@/lib/outbound-gate-store", () => ({ outboundStatus }));
 
 vi.mock("@/lib/viewer", () => ({
   resolveViewer: async () => ({
@@ -69,8 +75,12 @@ import { writeFileSync, mkdirSync, copyFileSync } from "node:fs";
 import { join } from "node:path";
 import NewslettersPage from "../app/(dashboard)/newsletters/page";
 import SubscribersRedirect from "../app/(dashboard)/subscribers/page";
+import ImportSubscribersPage from "../app/(dashboard)/newsletters/import/page";
+import ImportFlow from "../app/(dashboard)/newsletters/import/ImportFlow";
+import ImportSubscribersLoading from "../app/(dashboard)/newsletters/import/loading";
 import type { SubscriberRow, StatusCounts } from "../app/(dashboard)/subscribers/queries";
 import type { CampaignSummary } from "@/lib/campaign-send";
+import type { ImportPreview, ImportResult } from "@/lib/subscriber-import";
 
 const campaign = (
   id: number,
@@ -151,6 +161,15 @@ const rows = [
 
 const counts = { all: 118, subscribed: 104, unsubscribed: 12, bounced: 2, complained: 0 } satisfies StatusCounts;
 
+type WelcomeVerdict = Awaited<
+  ReturnType<typeof import("@/lib/outbound-gate-store").outboundStatus>
+>;
+const welcomeSends = { ok: true, monthlyRemaining: 480 } satisfies WelcomeVerdict;
+
+beforeEach(() => {
+  outboundStatus.mockResolvedValue(welcomeSends);
+});
+
 async function render(
   params: { status?: string; page?: string },
   data: { rows: SubscriberRow[]; hasMore: boolean },
@@ -212,6 +231,27 @@ describe("the subscribers screen renders", () => {
     expect(listSubscriberPage).not.toHaveBeenCalled();
   });
 
+  it("says the welcome is sent automatically only while it would be", async () => {
+    const sending = await renderNewsletters();
+    expect(sending).toContain("Sent automatically when someone signs up");
+    expect(outboundStatus).toHaveBeenCalledWith(3, "welcome");
+
+    // 28 Nov 2026: the welcome stops for an ended trial, a pause or a spent
+    // day. "Sent automatically" beside a welcome being skipped is the silence
+    // that rule exists to end.
+    outboundStatus.mockResolvedValue({
+      ok: false,
+      refusal: { reason: "billing", blocked: "trial_expired" },
+      message: "Your free trial has ended.",
+      status: 402,
+    } satisfies WelcomeVerdict);
+    const held = await renderNewsletters();
+    expect(held).not.toContain("Sent automatically");
+    expect(held).toContain(
+      "Not sending: your free trial has ended. New subscribers are still added.",
+    );
+  });
+
   it("/subscribers sends old links to the People tab, filter and page kept", async () => {
     await expect(
       SubscribersRedirect({ searchParams: Promise.resolve({ status: "bounced", page: "2" }) }),
@@ -221,6 +261,25 @@ describe("the subscribers screen renders", () => {
   it("an empty workspace", async () => {
     const html = await render({}, { rows: [], hasMore: false });
     expect(html.length).toBeGreaterThan(200);
+  });
+
+  it("People offers Import and Export, and the empty list points at the import", async () => {
+    const full = await render({}, { rows, hasMore: false });
+    expect(full).toMatch(/href="\/newsletters\/import"[^>]*>Import subscribers</);
+    expect(full).toMatch(/href="\/api\/subscribers\/export"[^>]*download=""[^>]*>Export subscribers</);
+
+    statusCounts.mockResolvedValue({ all: 0, subscribed: 0, unsubscribed: 0, bounced: 0, complained: 0 } satisfies StatusCounts);
+    listSubscriberPage.mockResolvedValue({ rows: [], hasMore: false } satisfies Awaited<
+      ReturnType<typeof import("../app/(dashboard)/subscribers/queries").listSubscriberPage>
+    >);
+    const empty = renderToStaticMarkup(
+      await NewslettersPage({ searchParams: Promise.resolve({ tab: "people" }) }),
+    );
+    expect(empty).toContain("Nobody is on your list yet");
+    expect(empty).toContain("import the list you already have");
+    expect(empty).not.toContain("Nobody is added by hand");
+    // Nothing to export from an empty workspace.
+    expect(empty).not.toContain("Export subscribers");
   });
 
   it("a status filter the page has to validate", async () => {
@@ -253,6 +312,137 @@ describe("the subscribers screen renders", () => {
     writeFileSync(
       join(OUT, "subscribers-empty.html"),
       page("subscribers-empty", await render({}, { rows: [], hasMore: false })),
+      "utf8",
+    );
+  });
+});
+
+/*
+  /newsletters/import, in each of its three states. The flow is a client
+  island whose later steps only exist after a server reply, so the harness
+  hands it the reply it would have had (the `initial` prop) rather than
+  driving a fetch. The preview fixture is the awkward one: every class
+  present, a refusal, a long address, an example with no name.
+*/
+const importPreview = {
+  fileName: "subscribed_members_export_2a9f.csv",
+  fileSha256: "a".repeat(64),
+  encoding: "utf-8",
+  delimiter: ",",
+  hasHeader: true,
+  headers: ["Email Address", "First Name", "Last Name", "OPTIN_TIME", "LEID"],
+  example: ["margarethe.vandenberg-whitmore@averylongdomainname.example.co.uk", "Margarethe", "", "2023-04-21 11:16:57", "88"],
+  mapping: { email: 0, firstName: 1, lastName: 2, optInDate: 3 },
+  detectedSource: "mailchimp",
+  rowsInFile: 1240,
+  counts: { new: 1184, existing: 31, suppressed: 4, source_opted_out: 12, invalid: 6, duplicate: 3 },
+  samples: [
+    {
+      class: "new",
+      row: 2,
+      email: "margarethe.vandenberg-whitmore@averylongdomainname.example.co.uk",
+      name: "Margarethe Van Der Berg-Whitmore",
+      reason: null,
+    },
+    { class: "existing", row: 3, email: "hello@example.com", name: null, reason: null },
+    { class: "source_opted_out", row: 9, email: "left@example.org", name: "Left Early", reason: "unsubscribed" },
+    { class: "invalid", row: 14, email: "not an address", name: null, reason: null },
+  ],
+  newWithOptInDate: 1180,
+  unterminatedQuote: false,
+  refusal:
+    "Your Growth plan covers up to 1,000 subscribers, and this file would bring you to 1,288. Nobody has been imported. Upgrade your plan, or email hello@postbox.help.",
+  attestation:
+    "Everyone in this file agreed to receive marketing emails from Open Door Bakery, and I can show how and when they agreed if asked.",
+} satisfies ImportPreview;
+
+const importResult = {
+  imported: 118,
+  counts: { new: 120, existing: 31, suppressed: 4, source_opted_out: 12, invalid: 6, duplicate: 3 },
+} satisfies ImportResult;
+
+const importScreen = (flow: React.ReactElement) =>
+  renderToStaticMarkup(
+    <div className="nw">
+      <header className="nw-head">
+        <div className="nw-head-row">
+          <div className="nw-head-text">
+            <h1 className="nw-title">Import subscribers</h1>
+          </div>
+        </div>
+      </header>
+      {flow}
+    </div>,
+  );
+
+describe("the import screen renders", () => {
+  it("the page: back to People, one h1, the file step, a live region", async () => {
+    const html = renderToStaticMarkup(await ImportSubscribersPage());
+    expect(html).toContain('href="/newsletters?tab=people"');
+    expect(html.match(/<h1/g)).toHaveLength(1);
+    expect(html).toContain(">Import subscribers</h1>");
+    expect(html).toMatch(/<label[^>]*for="([^"]+)"[^>]*>CSV file<\/label><input[^>]*id="\1"[^>]*type="file"/);
+    expect(html).toContain('role="status" aria-live="polite"');
+    expect(html).toContain(">Check the file<");
+  });
+
+  it("its skeleton", () => {
+    const html = renderToStaticMarkup(<ImportSubscribersLoading />);
+    expect(html).toContain('aria-busy="true"');
+  });
+
+  it("the preview: every count, the examples, a labelled select per column, the refusal", () => {
+    const html = importScreen(<ImportFlow initial={{ preview: importPreview, source: "mailchimp" }} />);
+    expect(html).toContain("What we found");
+    expect(html).toContain("1,240 rows in subscribed_members_export_2a9f.csv");
+    expect(html).toContain("1,184</span><span>New, will be imported");
+    expect(html).toContain("Sign-up dates read for 1,180 of 1,184 people.");
+    expect(html).toContain("Not opted in at the source: unsubscribed");
+    // One labelled select per field, the email with no "not in this file".
+    expect(html.match(/<select/g)).toHaveLength(9);
+    expect(html).toMatch(/<label[^>]*for="([^"]+-col-email)"[^>]*>Email address<\/label><select[^>]*id="\1"/);
+    expect(html).toContain("Email Address (margarethe.vandenberg-whitmore@");
+    // Where it came from, preselected from the headers.
+    expect(html).toMatch(/<option value="mailchimp" selected="">Mailchimp<\/option>/);
+    // The attestation is a checkbox whose label is the sentence.
+    expect(html).toMatch(/<label class="psb-imp-attest" for="([^"]+)"><input id="\1" type="checkbox"/);
+    expect(html).toContain("agreed to receive marketing emails from Open Door Bakery");
+    // The refusal is shown and the Import button is off and points at it.
+    expect(html).toMatch(/<p id="([^"]+-refusal)" class="stg-identity-warn">Your Growth plan covers/);
+    expect(html).toMatch(/<button type="submit" class="stg-button" disabled=""[^>]*aria-describedby="[^"]+-refusal">Import 1,184 people</);
+    // Headings step down: the page's h1, then h2, then h3.
+    expect(html).not.toContain("<h4");
+  });
+
+  it("the result: how many, what was skipped, and the way back", () => {
+    const html = importScreen(<ImportFlow initial={{ result: importResult }} />);
+    expect(html).toContain("Imported 118 people");
+    expect(html).toContain("56 rows were skipped");
+    expect(html).toContain("2 people signed up or were blocked while the import ran");
+    expect(html).toContain('href="/newsletters?tab=people"');
+  });
+
+  it("writes the browser harness when asked", async () => {
+    if (!OUT) return;
+    mkdirSync(OUT, { recursive: true });
+    for (const src of ["app/globals.css", "app/mail.css", "app/subscribers.css", "app/newsletter.css", "app/settings.css"]) {
+      copyFileSync(join(process.cwd(), src), join(OUT, src.split("/").pop()!));
+    }
+    copyFileSync(join(process.cwd(), "tests/audit-probes.js"), join(OUT, "audit.js"));
+    const withSettings = (title: string, body: string) =>
+      page(title, body).replace(
+        '<link rel="stylesheet" href="./newsletter.css">',
+        '<link rel="stylesheet" href="./newsletter.css">\n<link rel="stylesheet" href="./settings.css">',
+      );
+    writeFileSync(join(OUT, "import.html"), withSettings("import", importScreen(<ImportFlow />)), "utf8");
+    writeFileSync(
+      join(OUT, "import-preview.html"),
+      withSettings("import-preview", importScreen(<ImportFlow initial={{ preview: importPreview, source: "mailchimp" }} />)),
+      "utf8",
+    );
+    writeFileSync(
+      join(OUT, "import-done.html"),
+      withSettings("import-done", importScreen(<ImportFlow initial={{ result: importResult }} />)),
       "utf8",
     );
   });

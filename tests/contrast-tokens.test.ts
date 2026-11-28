@@ -668,6 +668,60 @@ describe("muted text clears AA in every theme", () => {
     expect(offenders, "white ink on flat --accent in an inline style").toEqual([]);
   });
 
+  /*
+    ── AND IN EVERY .ts OBJECT, lib/ INCLUDED ──
+    The two scans above read .css and .tsx under app/ and components/. On
+    28 Nov 2026 the Clerk sign-in card was found painting its primary button
+    `colorPrimary: "var(--accent)"` with `colorPrimaryForeground: "#ffffff"`
+    — in lib/clerk-appearance.ts, a .ts file in a folder neither scan reads,
+    under key names neither scan knows. In dark that is white on #8fd4ac,
+    about 1.7:1, on the first button a new customer presses.
+
+    So this reads every object literal in .ts and .tsx under lib/, app/ and
+    components/, and knows Clerk's names for fill and ink as well as CSS's.
+    Literal white only: whether --on-accent may sit on flat --accent is the
+    stylesheet rule's business, not this one's.
+  */
+  it("no TypeScript object puts literal white ink on an accent fill", () => {
+    const sources: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of readdirSync(join(process.cwd(), dir), { withFileTypes: true })) {
+        if (e.name === "node_modules" || e.name.startsWith(".")) continue;
+        const rel = `${dir}/${e.name}`;
+        if (e.isDirectory()) walk(rel);
+        else if (/\.tsx?$/.test(e.name)) sources.push(rel);
+      }
+    };
+    walk("lib");
+    walk("app");
+    walk("components");
+    // Discovery must have reached lib/, and the file this was written for.
+    expect(sources.filter((s) => s.startsWith("lib/")).length, "no lib/ sources found").toBeGreaterThan(50);
+    expect(sources, "lib/clerk-appearance.ts was not discovered").toContain("lib/clerk-appearance.ts");
+
+    const FILL = /\b(?:background|backgroundColor|backgroundImage|colorPrimary)\s*:\s*["'`]var\(--(?:accent|accent-grad|accent-strong|pro-grad)\)["'`]/;
+    const WHITE = /\b(?:color|colorPrimaryForeground)\s*:\s*["'`](?:#fff|#ffffff|white)["'`]/i;
+
+    const offenders: string[] = [];
+    let accentObjects = 0;
+    for (const file of sources) {
+      const src = readFileSync(join(process.cwd(), file), "utf8");
+      // Each `{ … }` up to its first closing brace: the innermost object,
+      // which is where a fill and its ink sit side by side.
+      for (const chunk of src.split("{").slice(1)) {
+        const obj = chunk.slice(0, chunk.indexOf("}"));
+        if (!FILL.test(obj)) continue;
+        accentObjects++;
+        if (WHITE.test(obj)) offenders.push(`${file}: ${obj.replace(/\s+/g, " ").trim().slice(0, 90)}`);
+      }
+    }
+
+    // Clerk's variables block paints the accent, so at least one object must
+    // have been found; none means the pattern stopped matching.
+    expect(accentObjects, "no accent-filled objects were found to check").toBeGreaterThan(0);
+    expect(offenders, "literal white on an accent fill — use var(--on-accent)").toEqual([]);
+  });
+
   it("still measures something rather than passing on an empty set", () => {
     // If token() ever started returning nothing, every assertion above would
     // vacuously pass. This is the canary for that.

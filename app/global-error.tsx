@@ -20,10 +20,15 @@ export default function GlobalError({
   }, [error]);
 
   return (
-    <html lang="en">
+    // en-GB like the root layout it stands in for, and a title, since it
+    // replaces the layout's <head> too (2.4.2, 3.1.1).
+    <html lang="en-GB">
+      <head>
+        <title>Something went wrong · Postbox</title>
+      </head>
       <body style={{ margin: 0 }}>
         <ErrorShell title="Something went wrong" body="Please try again.">
-          <button onClick={() => reset()} style={ERROR_BUTTON}>
+          <button type="button" onClick={() => reset()} style={ERROR_BUTTON}>
             Try again
           </button>
         </ErrorShell>

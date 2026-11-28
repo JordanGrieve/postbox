@@ -3,9 +3,29 @@ import MessageList from "@/components/mail/MessageList";
 import { parseId } from "@/lib/ids";
 import { resolveViewer } from "@/lib/viewer";
 import { TICKETS_PAGE_SIZE } from "@/lib/data";
-import { listMailPage, mailCounts, parseInboxView, toMailRow } from "../../queries";
+import { conversationTitle } from "@/lib/page-metadata";
+import {
+  listMailPage,
+  mailCounts,
+  parseInboxView,
+  ticketForView,
+  toMailRow,
+} from "../../queries";
 
-export const metadata = { title: "Conversation" };
+/*
+  The subject and the person, not "Conversation" (2.4.2; 28 Nov 2026).
+  ticketForView and resolveViewer are request-cached, so the thread slot's
+  own read of this ticket is the same query. Metadata streams in Next 16
+  (generate-metadata.md, "Streaming metadata"), so this does not hold up
+  the list pane's synchronous shell (rule 2 below).
+*/
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
+  const id = parseId((await params).id);
+  if (id === null) return { title: "Conversation" };
+  const viewer = await resolveViewer();
+  if (!viewer.workspace) return { title: "Conversation" };
+  return { title: conversationTitle(await ticketForView(viewer.workspace.id, id)) };
+}
 
 /**
  * The `children` slot of /tickets/[id]: the 336px list pane, nothing else.

@@ -17,6 +17,8 @@ import {
   type ReadinessStep,
   type WhenMode,
 } from "@/lib/campaign-readiness";
+import ConfirmButton from "@/components/ConfirmButton";
+import LiveRegion from "@/components/LiveRegion";
 import { AbortPanel } from "./AbortPanel";
 import ReadinessChecklist from "./ReadinessChecklist";
 import {
@@ -389,20 +391,44 @@ export default function SchedulePanel({
           </fieldset>
 
           <div className="nl-send-row">
-            <button
-              type="button"
-              className="nl-queue nl-send"
-              onClick={arm}
-              disabled={
-                !ready ||
-                (whenMode === "later" && !(when && when.ok)) ||
-                schedule.kind === "working"
-              }
-            >
-              {schedule.kind === "working"
-                ? "Scheduling…"
-                : primaryLabel(whenMode, when)}
-            </button>
+            {/*
+              ── "SEND NOW" ASKS FIRST ──
+              The first batch leaves inside the request, so this was the
+              one press in the product that emails real people and cannot
+              be called back, on a single click (3.3.6; 28 Nov 2026 review).
+              A later time is reversible until it fires — Cancel sits beside
+              the scheduled row — so scheduling stays one press.
+            */}
+            {whenMode === "now" ? (
+              <ConfirmButton
+                label={schedule.kind === "working" ? "Scheduling…" : primaryLabel(whenMode, when)}
+                buttonClassName="nl-queue nl-send"
+                disabled={!ready || schedule.kind === "working"}
+                title="Send this campaign now?"
+                confirmText="Send now"
+                confirmClassName="stg-button"
+                cancelText="Not yet"
+                onConfirm={arm}
+              >
+                <p>
+                  It goes to {recipientCount.toLocaleString()}{" "}
+                  {recipientCount === 1 ? "person" : "people"}. The first
+                  emails leave the moment you confirm, and an email that has
+                  left can’t be called back.
+                </p>
+              </ConfirmButton>
+            ) : (
+              <button
+                type="button"
+                className="nl-queue nl-send"
+                onClick={arm}
+                disabled={!ready || !(when && when.ok) || schedule.kind === "working"}
+              >
+                {schedule.kind === "working"
+                  ? "Scheduling…"
+                  : primaryLabel(whenMode, when)}
+              </button>
+            )}
             {/*
               The test send, beside the primary rather than above it:
               it is the thing to press first, and it is the only
@@ -436,9 +462,11 @@ export default function SchedulePanel({
             </button>
           </div>
 
-          {testSend.kind === "ok" && (
-            <p className="nl-note" role="status">
-              {testSend.transmitted ? (
+          {/* Always mounted (components/LiveRegion.tsx): a region that
+              arrives with its text is often not read out. */}
+          <LiveRegion className="nl-note">
+            {testSend.kind === "ok" &&
+              (testSend.transmitted ? (
                 <>
                   Sent to <b>{viewerEmail}</b>. Check the footer carries
                   your postal address and that the unsubscribe link is
@@ -453,14 +481,11 @@ export default function SchedulePanel({
                   <code>CAMPAIGN_DELIVERY_MODE=resend</code> to send for
                   real.
                 </>
-              )}
-            </p>
-          )}
-          {testSend.kind === "error" && (
-            <p className="nl-error" role="status">
-              {testSend.message}
-            </p>
-          )}
+              ))}
+          </LiveRegion>
+          <LiveRegion kind="alert" className="nl-error">
+            {testSend.kind === "error" && testSend.message}
+          </LiveRegion>
           {savedId !== null && !canSchedule(status) && (
             <p className="nl-help">
               This campaign is{" "}
@@ -471,17 +496,13 @@ export default function SchedulePanel({
         </>
       )}
 
-      {schedule.kind === "error" && (
-        <p className="nl-error" role="alert">
-          {schedule.message}
-        </p>
-      )}
-      {schedule.kind === "cancelled" && (
-        <p className="nl-note" role="status">
-          Schedule cancelled. This campaign is a draft again and its
-          queued recipients are untouched.
-        </p>
-      )}
+      <LiveRegion kind="alert" className="nl-error">
+        {schedule.kind === "error" && schedule.message}
+      </LiveRegion>
+      {/* One polite region for both results, always mounted. */}
+      <LiveRegion className="nl-note">
+        {schedule.kind === "cancelled" &&
+          "Schedule cancelled. This newsletter is a draft again, and everyone added to it is still on it."}
       {/*
         What "Send now" actually did, from the server's own count.
 
@@ -491,20 +512,21 @@ export default function SchedulePanel({
         that has three hundred left would be the screen lying about the
         one thing somebody is watching it for.
       */}
-      {schedule.kind === "armed" && schedule.sent && (
-        <p className="nl-note" role="status">
-          {schedule.sent.delivered > 0
-            ? `${schedule.sent.delivered.toLocaleString()} sent just now.`
-            : "Nothing went out in that first pass."}{" "}
-          {schedule.sent.failed > 0 &&
-            `${schedule.sent.failed.toLocaleString()} failed. `}
-          {schedule.sent.more
-            ? "The rest follow on the next sweep, about once an hour."
-            : schedule.sent.completed > 0
-              ? "That was everybody — this campaign is done."
-              : ""}
-        </p>
-      )}
+        {schedule.kind === "armed" && schedule.sent && (
+          <>
+            {schedule.sent.delivered > 0
+              ? `${schedule.sent.delivered.toLocaleString()} sent just now.`
+              : "Nothing went out in that first pass."}{" "}
+            {schedule.sent.failed > 0 &&
+              `${schedule.sent.failed.toLocaleString()} failed. `}
+            {schedule.sent.more
+              ? "The rest follow on the next sweep, about once an hour."
+              : schedule.sent.completed > 0
+                ? "That was everybody — this campaign is done."
+                : ""}
+          </>
+        )}
+      </LiveRegion>
     </section>
   );
 }

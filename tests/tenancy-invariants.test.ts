@@ -389,6 +389,9 @@ const TENANT_TABLES = [
   "lists",
   "list_subscribers",
   "suppressions",
+  // Added Nov 2026 with the People tab's import: one row per imported list,
+  // owned by the workspace it was imported into.
+  "subscriber_imports",
   "campaigns",
   "campaign_recipients",
   "sending_domains",
@@ -452,6 +455,14 @@ const NON_TENANT_TABLES = [
    * an operator can report from outside any workspace — never a scope.
    */
   "bug_reports",
+  /*
+   * stripe_events is the webhook's record of which Stripe event ids it has
+   * applied (lib/stripe-events.ts): an id, a type and two timestamps. No
+   * workspace column and nothing a tenant reads — the workspace an event
+   * applies to is resolved from the subscription, and written by the scoped
+   * update in app/api/webhooks/stripe.
+   */
+  "stripe_events",
   "workspaces",
   "admins",
   "impersonation_sessions",

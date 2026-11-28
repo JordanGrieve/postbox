@@ -60,6 +60,7 @@ export default function CopyButton({
 
   return (
     <button
+      type="button"
       onClick={copy}
       aria-label={ariaLabel}
       className={className ?? `pb-copy${compact ? " pb-copy--compact" : ""}`}

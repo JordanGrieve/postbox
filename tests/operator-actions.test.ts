@@ -78,6 +78,8 @@ const PATHS: [file: string, kind: string, write: string][] = [
   ["app/api/auto-reply/route.ts", "operator_settings_changed", "saveAutoReplyConfig(workspace.id"],
   ["app/api/welcome/route.ts", "operator_settings_changed", "upsertWelcomeEmail(workspace.id"],
   ["app/(dashboard)/settings/team/actions.ts", "operator_settings_changed", "db.insert(agents)"],
+  ["app/api/subscribers/import/route.ts", "operator_subscribers_imported", "await runImport("],
+  ["app/api/subscribers/export/route.ts", "operator_subscribers_exported", "await subscriberExportCsv("],
 ];
 
 describe("every operator write path records first", () => {

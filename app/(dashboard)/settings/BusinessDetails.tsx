@@ -8,7 +8,7 @@ import {
 } from "@/lib/newsletter";
 import { THEMES, themeAttr } from "@/lib/theme";
 import ThemePicker from "./ThemePicker";
-import { EditorActions, SettingRow, escapeCloses, useSave, type Done } from "./SettingRow";
+import { EditorActions, SettingRow, escapeCloses, useFieldError, useSave, type Done } from "./SettingRow";
 
 /**
  * Settings → Your business: what the workspace is called and how it appears in
@@ -228,6 +228,8 @@ function TextEditor({
   const hintId = useId();
   const blank = value.trim() === "";
   const unchanged = value.trim() === initial.trim();
+  const showHint = Boolean(hint || (required && blank));
+  const { errorId, fieldProps } = useFieldError(error, showHint ? hintId : undefined);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -244,8 +246,9 @@ function TextEditor({
     disabled: saving,
     autoFocus: true,
     "aria-labelledby": labelId,
-    "aria-describedby": hint || (required && blank) ? hintId : undefined,
-    "aria-invalid": required && blank ? true : undefined,
+    "aria-describedby": fieldProps["aria-describedby"],
+    "aria-invalid": (required && blank) || error ? (true as const) : undefined,
+    "aria-required": required ? (true as const) : undefined,
     onKeyDown: escapeCloses(done),
   };
 
@@ -274,6 +277,7 @@ function TextEditor({
         canSave={!(required && blank)}
         onCancel={() => done(false)}
         error={error}
+        errorId={errorId}
       />
     </form>
   );
@@ -297,6 +301,7 @@ function ColourEditor({
   const asSent = emailAccent(colour, "#ffffff");
   const adjusted = asSent.toLowerCase() !== colour.toLowerCase();
   const unchanged = colour.toLowerCase() === (stored ?? DEFAULT_EMAIL_ACCENT).toLowerCase();
+  const { errorId, fieldProps } = useFieldError(error, hintId);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -314,7 +319,7 @@ function ColourEditor({
           disabled={saving}
           autoFocus
           aria-labelledby={labelId}
-          aria-describedby={hintId}
+          {...fieldProps}
           onChange={(e) => setColour(e.target.value)}
           onKeyDown={escapeCloses(done)}
         />
@@ -353,6 +358,7 @@ function ColourEditor({
         canSave
         onCancel={() => done(false)}
         error={error}
+        errorId={errorId}
       />
     </form>
   );

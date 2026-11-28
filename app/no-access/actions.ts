@@ -1,10 +1,21 @@
 "use server";
 
 import { auth } from "@clerk/nextjs/server";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { resolveViewer } from "@/lib/viewer";
-import { createAccessRequest, readAccessRequestFields } from "@/lib/access-requests";
+import {
+  ACCESS_REQUEST_WINDOW_MS,
+  ACCESS_REQUESTS_PER_IP,
+  ACCESS_REQUESTS_PER_USER,
+  createAccessRequest,
+  latestAccessRequestFor,
+  mayFileAccessRequest,
+  readAccessRequestFields,
+} from "@/lib/access-requests";
+import { forwardedIp } from "@/lib/http";
+import { rateLimitDurable } from "@/lib/rate-limit-store";
 import { listAdmins } from "@/lib/admin";
 import { sendAccessRequestAlert } from "@/lib/email";
 import { APP_URL, EMAIL_FROM_ADDRESS } from "@/lib/config";
@@ -36,6 +47,39 @@ export async function requestAccessAction(formData: FormData): Promise<void> {
   const fields = readAccessRequestFields(formData);
   if (!fields.ok) {
     redirect(`/no-access?error=${encodeURIComponent(fields.error)}`);
+  }
+
+  // A request still waiting, or a recent decline (DECLINED_REQUEST_COOLDOWN_DAYS),
+  // stands. The page shows either instead of the form, so a post that gets
+  // here was not sent from it; back to the page, which says which.
+  const latest = await latestAccessRequestFor(userId);
+  if (!mayFileAccessRequest(latest).ok) redirect("/no-access");
+
+  /*
+    Durable limits on filing, per login and per address. Each new request
+    emails every operator, and a Clerk account costs nothing to make, so the
+    per-IP bucket is the one that holds; the per-login one stops a single
+    account cycling through whatever the per-person rules ever allow. Both
+    count only a request that has passed every check above.
+  */
+  const headerBag = await headers();
+  const ip = forwardedIp((name) => headerBag.get(name));
+  const limits = await Promise.all([
+    rateLimitDurable(`access-request:user:${userId}`, {
+      max: ACCESS_REQUESTS_PER_USER,
+      windowMs: ACCESS_REQUEST_WINDOW_MS,
+    }),
+    rateLimitDurable(`access-request:ip:${ip ?? "unknown"}`, {
+      max: ACCESS_REQUESTS_PER_IP,
+      windowMs: ACCESS_REQUEST_WINDOW_MS,
+    }),
+  ]);
+  if (limits.some((l) => !l.ok)) {
+    redirect(
+      `/no-access?error=${encodeURIComponent(
+        "Too many requests from here just now. Try again in an hour.",
+      )}`,
+    );
   }
 
   // False means a request is already waiting; the page shows it either way.

@@ -3,7 +3,16 @@ import { recordUsage } from "./usage-store";
 import { isProviderRateLimit } from "./email-quota";
 import { recordTransactionalSend } from "./email-quota-store";
 // The one HTML escaper; this file had a byte-identical copy until 21 Nov 2026.
-import { escapeHtml } from "./newsletter";
+// EMAIL_LANG: one language attribute for every email Postbox sends.
+import { EMAIL_LANG, escapeHtml } from "./newsletter";
+// The trial terms and the invite's lifetime are said in the invite itself,
+// from the constants, never as typed numbers (28 Nov 2026).
+import { TRIAL_DAYS, TRIAL_LIMITS } from "./pricing";
+import { INVITE_TTL_HOURS } from "./invite-expiry";
+// An invite's button carries its secret (28 Nov 2026); the link is built here
+// from the secret, so no caller can send a bare /sign-up link by mistake.
+import { inviteLinkUrl } from "./invite-link";
+import { APP_URL } from "./config";
 
 /**
  * Resend wrapper. Replies are sent as real email FROM the workspace's
@@ -310,7 +319,8 @@ Replying to this email reaches them.
 
 
 /**
- * Branded HTML version of the invite (inline styles only — email clients).
+ * The layout every email Postbox sends its OWN clients wears: the invites
+ * and the trial notices (inline styles only — email clients).
  *
  * ── THE COLOURS HERE ARE MEASURED, NOT PICKED ──
  * Every pairing below is asserted in tests/email-colour.test.ts. Three of them
@@ -329,68 +339,96 @@ Replying to this email reaches them.
  * the #faf8f4 page (4.83:1), so the small print does not need two values to
  * keep track of.
  *
+ * ── AND AAA, AND THE CURRENT BRAND, FROM 28 NOV 2026 ──
+ * The product is held to AAA and this email was held to AA: the button at
+ * 4.81:1, the body at 6.93:1, the small print at 5.12:1. It also still wore
+ * the retired terracotta. Now: Postbox green #174a33 under white (10.18:1)
+ * for the button and the tile, body #4a443b (9.63:1), small print #57503f
+ * (8.00:1 on the card, 7.54:1 on the page — the newsletter's small print
+ * too), and the address chip in the green on #e4eee8 (8.57:1). It also had
+ * no <head> at all and no lang: it has both now, with a <title>.
+ *
+ * ── ONE LAYOUT, SINCE 28 NOV 2026 ──
+ * It was the invite's own markup until the trial notices needed the same
+ * frame. Shared rather than copied, so a colour cannot be fixed in one and
+ * left in the other, and the colour test reads one function. Every string
+ * that reaches it is escaped by the caller; `paragraphs` and `steps` are
+ * HTML for that reason, and nothing here interpolates raw input.
+ *
  * An email has no cascade and no second chance: whatever hex ships is what a
  * stranger reads. Do not add a colour here without adding it to that test.
  */
-function inviteHtml(input: {
-  businessName: string;
-  to: string;
-  signUpUrl: string;
-  approved?: boolean;
+function clientEmailHtml(input: {
+  /** <title> and the h1. Escaped HTML. */
+  title: string;
+  /** The inbox preview line. Escaped HTML. */
+  preheader: string;
+  /** Paragraphs above the address chip. Escaped HTML each. */
+  paragraphs: string[];
+  /** The address the person must sign in with, shown as a chip. Escaped. */
+  chip?: string;
+  cta: { href: string; label: string };
+  /** A short numbered list under the button: "once you're in". */
+  steps?: { heading: string; items: string[] };
+  /** Paragraphs under the steps, before "just reply". Escaped HTML each. */
+  after?: string[];
 }): string {
-  const business = escapeHtml(input.businessName);
-  const email = escapeHtml(input.to);
-  const url = escapeHtml(input.signUpUrl);
-  // An approved request: they already have a login, so the steps are "sign
-  // in", not "sign up". Same layout and colours as the invite.
-  const preheader = input.approved
-    ? `Your request was approved — your ${business} support inbox is ready.`
-    : `Your ${business} support inbox is ready — sign up to start replying to customers.`;
-  const intro = input.approved
-    ? `Your request for Postbox has been approved, and a support inbox has been set up for <b style="color:#26221d;">${business}</b> &mdash;
-              a simple place where your website&rsquo;s contact-form messages and customer emails
-              become tickets you can reply to.`
-    : `A support inbox has been set up for <b style="color:#26221d;">${business}</b> on Postbox —
-              a simple place where your website&rsquo;s contact-form messages and customer emails
-              become tickets you can reply to.`;
-  const step = input.approved
-    ? `Sign in with <b>the same email address</b> you used to ask:`
-    : `Sign up using <b>this email address</b> — that&rsquo;s how your account connects to your inbox:`;
-  const cta = input.approved ? "Open your inbox" : "Set up your inbox";
+  const para = (html: string, margin = "0 0 18px") =>
+    `<p style="margin:${margin};font:400 14.5px/1.65 Arial,sans-serif;color:#4a443b;">
+              ${html}
+            </p>`;
+  const lead = input.paragraphs
+    .map((p, i) =>
+      para(p, input.chip && i === input.paragraphs.length - 1 ? "0 0 8px" : "0 0 18px"),
+    )
+    .join("\n            ");
+  const chip = input.chip
+    ? `<p style="margin:0 0 24px;">
+              <span style="display:inline-block;background:#e4eee8;border:1px solid #cfe0d6;border-radius:8px;padding:8px 14px;font:600 14px Arial,sans-serif;color:#174a33;">${input.chip}</span>
+            </p>`
+    : "";
+  const steps = input.steps
+    ? `<p style="margin:26px 0 6px;font:700 14.5px/1.65 Arial,sans-serif;color:#26221d;">${input.steps.heading}</p>
+            <ol style="margin:0 0 18px;padding-left:22px;font:400 14.5px/1.65 Arial,sans-serif;color:#4a443b;">
+              ${input.steps.items.map((s) => `<li style="margin:0 0 6px;">${s}</li>`).join("\n              ")}
+            </ol>`
+    : "";
+  const after = (input.after ?? []).map((p) => para(p)).join("\n            ");
   return `<!doctype html>
-<html>
+<html lang="${EMAIL_LANG}">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>${input.title}</title>
+  </head>
   <body style="margin:0;padding:0;background:#faf8f4;">
-    <div style="display:none;max-height:0;overflow:hidden;">${preheader}</div>
+    <div style="display:none;max-height:0;overflow:hidden;">${input.preheader}</div>
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#faf8f4;padding:32px 16px;">
       <tr><td align="center">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;">
           <tr><td style="padding:0 8px 18px;">
             <table role="presentation" cellpadding="0" cellspacing="0"><tr>
-              <td style="width:34px;height:34px;background:#c14d2a;border-radius:9px;text-align:center;vertical-align:middle;font:800 18px Arial,sans-serif;color:#ffffff;">p</td>
+              <td style="width:34px;height:34px;background:#174a33;border-radius:9px;text-align:center;vertical-align:middle;font:800 18px Arial,sans-serif;color:#ffffff;">p</td>
               <td style="padding-left:10px;font:700 19px Arial,sans-serif;color:#26221d;">postbox</td>
             </tr></table>
           </td></tr>
           <tr><td style="background:#ffffff;border:1px solid #e7e1d7;border-radius:16px;padding:32px;">
-            <h1 style="margin:0 0 14px;font:700 21px/1.35 Arial,sans-serif;color:#26221d;">Your ${business} support inbox is ready</h1>
-            <p style="margin:0 0 18px;font:400 14.5px/1.65 Arial,sans-serif;color:#5f594f;">
-              ${intro}
-            </p>
-            <p style="margin:0 0 8px;font:400 14.5px/1.65 Arial,sans-serif;color:#5f594f;">
-              ${step}
-            </p>
-            <p style="margin:0 0 24px;">
-              <span style="display:inline-block;background:#f9e7de;border:1px solid #f1dacd;border-radius:8px;padding:8px 14px;font:600 14px Arial,sans-serif;color:#ab441f;">${email}</span>
-            </p>
+            <h1 style="margin:0 0 14px;font:700 21px/1.35 Arial,sans-serif;color:#26221d;">${input.title}</h1>
+            ${lead}
+            ${chip}
             <table role="presentation" cellpadding="0" cellspacing="0"><tr>
-              <td style="background:#c14d2a;border-radius:10px;">
-                <a href="${url}" style="display:inline-block;padding:13px 26px;font:600 15px Arial,sans-serif;color:#ffffff;text-decoration:none;">${cta} &rarr;</a>
+              <td style="background:#174a33;border-radius:10px;">
+                <a href="${input.cta.href}" style="display:inline-block;padding:13px 26px;font:600 15px Arial,sans-serif;color:#ffffff;text-decoration:none;">${input.cta.label} &rarr;</a>
               </td>
             </tr></table>
-            <p style="margin:26px 0 0;font:400 13px/1.6 Arial,sans-serif;color:#746d61;">
+            ${steps}
+            ${after}
+            <p style="margin:26px 0 0;font:400 13px/1.6 Arial,sans-serif;color:#57503f;">
               Any questions, just reply to this email.
             </p>
           </td></tr>
-          <tr><td style="padding:18px 8px 0;font:400 12px Arial,sans-serif;color:#746d61;">
+          <tr><td style="padding:18px 8px 0;font:400 12px Arial,sans-serif;color:#57503f;">
             &mdash; Postbox &middot; postbox.help
           </td></tr>
         </table>
@@ -401,23 +439,168 @@ function inviteHtml(input: {
 }
 
 /**
- * Invitation sent when an admin creates a client workspace. Tells the client
- * to sign up WITH THIS EMAIL (the invite is claimed by email match).
- * Reply-To is the inviting admin, so questions come back to a human.
+ * Which invite this is. Three people get one, and until 28 Nov 2026 all
+ * three got the owner's "Set up your inbox":
+ *  - "client": an operator created the workspace for them (or resent it).
+ *  - "approved": an operator approved their access request. They already
+ *    have a login, and there is no invite to expire.
+ *  - "teammate": an owner (or member) added them from Settings → Team. The
+ *    business is already set up; their job is to sign in and answer.
  */
-export async function sendInviteEmail(input: {
+export type InviteKind = "client" | "approved" | "teammate";
+
+/**
+ * Who an invite goes to, and the one thing that differs by kind: a "client"
+ * or "teammate" invite carries the SECRET of its link (lib/invite-link.ts),
+ * and the claim needs it, so the type will not let one be sent without it.
+ * An "approved" request has no invite to claim — the workspace is already on
+ * the requester's own login — so its button is simply the inbox.
+ */
+export type InviteEmail = {
   to: string;
   businessName: string;
-  signUpUrl: string;
   from: string;
   inviterEmail: string;
-  /**
-   * The person asked for access from /no-access and an operator approved it
-   * (21 Nov 2026). They already have a login, so the copy says sign in, and
-   * signUpUrl should be the inbox.
-   */
-  approved?: boolean;
-}): Promise<SendResult> {
+} & ({ kind: "client" | "teammate"; secret: string } | { kind: "approved" });
+
+/** Where the invite's button goes. */
+function inviteHref(input: InviteEmail): string {
+  return input.kind === "approved" ? `${APP_URL}/inbox` : inviteLinkUrl(input.secret);
+}
+
+/**
+ * The trial in one sentence, from the constants: TRIAL_DAYS and
+ * TRIAL_LIMITS in lib/pricing.ts. Never a typed number.
+ */
+export function trialTermsLine(startsAt: "first_sign_in" | "today"): string {
+  const from = startsAt === "today" ? "from today" : "from the day you first sign in";
+  return (
+    `Your free trial runs for ${TRIAL_DAYS} days ${from}, with room for ` +
+    `${TRIAL_LIMITS.tickets} conversations, ${TRIAL_LIMITS.subscribers} subscribers ` +
+    `and ${TRIAL_LIMITS.emails} emails. No card needed.`
+  );
+}
+
+/** The three things to do once in, as plain text. Shared by both parts. */
+const OWNER_STEPS = [
+  "Connect your website's contact form: Settings, then Website & email, has the steps for Wix, Squarespace, Shopify, WordPress and more.",
+  "Forward your support email to your Postbox address, so customer emails arrive in the same place.",
+  "Send yourself a test: email your Postbox address from your phone and watch it arrive as a conversation.",
+];
+
+/** What each kind of invite says, in plain text. The HTML escapes it. */
+function inviteContent(input: {
+  kind: InviteKind;
+  businessName: string;
+  to: string;
+  inviterEmail: string;
+}): {
+  subject: string;
+  title: string;
+  preheader: string;
+  intro: string;
+  signIn: string;
+  cta: string;
+  steps: string[] | null;
+  /** Trial terms, then (for an invite that expires) how long it works. */
+  after: string[];
+} {
+  const b = input.businessName;
+  // The link is what connects the sign-up to the invite (lib/invite-link.ts),
+  // so it has to be opened where the sign-up happens.
+  const expiry =
+    `Open the link on the device you'll sign up on. It works for ${INVITE_TTL_HOURS} hours. After that, ` +
+    (input.kind === "teammate"
+      ? `ask ${input.inviterEmail} to send a new one.`
+      : "reply to this email and we'll send a new one.");
+
+  if (input.kind === "teammate") {
+    return {
+      subject: `${b} has added you to their Postbox inbox`,
+      title: `${b} has added you to their Postbox inbox`,
+      preheader: `${input.inviterEmail} has added you to the ${b} inbox on Postbox.`,
+      intro: `${input.inviterEmail} has added you to the ${b} inbox on Postbox, where the business's customer emails and website messages arrive and are answered. You'll see every conversation and reply as ${b}.`,
+      signIn: "Sign up using this email address — that's how your account finds the inbox:",
+      cta: "Join the inbox",
+      steps: null,
+      after: [expiry],
+    };
+  }
+  if (input.kind === "approved") {
+    return {
+      subject: `You're in: your ${b} support inbox is ready`,
+      title: `Your ${b} support inbox is ready`,
+      preheader: `Your request was approved — your ${b} support inbox is ready.`,
+      intro: `Your request for Postbox has been approved, and a support inbox has been set up for ${b} — a simple place where your website's contact-form messages and customer emails become conversations you can reply to.`,
+      signIn: "Sign in with the same email address you used to ask:",
+      cta: "Open your inbox",
+      steps: OWNER_STEPS,
+      after: [trialTermsLine("today")],
+    };
+  }
+  return {
+    subject: `Your ${b} support inbox is ready`,
+    title: `Your ${b} support inbox is ready`,
+    preheader: `Your ${b} support inbox is ready — sign up to start replying to customers.`,
+    intro: `A support inbox has been set up for ${b} on Postbox — a simple place where your website's contact-form messages and customer emails become conversations you can reply to.`,
+    signIn: "Sign up using this email address — that's how your account connects to your inbox:",
+    cta: "Set up your inbox",
+    steps: OWNER_STEPS,
+    after: [trialTermsLine("first_sign_in"), expiry],
+  };
+}
+
+/** The invite's HTML part. Every value is escaped here, once. */
+function inviteHtml(input: InviteEmail): string {
+  const c = inviteContent(input);
+  const bold = (s: string) =>
+    escapeHtml(s).replace(
+      escapeHtml(input.businessName),
+      `<b style="color:#26221d;">${escapeHtml(input.businessName)}</b>`,
+    );
+  return clientEmailHtml({
+    title: escapeHtml(c.title),
+    preheader: escapeHtml(c.preheader),
+    paragraphs: [bold(c.intro), escapeHtml(c.signIn)],
+    chip: escapeHtml(input.to),
+    cta: { href: escapeHtml(inviteHref(input)), label: escapeHtml(c.cta) },
+    steps: c.steps
+      ? { heading: "Once you&rsquo;re in", items: c.steps.map(escapeHtml) }
+      : undefined,
+    after: c.after.map(escapeHtml),
+  });
+}
+
+/** The invite's plain-text part, saying exactly what the HTML says. */
+function inviteText(input: InviteEmail): string {
+  const c = inviteContent(input);
+  const lines = [
+    "Hi,",
+    "",
+    c.intro,
+    "",
+    `${c.signIn.replace(/:$/, "")}: ${input.to}`,
+    "",
+    `${c.cta}: ${inviteHref(input)}`,
+  ];
+  if (c.steps) {
+    lines.push("", "Once you're in:", ...c.steps.map((s, i) => `${i + 1}. ${s}`));
+  }
+  for (const p of c.after) lines.push("", p);
+  lines.push("", "Any questions, just reply to this email.", "", "— Postbox");
+  return lines.join("\n");
+}
+
+/**
+ * An invitation into a workspace: an operator-created client, an approved
+ * access request, or a teammate. Tells them to sign up WITH THIS EMAIL; a
+ * client's or teammate's button is the invite link with its secret, which
+ * the claim also needs (InviteEmail). `kind` decides every sentence. Reply-To
+ * is the inviting person, so questions come back to a human.
+ *
+ * The link is in the email only: never log `input` or the rendered parts.
+ */
+export async function sendInviteEmail(input: InviteEmail): Promise<SendResult> {
   if (!hasKey()) {
     console.warn("[email] RESEND_API_KEY not configured — skipping invite.");
     return { sent: false, error: "Email sending is not configured." };
@@ -427,33 +610,10 @@ export async function sendInviteEmail(input: {
   const { data, error } = await resend.emails.send({
     from: `Postbox <${input.from}>`,
     to: [input.to],
-    subject: input.approved
-      ? `You're in: your ${input.businessName} support inbox is ready`
-      : `Your ${input.businessName} support inbox is ready`,
+    subject: inviteContent(input).subject,
     html: inviteHtml(input),
     // Plain-text fallback for clients that don't render HTML.
-    text: input.approved
-      ? `Hi,
-
-Your request for Postbox has been approved, and a support inbox has been set up for ${input.businessName}.
-
-Open it at ${input.signUpUrl}, signed in with this email address (${input.to}).
-
-Any questions, just reply to this email.
-
-— Postbox`
-      : `Hi,
-
-A support inbox has been set up for ${input.businessName} on Postbox — a simple place where your website's contact-form messages and customer emails become tickets you can reply to.
-
-To access it:
-
-1. Go to ${input.signUpUrl}
-2. Sign up using this email address (${input.to}) — that's how your account connects to your inbox.
-
-That's it. Any questions, just reply to this email.
-
-— Postbox`,
+    text: inviteText(input),
     replyTo: input.inviterEmail,
   });
 
@@ -471,6 +631,100 @@ That's it. Any questions, just reply to this email.
       );
     } else {
       console.error("[email] invite send failed:", error);
+    }
+    return { sent: false, error: error.message };
+  }
+  await recordTransactionalSend();
+  return { sent: true, id: data?.id };
+}
+
+/**
+ * What the trial-ending notice says (lib/trial-reminder.ts decides when).
+ * Plain text; the HTML escapes it.
+ */
+function trialEndingContent(input: {
+  businessName: string;
+  daysLeft: number;
+  endsAt: Date;
+}): { subject: string; title: string; paragraphs: string[]; keeps: string[] } {
+  const when =
+    input.daysLeft <= 1 ? "tomorrow" : `in ${input.daysLeft} days`;
+  const date = new Intl.DateTimeFormat("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: "Europe/London",
+  }).format(input.endsAt);
+  return {
+    subject: `Your Postbox trial ends ${when}`,
+    title: `Your Postbox trial ends ${when}`,
+    paragraphs: [
+      `The free trial for ${input.businessName} ends on ${date}. Choose a plan before then to keep sending newsletters.`,
+    ],
+    keeps: [
+      "Whatever you decide, messages from your website and your email keep arriving, and you can reply to every one. Nothing is deleted.",
+      "Newsletters and welcome emails stop until you choose a plan.",
+    ],
+  };
+}
+
+/**
+ * The notice a client gets 7 days and 1 day before their trial ends
+ * (28 Nov 2026; until then only the in-app banner said so, and only to
+ * somebody who happened to sign in that week).
+ *
+ * Postbox's own mail to its client, like an invite: it does not ask
+ * checkOutbound, and is not metered against the workspace — only against the
+ * provider's daily ceiling, like every transactional send.
+ */
+export async function sendTrialEndingEmail(input: {
+  to: string;
+  businessName: string;
+  daysLeft: number;
+  endsAt: Date;
+  billingUrl: string;
+  from: string;
+  replyTo: string;
+}): Promise<SendResult> {
+  if (!hasKey()) {
+    console.warn("[email] RESEND_API_KEY not configured — skipping trial notice.");
+    return { sent: false, error: "Email sending is not configured." };
+  }
+  const c = trialEndingContent(input);
+  const resend = new Resend(process.env.RESEND_API_KEY);
+  const { data, error } = await resend.emails.send({
+    from: `Postbox <${input.from}>`,
+    to: [input.to],
+    subject: c.subject,
+    html: clientEmailHtml({
+      title: escapeHtml(c.title),
+      preheader: escapeHtml(c.paragraphs[0]!),
+      paragraphs: c.paragraphs.map(escapeHtml),
+      cta: { href: escapeHtml(input.billingUrl), label: "Choose a plan" },
+      after: c.keeps.map(escapeHtml),
+    }),
+    text: [
+      "Hi,",
+      "",
+      ...c.paragraphs,
+      "",
+      `Choose a plan: ${input.billingUrl}`,
+      ...c.keeps.flatMap((p) => ["", p]),
+      "",
+      "Any questions, just reply to this email.",
+      "",
+      "— Postbox",
+    ].join("\n"),
+    replyTo: input.replyTo,
+  });
+  if (error) {
+    if (isProviderRateLimit(error)) {
+      console.error(
+        "[email] trial notice REFUSED BY THE PROVIDER'S RATE LIMIT — every tenant's transactional mail is affected:",
+        error,
+      );
+    } else {
+      console.error("[email] trial notice failed:", error);
     }
     return { sent: false, error: error.message };
   }

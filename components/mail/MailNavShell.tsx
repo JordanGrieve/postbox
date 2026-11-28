@@ -15,6 +15,8 @@ import { initials } from "@/lib/ticket-format";
 import { Icon, BrandMark, OverflowIcon } from "./icons";
 import type { MailCountsDTO } from "./types";
 import { SETTINGS_SECTIONS, settingsSectionFor } from "@/lib/settings-sections";
+import { firstFocusable, inertOutside } from "@/lib/modal-focus";
+import type { AgentRole } from "@/db/schema";
 
 /**
  * The 262px navigation column, and — below 768px — the off-canvas drawer.
@@ -33,13 +35,26 @@ import { SETTINGS_SECTIONS, settingsSectionFor } from "@/lib/settings-sections";
 export default function MailNavShell({
   workspaceName,
   userLabel,
+  role = null,
   counts,
   billing,
   isAdmin = false,
+  contactEmail,
 }: {
   workspaceName: string;
   userLabel: string;
+  /**
+   * Owner or member. Every non-admin read "Owner" here until 28 Nov 2026,
+   * teammates included. Null for an operator, and wherever it is not known,
+   * which shows no role rather than a guessed one.
+   */
+  role?: AgentRole | null;
   counts: MailCountsDTO;
+  /**
+   * PUBLIC_CONTACT_EMAIL, handed down by MailNav: lib/config is server-only
+   * and this is a client file. The account menu's "Email Postbox" (3.3.5).
+   */
+  contactEmail: string;
   /**
    * The plan card, already worded by lib/trial.ts. Null when entitlement could
    * not be read, in which case no card is drawn — see MailNav.
@@ -57,6 +72,7 @@ export default function MailNavShell({
   // Outside the menu, which unmounts when it closes (components/mail/ReportBug.tsx).
   const [bugOpen, setBugOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const accountBtnRef = useRef<HTMLButtonElement>(null);
   const pathname = usePathname();
   const settingsSection = settingsSectionFor(pathname);
 
@@ -104,8 +120,28 @@ export default function MailNavShell({
     };
   }, [drawerOpen]);
 
-  // Standard menu semantics: Esc and clicking anywhere else close it.
-  useDismiss(menuOpen, () => setMenuOpen(false), menuRef);
+  /*
+    ── A DISCLOSURE, NOT AN ARIA MENU ──
+    This claimed role="menu" until 28 Nov 2026 without any of what a menu
+    promises a screen-reader user: arrow keys, Home/End, focus moved into it.
+    Half an ARIA menu is worse than none, because the role tells the user
+    which keys to press and then they do nothing. It is now a button with
+    aria-expanded controlling a group of ordinary links and buttons, which
+    Tab already walks.
+
+    Escape closes it and puts focus back on the button, which a focused item
+    inside would otherwise take with it as the group unmounts. A click
+    elsewhere closes it without moving focus: the click has put it somewhere.
+  */
+  useDismiss(
+    menuOpen,
+    () => {
+      const hadFocus = menuRef.current?.contains(document.activeElement) ?? false;
+      setMenuOpen(false);
+      if (hadFocus) accountBtnRef.current?.focus();
+    },
+    menuRef,
+  );
 
   // The inbox is the list and every thread opened from it.
   const inInbox = pathname === "/inbox" || pathname.startsWith("/tickets/");
@@ -131,6 +167,7 @@ export default function MailNavShell({
           */}
           <button
             ref={burgerRef}
+            type="button"
             className="pbm-burger"
             onClick={() => setNavOpen(true)}
             aria-label="Open navigation"
@@ -286,10 +323,12 @@ export default function MailNavShell({
             to stay reachable from the shell. */}
         <div className="pbm-account" ref={menuRef}>
           <button
+            ref={accountBtnRef}
+            type="button"
             className="pbm-account-btn"
             onClick={() => setMenuOpen((v) => !v)}
-            aria-haspopup="menu"
             aria-expanded={menuOpen}
+            aria-controls="pbm-account-menu"
             aria-label={`Account menu for ${userLabel}`}
           >
             <span className="pbm-avatar" aria-hidden>
@@ -297,29 +336,59 @@ export default function MailNavShell({
             </span>
             <span className="pbm-account-text">
               <span className="pbm-account-name">{userLabel}</span>
-              <span className="pbm-account-role">
-                {isAdmin ? "Admin" : "Owner"}
-              </span>
+              {(isAdmin || role) && (
+                <span className="pbm-account-role">
+                  {isAdmin ? "Admin" : role === "owner" ? "Owner" : "Team member"}
+                </span>
+              )}
             </span>
             <OverflowIcon size={15} />
           </button>
           {menuOpen && (
-            <div className="pbm-menu" role="menu">
+            <div className="pbm-menu" id="pbm-account-menu">
+              {/*
+                Help inside the app (3.3.5, AAA): the FAQ and a way to reach
+                a person, beside Report a bug. Until 28 Nov 2026 a signed-in
+                client had no route to either without signing out.
+              */}
+              {/*
+                The setup checklist, always reachable (28 Nov 2026): it sits
+                in the inbox's empty pane, which a phone never shows, and
+                "Don't show this again" hid it in that browser for good.
+              */}
+              <Link prefetch={false} href="/getting-started" className="pbm-menu-item">
+                Getting started
+              </Link>
+              <Link prefetch={false} href="/faq" className="pbm-menu-item">
+                Help &amp; FAQ
+              </Link>
+              <a href={`mailto:${contactEmail}`} className="pbm-menu-item">
+                Email Postbox
+              </a>
               <ReportBugItem
                 onSelect={() => {
                   setMenuOpen(false);
                   setBugOpen(true);
                 }}
               />
-              <AuditedSignOutButton
-                role="menuitem"
-                className="pbm-menu-item pbm-menu-item--danger"
-              >
+              <AuditedSignOutButton className="pbm-menu-item pbm-menu-item--danger">
                 Sign out
               </AuditedSignOutButton>
             </div>
           )}
-          <ReportBugModal open={bugOpen} onClose={() => setBugOpen(false)} />
+          {/*
+            The menu row that opened this is gone by the time showModal()
+            records what to give focus back to, so the dialog's own restore
+            finds nothing and focus fell to <body>. It goes to the account
+            button instead, the control the person reached it through.
+          */}
+          <ReportBugModal
+            open={bugOpen}
+            onClose={() => {
+              setBugOpen(false);
+              accountBtnRef.current?.focus();
+            }}
+          />
         </div>
 
         {/*
@@ -350,35 +419,3 @@ export default function MailNavShell({
   );
 }
 
-const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-/** The first control in `root` a keyboard can reach — skipping inert groups. */
-function firstFocusable(root: HTMLElement): HTMLElement | null {
-  for (const el of root.querySelectorAll<HTMLElement>(FOCUSABLE)) {
-    if (!el.closest("[inert]")) return el;
-  }
-  return null;
-}
-
-/**
- * Make everything on the page except `keep` (and its ancestors) inert, the
- * way a modal does: at each level from `keep` up to <body>, every sibling.
- * Returns the undo. Only elements this call made inert are released, so an
- * element that was inert for its own reasons stays that way.
- */
-function inertOutside(keep: HTMLElement): () => void {
-  const touched: Element[] = [];
-  for (let el: HTMLElement = keep; el.parentElement && el !== document.body; el = el.parentElement) {
-    for (const sib of el.parentElement.children) {
-      if (sib === el || sib.hasAttribute("inert")) continue;
-      // The scrim is the way out; it must stay clickable.
-      if (sib.classList.contains("pb-scrim")) continue;
-      sib.setAttribute("inert", "");
-      touched.push(sib);
-    }
-  }
-  return () => {
-    for (const el of touched) el.removeAttribute("inert");
-  };
-}

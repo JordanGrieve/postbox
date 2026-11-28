@@ -1,6 +1,37 @@
 import { OPERATOR_LOCATION, OPERATOR_NAME, PUBLIC_CONTACT_EMAIL } from "@/lib/config";
 import { COMPETITORS_CHECKED, rival, teamMonthlyUsd } from "@/lib/competitor-prices";
 import { PLANS, TRIAL_DAYS, TRIAL_LIMITS, formatPrice, type Plan, type PlanId } from "@/lib/pricing";
+import { SELF_SERVE_IMPORT_MAX } from "@/lib/subscriber-import";
+
+/*
+  ── LIST IMPORT IS REAL SINCE 28 NOV 2026 ──
+  Several answers here said "no, by design" until then. The import's rules are
+  lib/subscriber-import.ts: a CSV from the old tool, only people the file says
+  agreed (an unknown status is read as "did not"), existing subscribers never
+  touched, unsubscribed, bounced and complained addresses skipped and never
+  added back, and no email of any kind sent to anybody imported.
+*/
+const IMPORT_FILE_LINE = `Yes. Export your list as a CSV file from Mailchimp, Shopify, Squarespace, Wix or another tool, or use your own spreadsheet, and upload it under Newsletter, then People, then Import. Only people the file says agreed to hear from you are added, up to ${SELF_SERVE_IMPORT_MAX.toLocaleString("en-GB")} at a time; for a bigger list, email us.`;
+
+const IMPORT_UNSUBSCRIBED = {
+  q: "What happens to people who unsubscribed?",
+  a: "They are left out. Anyone your file marks as unsubscribed, and anyone who has unsubscribed from you in Postbox, bounced or marked you as spam, is skipped and never added back, whatever the file says.",
+};
+
+const IMPORT_NO_WELCOME = {
+  q: "Do imported people get a welcome email?",
+  a: "No. Importing sends nobody anything. They hear from you the next time you send a newsletter.",
+};
+
+const IMPORT_FROM_TOOLS = {
+  q: "Can I bring my list from Mailchimp, Shopify or another tool?",
+  a: IMPORT_FILE_LINE,
+};
+
+const SITE_BUILDER = {
+  q: "My website is on Wix or Squarespace. How do I connect it?",
+  a: "Send your form's notification emails to your Postbox address, with the reply-to set to the visitor's email. Postbox then opens each one as a conversation with the visitor, so your reply goes to them. The Setup steps page, under Settings then Website & email, has short steps for Wix, Squarespace, Shopify, WordPress and Webflow.",
+};
 
 /**
  * The guide pages: one page per question a small business types into Google
@@ -180,8 +211,8 @@ export const GUIDES: Guide[] = [
       {
         heading: "How it connects",
         paragraphs: [
-          "Postbox gives you a short set of instructions, under Settings and then Install, to hand to the AI assistant you edit your website with, or to whoever built your site. It finds the form you already have and points it at Postbox. Your form keeps its look and its fields.",
-          "It works with the forms on Shopify, WordPress and hand-built websites. If your website builder will not let you change the form, forward the emails it sends instead: anything sent or forwarded to your Postbox address arrives in the inbox too.",
+          "Postbox gives you a short set of instructions, under Settings and then Website & email, to hand to the AI assistant you edit your website with, or to whoever built your site. It finds the form you already have and points it at Postbox. Your form keeps its look and its fields.",
+          "On Wix, Squarespace, Shopify, WordPress or Webflow there are short steps for each instead: send the emails your form already sends to your Postbox address, with the reply-to set to the visitor. Each one arrives as a conversation with the visitor, so your reply goes to them.",
         ],
       },
       {
@@ -199,8 +230,9 @@ export const GUIDES: Guide[] = [
       },
       {
         q: "I do not edit my own website. Can I still use it?",
-        a: "Yes. Send the instructions to whoever looks after your website, or forward the emails your form already sends to your Postbox address.",
+        a: "Yes. Send the instructions to whoever looks after your website, or send the emails your form already sends to your Postbox address, with the reply-to set to the visitor.",
       },
+      SITE_BUILDER,
       {
         q: "How long does it take to set up?",
         a: "Once your inbox is ready, connecting the form usually takes a few minutes. Send yourself a test message to see it arrive.",
@@ -234,15 +266,15 @@ export const GUIDES: Guide[] = [
         ],
       },
       {
-        heading: "Why only people who signed up",
+        heading: "Why only people who said yes",
         paragraphs: [
-          "Nobody can be added to a Postbox list by hand or by import. Everyone on it filled in your form themselves. That is what keeps newsletters out of spam folders, and it means you can show any customer exactly why they are on your list.",
+          "Nobody can be added to a Postbox list by hand. Everyone on it filled in your form, or agreed to hear from you in the tool you used before. That is what keeps newsletters out of spam folders, and it means you can show any customer why they are on your list.",
         ],
       },
       {
         heading: "Bringing the list you already have",
         paragraphs: [
-          "Send your current list one last email from your old tool, with a link to your Postbox signup page. Everyone who signs up joins your new list with a record that they asked to.",
+          "Upload the CSV file your old tool exports, or your own spreadsheet. Only the people it says agreed to hear from you are added, anyone who unsubscribed is left out, and nobody is emailed when they arrive.",
         ],
       },
       {
@@ -259,8 +291,9 @@ export const GUIDES: Guide[] = [
     faq: [
       {
         q: "Can I import my mailing list?",
-        a: "No, by design. Invite your current list to sign up again instead: everyone who does arrives with their own consent record.",
+        a: IMPORT_FILE_LINE,
       },
+      IMPORT_UNSUBSCRIBED,
       {
         q: "Is it built for UK rules on marketing email?",
         a: "It keeps the records those rules expect: who signed up, when, and where. Every newsletter carries an unsubscribe link and your postal address. Whether your content is compliant is still up to you.",
@@ -459,7 +492,7 @@ export const GUIDES: Guide[] = [
         },
         {
           label: "Importing a list",
-          postbox: "No: subscribers sign up themselves",
+          postbox: "Yes, from a CSV file, keeping only people who agreed",
           them: "Yes",
         },
       ],
@@ -482,8 +515,9 @@ export const GUIDES: Guide[] = [
     faq: [
       {
         q: "Can I bring my Mailchimp list?",
-        a: "Not by importing it. Send your list one last email from Mailchimp with a link to your Postbox signup page, and everyone who signs up joins with their own consent record.",
+        a: `Yes. Export your audience from Mailchimp and upload the subscribed file under Newsletter, then People, then Import. Only people Mailchimp lists as subscribed are added, up to ${SELF_SERVE_IMPORT_MAX.toLocaleString("en-GB")} at a time, and nobody is emailed when they arrive.`,
       },
+      IMPORT_UNSUBSCRIBED,
       {
         q: "Does Postbox have email templates?",
         a: "It has one clean layout that works in every inbox, with a header image and a grid of products. There is no drag-and-drop designer.",
@@ -611,6 +645,10 @@ export const GUIDES: Guide[] = [
         q: "Does it work with Outlook, Microsoft 365 or Gmail?",
         a: "Yes. Keep your email where it is and forward your info@ or support@ address to Postbox. Microsoft 365 blocks forwarding to outside addresses until your administrator allows it for that mailbox.",
       },
+      SITE_BUILDER,
+      IMPORT_FROM_TOOLS,
+      IMPORT_UNSUBSCRIBED,
+      IMPORT_NO_WELCOME,
       {
         q: "Is Postbox a help desk?",
         a: "It is a simpler shared inbox. There is no live chat, no help-centre articles and no rules that hand conversations to particular people. It suits small teams who want one place to answer customers, with newsletters included.",

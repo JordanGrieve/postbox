@@ -12,6 +12,13 @@ import type { TicketSource, TicketStatus } from "@/db/schema";
  */
 export type InboxView = "inbox" | "closed";
 
+/**
+ * What a note server action answers (app/(dashboard)/tickets/[id]/
+ * note-actions.ts). Since 28 Nov 2026: they returned nothing, so a refused
+ * note simply vanished from the box with no word said.
+ */
+export type NoteResult = { ok: true } | { ok: false; error: string };
+
 /** One internal note about a contact, as the rail renders it. */
 export type ContactNoteDTO = {
   id: number;

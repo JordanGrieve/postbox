@@ -792,6 +792,29 @@
   margin: 0 0 8px;
 }
 
+/*
+  One website builder's steps (lib/form-platforms.ts), as a numbered list
+  under the builder picker. Same ink, size and measure as .sti-help; the
+  numbers are the list's own, so a screen reader hears "1 of 4".
+*/
+.sti-steps {
+  max-width: 46ch;
+  margin: 0 0 14px;
+  padding-left: 1.4em;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  color: var(--muted-2);
+}
+
+.sti-steps li + li {
+  margin-top: 6px;
+}
+
+.sti-steps li::marker {
+  font-weight: 700;
+  color: var(--text-2);
+}
+
 /* A subhead inside a section — "Paste this form" / "Or link to it". */
 .sti-sub-title {
   margin: 0 0 6px;

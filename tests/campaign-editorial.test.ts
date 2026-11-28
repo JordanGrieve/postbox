@@ -108,7 +108,8 @@ describe("every layout has a shell of its own", () => {
     for (const key of ["plain", "branded"] as const) {
       const html = render(key).html;
       expect(html, key).toContain("color:#3c372f");
-      expect(html, key).toContain("color:#746d61");
+      // The small print, AAA since 28 Nov 2026 (it was #746d61, 5.12:1).
+      expect(html, key).toContain("color:#57503f");
       expect(html, key).toContain("background:#ffffff");
     }
   });
@@ -123,7 +124,7 @@ describe("the editorial layout", () => {
       canvas — which is not "hard to read", it is a blank message that looks
       exactly like a working one from the sending side.
     */
-    for (const lightInk of ["#3c372f", "#746d61", "#57503f", "#26221d"]) {
+    for (const lightInk of ["#3c372f", "#57503f", "#48423a", "#26221d"]) {
       expect(html, `${lightInk} is light-layout ink on a black canvas`).not.toContain(
         `color:${lightInk}`,
       );

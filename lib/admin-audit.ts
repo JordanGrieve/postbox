@@ -250,6 +250,8 @@ export const OPERATOR_ACTION_KINDS = [
   "operator_replied",
   "operator_campaign_sent",
   "operator_settings_changed",
+  "operator_subscribers_imported",
+  "operator_subscribers_exported",
 ] as const satisfies readonly AdminActionKind[];
 
 export async function operatorActionsForWorkspace(
@@ -340,10 +342,30 @@ export function describeAdminAction(action: AdminActionKind): string {
       return "Scheduled or sent a newsletter";
     case "operator_settings_changed":
       return "Changed a client setting";
+    case "operator_subscribers_imported":
+      return "Imported a subscriber list";
+    case "operator_subscribers_exported":
+      return "Downloaded the subscriber list";
     case "access_request_declined":
       return "Declined a request for access";
     case "bug_report_fixed":
       return "Marked a bug report fixed";
+    // Every kind of outbound mail, not "newsletters": a paused client cannot
+    // answer their customers either, and the label has to say that much.
+    case "workspace_sending_paused":
+      return "Paused all sending from a workspace";
+    case "workspace_sending_resumed":
+      return "Resumed sending from a workspace";
+    case "workspace_trial_extended":
+      return "Extended a trial";
+    case "workspace_plan_comped":
+      return "Gave free access (comped a plan)";
+    case "workspace_returned_to_trial":
+      return "Returned a comped workspace to trial";
+    // The workspace named is the one that LOST its invite; the detail says
+    // which address, and what the operator needed it for.
+    case "invite_withdrawn":
+      return "Withdrew another workspace's teammate invite";
   }
 }
 
@@ -364,6 +386,10 @@ export function isDestructiveAdminAction(action: AdminActionKind): boolean {
   return (
     action === "workspace_deleted" ||
     action === "admin_revoked" ||
-    action === "workspace_key_rotated"
+    action === "workspace_key_rotated" ||
+    // Nothing is deleted, but from that moment every reply the client writes
+    // is refused. Same reasoning as the key rotation above: it belongs with
+    // the entries somebody goes looking for.
+    action === "workspace_sending_paused"
   );
 }

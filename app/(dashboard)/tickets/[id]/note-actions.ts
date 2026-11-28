@@ -7,6 +7,7 @@ import { agents, contactNotes } from "@/db/schema";
 import { resolveViewer } from "@/lib/viewer";
 import { parseId } from "@/lib/ids";
 import { checkNote, normaliseContactEmail } from "@/lib/contact-notes";
+import type { NoteResult } from "@/components/mail/types";
 
 /**
  * Internal notes on a customer.
@@ -57,15 +58,29 @@ async function requireAuthor(): Promise<{
   };
 }
 
-export async function addContactNoteAction(formData: FormData): Promise<void> {
+/*
+  Both actions say what happened (components/mail/types.ts NoteResult). They
+  returned nothing until 28 Nov 2026, and the rail cleared the box on submit
+  either way, so a note refused for its length — or for a session that had
+  ended — was gone without a word.
+*/
+const SIGNED_OUT: NoteResult = {
+  ok: false,
+  error: "Your session has ended. Sign in again, then try once more.",
+};
+
+export async function addContactNoteAction(formData: FormData): Promise<NoteResult> {
   const author = await requireAuthor();
-  if (!author) return;
+  if (!author) return SIGNED_OUT;
 
   const email = normaliseContactEmail(
     String(formData.get("contactEmail") ?? ""),
   );
+  if (!email) {
+    return { ok: false, error: "This customer has no email address to file a note under." };
+  }
   const check = checkNote(String(formData.get("body") ?? ""));
-  if (!email || !check.ok) return;
+  if (!check.ok) return { ok: false, error: check.error };
 
   await db.insert(contactNotes).values({
     workspaceId: author.workspaceId,
@@ -76,16 +91,17 @@ export async function addContactNoteAction(formData: FormData): Promise<void> {
   });
 
   revalidatePath("/tickets", "layout");
+  return { ok: true };
 }
 
 export async function deleteContactNoteAction(
   formData: FormData,
-): Promise<void> {
+): Promise<NoteResult> {
   const author = await requireAuthor();
-  if (!author) return;
+  if (!author) return SIGNED_OUT;
 
   const id = parseId(formData.get("noteId"));
-  if (id === null) return;
+  if (id === null) return { ok: false, error: "That note could not be found." };
 
   // Tenancy inside the statement: an id from another workspace matches no row
   // and deletes nothing.
@@ -99,4 +115,5 @@ export async function deleteContactNoteAction(
     );
 
   revalidatePath("/tickets", "layout");
+  return { ok: true };
 }

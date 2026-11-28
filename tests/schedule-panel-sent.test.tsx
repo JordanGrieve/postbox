@@ -99,10 +99,12 @@ describe("the Recipients card after a send", () => {
     // Desktop journey test, 22 Nov 2026: under "Sent to 1 person" it still
     // said the rows were "all sitting at 'queued'" and that queueing sends
     // nothing by itself.
-    expect(recipients("sent")).not.toContain("sitting at");
+    // Reworded on 28 Nov 2026 ("Nothing is sent until you send it or
+    // schedule it"); the rule is the same.
+    expect(recipients("sent")).not.toContain("Nothing is sent until");
   });
 
   it("keeps it while the campaign is still a draft", () => {
-    expect(recipients("draft")).toContain("sitting at");
+    expect(recipients("draft")).toContain("Nothing is sent until");
   });
 });

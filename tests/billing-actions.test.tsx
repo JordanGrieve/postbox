@@ -51,9 +51,14 @@ describe("CloseWorkspaceRow", () => {
     expect(fetchMock).not.toHaveBeenCalled();
 
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "Closing the shop" } });
+    // The region that will say it went is already here (28 Nov 2026): one
+    // that mounts with its text is often not read out.
+    const regionBefore = screen.getByRole("status");
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Ask us to close it" }));
     });
+    expect(screen.getByRole("status")).toBe(regionBefore);
+    expect(document.activeElement, "focus fell to <body> with the button it was on").not.toBe(document.body);
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("/api/workspace/close-request");

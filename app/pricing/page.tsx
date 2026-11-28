@@ -72,7 +72,7 @@ export default function PricingPage() {
     <div className="home">
       <MarketingNav current="pricing" />
 
-      <main style={{ flex: 1 }}>
+      <main id="main" style={{ flex: 1 }}>
         <section className="home-section home-wrap prc-head">
           <p className="home-kicker">Pricing</p>
           <h1 className="home-h2 prc-title">
@@ -283,7 +283,10 @@ const FAQ = [
   },
   {
     q: "Can I change plan later?",
-    a: "Yes, up or down, whenever you like. If you move down to a plan with fewer seats you will be asked to remove people first, so nobody is signed out by surprise.",
+    // Said as the Team page does it (28 Nov 2026). Nothing asks anyone to
+    // remove people first: everyone stays, and only new invites wait. A trial
+    // of three people choosing Starter is the everyday case of this.
+    a: "Yes, up or down, whenever you like. Moving to a plan with fewer seats signs nobody out: everyone stays, and you can add people again once the team fits the plan.",
   },
   {
     q: "Do I need a card to start?",
@@ -298,7 +301,11 @@ const FAQ = [
       form and its hosted page exist — and every address it brings over
       arrives with its own consent record.
     */
-    a: "Yes, by inviting them rather than importing them. Send your current list one last email from your old tool with a link to your Postbox signup page. Everyone who clicks and confirms joins your new list, with a record that they asked to — which is also why your newsletters land in inboxes rather than spam. Addresses are never imported, because nobody on a Postbox list can be there without having said yes.",
+    /*
+      And again on 28 Nov 2026, when list import shipped: "Addresses are
+      never imported" had become false. The rules are lib/subscriber-import.ts.
+    */
+    a: "Yes. Export it as a CSV file from your old tool, or use your own spreadsheet, and upload it in Postbox. Only the people it says agreed to hear from you are added, anyone who unsubscribed is left out for good, and nobody is emailed when they arrive.",
   },
   {
     q: "Who is behind Postbox?",

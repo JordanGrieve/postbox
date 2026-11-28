@@ -196,8 +196,28 @@ describe("no step claims something that is not true", () => {
     const step = onboardingSteps(none).find((s) => s.id === "test_enquiry");
     expect(step?.title).not.toMatch(/contact form/i);
     // …and the detail still offers both, so it stays actionable.
-    expect(step?.detail).toMatch(/snippet/i);
+    expect(step?.detail).toMatch(/contact form/i);
     expect(step?.detail).toMatch(/forward/i);
+  });
+
+  /*
+   * 28 Nov 2026: the step said "add the snippet to your website" when the
+   * setup page had offered no snippet for months (it is a prompt for an AI
+   * assistant, a builder's own steps, or the form's action), and it said
+   * "email your Postbox address" without saying what that was.
+   */
+  it("the arrival step offers no snippet, and carries the address to email", () => {
+    const address = "bakery-k3f9@inbound.postbox.help";
+    const step = onboardingSteps(none, { inboundEmail: address }).find(
+      (s) => s.id === "test_enquiry",
+    );
+    expect(step?.detail).not.toMatch(/snippet/i);
+    expect(step?.address).toBe(address);
+    // Only the first step carries one.
+    expect(
+      onboardingSteps(none, { inboundEmail: address }).filter((s) => s.address).map((s) => s.id),
+    ).toEqual(["test_enquiry"]);
+    expect(onboardingProgress(none, { inboundEmail: address }).next?.address).toBe(address);
   });
 
   it("ticks the arrival step for mail that came by any route", () => {

@@ -1,6 +1,26 @@
 import Link from "next/link";
+import CopyButton from "@/components/CopyButton";
 import type { OnboardingProgress } from "@/lib/onboarding";
 import "./onboarding.css";
+
+/**
+ * The workspace's own Postbox address inside a step, with a copy button.
+ * Shared with the phone card (OnboardingNext), so the two cannot word or
+ * label it differently.
+ */
+export function StepAddress({ value }: { value: string }) {
+  return (
+    <span className="pbo-address">
+      <span className="pbo-address-value">{value}</span>
+      <CopyButton
+        value={value}
+        label="Copy"
+        ariaLabel="Copy your Postbox address"
+        className="pb-copy pbo-copy"
+      />
+    </span>
+  );
+}
 
 /**
  * The setup checklist, rendered where the "pick a thread" placeholder goes.
@@ -33,8 +53,14 @@ import "./onboarding.css";
  */
 export default function OnboardingChecklist({
   progress,
+  titleAs: Title = "h2",
 }: {
   progress: OnboardingProgress;
+  /**
+   * h1 on /getting-started, where the checklist is the page; h2 in the
+   * inbox's empty pane, under the list's "Inbox".
+   */
+  titleAs?: "h1" | "h2";
 }) {
   const { steps, done, total } = progress;
   const pct = total === 0 ? 100 : Math.round((done / total) * 100);
@@ -46,12 +72,13 @@ export default function OnboardingChecklist({
       data-hide-mobile={undefined}
     >
       <header className="pbo-head">
-        <h2 className="pbo-title" id="pbo-title">
+        <Title className="pbo-title" id="pbo-title">
           Get set up
-        </h2>
+        </Title>
         <p className="pbo-sub">
+          {/* The count, not "Four": a Starter workspace has three. */}
           {done === 0
-            ? "Four short things and your inbox is doing real work."
+            ? `${total} short steps and your inbox is doing real work.`
             : done === total
               ? "That is everything essential done."
               : `${done} of ${total} done.`}
@@ -95,6 +122,7 @@ export default function OnboardingChecklist({
               {!step.done && (
                 <span className="pbo-detail">{step.detail}</span>
               )}
+              {!step.done && step.address && <StepAddress value={step.address} />}
             </span>
 
             {!step.done && (

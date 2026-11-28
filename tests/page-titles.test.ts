@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
-import { TITLE_TEMPLATE, inboxTitle, pageMetadata } from "../lib/page-metadata";
+import { TITLE_TEMPLATE, conversationTitle, inboxTitle, pageMetadata } from "../lib/page-metadata";
 
 /**
  * Every page's title is right once the root template has been applied.
@@ -51,6 +51,23 @@ describe("the title format", () => {
     expect(readFileSync(join(APP, "layout.tsx"), "utf8")).toMatch(/template:\s*TITLE_TEMPLATE/);
     const og = pageMetadata({ path: "/pricing", title: "Pricing", description: "x" }).openGraph as { title: string };
     expect(og.title).toBe("Pricing | Postbox");
+  });
+
+  /*
+    28 Nov 2026 review: every conversation's tab said "Conversation", so ten
+    open tabs read as ten identical pages (2.4.2).
+  */
+  it("names a conversation by its subject and who it is with", () => {
+    expect(conversationTitle({ subject: "Two loaves for Saturday", customerName: "Lesley Calder" })).toBe(
+      "Two loaves for Saturday · Lesley Calder",
+    );
+    const long = conversationTitle({ subject: "x".repeat(90), customerName: "Lesley Calder" });
+    expect(long.endsWith("… · Lesley Calder"), long).toBe(true);
+    expect(conversationTitle(null)).toBe("Conversation");
+    const page = readFileSync(join(APP, "(dashboard)", "tickets", "[id]", "page.tsx"), "utf8");
+    expect(page).toMatch(/export async function generateMetadata/);
+    expect(page).toContain("conversationTitle(");
+    expect(page).not.toMatch(/export const metadata = \{ title: "Conversation" \}/);
   });
 
   it("puts the to-reply count in the inbox tab, and nothing when there is none", () => {

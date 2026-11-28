@@ -36,6 +36,16 @@ describe("one modal", () => {
     expect(files.length).toBeGreaterThan(50);
     const own = files.filter((f) => {
       if (f.replace(/\\/g, "/") === "components/Modal.tsx") return false;
+      /*
+        The contact panel, named and justified (28 Nov 2026). It is ONE
+        element that is a column beside the thread above 1180px and a sheet
+        over it below, so it cannot be a <dialog>: showModal() would make
+        the column modal on a desktop. Below 1180px it takes the dialog role
+        and the drawer's focus handling (lib/modal-focus.ts) instead; it is
+        not a modal anyone opens with a button and content, which is what
+        this guard is keeping on the shared component.
+      */
+      if (f.replace(/\\/g, "/") === "components/mail/ContactRail.tsx") return false;
       // Code only: the shared modal's history is told in comments.
       const src = read(f).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
       return /<dialog\b/.test(src) || /role=\{?["'`]dialog/.test(src) || /aria-modal/.test(src);

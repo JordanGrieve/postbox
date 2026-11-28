@@ -38,7 +38,7 @@ export type CampaignTemplate = {
    * Only "Launch" sets one. Its copy is written for the editorial layout —
    * an opening line that becomes a headline, a stacked detail block, no
    * greeting — and handing that body to the plain layout would produce a
-   * letter that starts by shouting. The two copy-only presets stay layout
+   * letter that starts by shouting. The copy-only presets stay layout
    * agnostic, because their shape works in any of the three.
    */
   templateKey?: TemplateKey;
@@ -105,6 +105,127 @@ export const CAMPAIGN_TEMPLATES: CampaignTemplate[] = [
       "Launching\n[Date]\n[Time]",
       "",
       "[Where to get it — a link, or the shop's opening time.]",
+    ].join("\n"),
+  },
+  /**
+   * ── THE EVERYDAY SEVEN ──
+   * Added 28 Nov 2026 for the January beta, when the question was "do we
+   * have enough newsletter templates for them?" and the answer was three.
+   * These are the emails a small shop, café or salon actually sends in a
+   * year, in roughly the order they send them most: something on offer, a
+   * monthly round-up, an event, a change they have to tell people about,
+   * a restock, a seasonal note, and a thank-you that asks for a review.
+   *
+   * Each follows the same rule as the two above it: every slot names the
+   * decision the author has to make, so none of them reads as finished
+   * prose and the readiness checklist catches any slot left in. All are
+   * layout agnostic — their shape works in plain, branded or editorial.
+   */
+  {
+    key: "offer",
+    name: "Offer",
+    description: "A sale, a discount code, or something free for a while.",
+    subject: "[The offer, in a few words] — until [end date]",
+    body: [
+      "Hi {first_name},",
+      "",
+      "[The offer in one sentence: what is cheaper or free, and by how much.]",
+      "",
+      "[How to get it — a code to use at the till or checkout, or a link.]",
+      "",
+      "[When it ends, and anything it does not cover.]",
+    ].join("\n"),
+  },
+  {
+    key: "roundup",
+    name: "News roundup",
+    description: "A regular update: a few short pieces of news in one email.",
+    subject: "[Month] at {company}",
+    body: [
+      "Hi {first_name},",
+      "",
+      "[One line to open: what kind of month it has been.]",
+      "",
+      "[First piece of news, in two sentences.]",
+      "",
+      "[Second piece of news, in two sentences.]",
+      "",
+      "[What is coming next month, or one thing you would like them to do.]",
+    ].join("\n"),
+  },
+  {
+    key: "event",
+    name: "Event",
+    description: "An evening, a class, a tasting or an open day people can come to.",
+    subject: "[Event name] — [date]",
+    body: [
+      "Hi {first_name},",
+      "",
+      "[What the event is and who it is for, in one sentence.]",
+      "",
+      "[Date]\n[Time]\n[Where]",
+      "",
+      "[How to book or reply, how many places there are, and whether it costs anything.]",
+    ].join("\n"),
+  },
+  {
+    key: "notice",
+    name: "Notice",
+    description: "Something has changed: opening hours, prices, a move, or a closure.",
+    subject: "[What is changing] from [date]",
+    body: [
+      "Hi {first_name},",
+      "",
+      "[What is changing, in one sentence.]",
+      "",
+      "[When it starts, and how long it lasts if it is not for good.]",
+      "",
+      "[What they need to do, if anything — or a line to say nothing else changes.]",
+    ].join("\n"),
+  },
+  {
+    key: "back_in_stock",
+    name: "Back in stock",
+    description: "Something people asked for is available again.",
+    subject: "[The item] is back",
+    body: [
+      "Hi {first_name},",
+      "",
+      "[What is back, in one sentence. Name the thing.]",
+      "",
+      "[How many there are, or how long they are likely to last.]",
+      "",
+      "[Where to get it — a link, or when the shop is open.]",
+    ].join("\n"),
+  },
+  {
+    key: "seasonal",
+    name: "Seasonal",
+    description: "Christmas, summer, a holiday weekend: what the season means here.",
+    subject: "[The season] at {company}",
+    body: [
+      "Hi {first_name},",
+      "",
+      "[One or two sentences on what is special this season.]",
+      "",
+      "[Holiday opening times, or the last date to order in time.]",
+      "",
+      "[One thing you would like them to do, with the link next to it.]",
+    ].join("\n"),
+  },
+  {
+    key: "thank_you",
+    name: "Thank you",
+    description: "Thank your customers, and ask them for a review.",
+    subject: "Thank you from {company}",
+    body: [
+      "Hi {first_name},",
+      "",
+      "[A sentence of thanks — for a year, a milestone, or simply for coming in.]",
+      "",
+      "[If you would like a review, ask here and put the link next to it.]",
+      "",
+      "[A last line, signed by a real person if you can.]",
     ].join("\n"),
   },
 ];

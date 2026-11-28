@@ -24,7 +24,7 @@ export default function SubscribeLayout({
       <header className="s-header">
         <PostboxLockup size={30} fontSize="1.125rem" color="var(--ink)" />
       </header>
-      <main className="s-main">{children}</main>
+      <main className="s-main" id="main">{children}</main>
     </div>
   );
 }

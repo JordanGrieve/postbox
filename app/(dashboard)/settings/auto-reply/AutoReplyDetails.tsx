@@ -20,7 +20,8 @@ import {
 } from "@/lib/business-hours";
 // Not "@/lib/tickets": that reaches lib/config, which is server-only.
 import { previewText } from "@/lib/ticket-format";
-import { EditorActions, SettingRow, escapeCloses, useSave, type Done } from "../SettingRow";
+import { EditorActions, SettingRow, escapeCloses, useFieldError, useSave, type Done } from "../SettingRow";
+import LiveRegion from "@/components/LiveRegion";
 
 /**
  * Settings → Auto-reply, read-then-Change (20 Nov 2026 design).
@@ -165,11 +166,9 @@ export default function AutoReplyDetails({
               Customers won’t get an automatic reply until you turn it on.
             </p>
           )}
-          {toggle.error && (
-            <p className="stg-identity-warn stg-biz-error" role="alert">
-              {toggle.error}
-            </p>
-          )}
+          <LiveRegion kind="alert" className="stg-identity-warn stg-biz-error">
+            {toggle.error}
+          </LiveRegion>
         </div>
         <button
           type="button"
@@ -350,6 +349,9 @@ function SendToEditor({
 }) {
   const [choice, setChoice] = useState(value);
   const { save, saving, error } = useAutoReplySave(onSaved);
+  // Radios: a refusal is about the choice as a whole, so focus goes to the
+  // message rather than to one option.
+  const { errorId } = useFieldError(error);
   const name = useId();
 
   async function submit(e: React.FormEvent) {
@@ -385,7 +387,7 @@ function SendToEditor({
           </div>
         ))}
       </fieldset>
-      <EditorActions saving={saving} onCancel={() => done(false)} error={error} />
+      <EditorActions saving={saving} onCancel={() => done(false)} error={error} errorId={errorId} />
     </form>
   );
 }
@@ -409,6 +411,9 @@ function HoursEditor({
   const [zone, setZone] = useState(timezone);
   const zones = useMemo(() => timeZones(), []);
   const { save, saving, error } = useAutoReplySave(onSaved);
+  // The route's refusals here are about the hours (closing before opening),
+  // so the two times carry the error and the first takes focus.
+  const { errorId, fieldProps } = useFieldError(error);
 
   // Monday first, as people read a week.
   const order = [1, 2, 3, 4, 5, 6, 0];
@@ -449,8 +454,10 @@ function HoursEditor({
           <span className="stg-field-label">Opens</span>
           <input
             type="time"
+            name="opens"
             className="stg-input"
             value={start}
+            {...fieldProps}
             onChange={(e) => setStart(e.target.value)}
             onKeyDown={escapeCloses(done)}
           />
@@ -459,8 +466,10 @@ function HoursEditor({
           <span className="stg-field-label">Closes</span>
           <input
             type="time"
+            name="closes"
             className="stg-input"
             value={end}
+            {...fieldProps}
             onChange={(e) => setEnd(e.target.value)}
             onKeyDown={escapeCloses(done)}
           />
@@ -481,7 +490,7 @@ function HoursEditor({
           ))}
         </select>
       </label>
-      <EditorActions saving={saving} onCancel={() => done(false)} error={error} />
+      <EditorActions saving={saving} onCancel={() => done(false)} error={error} errorId={errorId} />
     </form>
   );
 }
@@ -537,6 +546,8 @@ function MessageEditor({
   const last = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const { save, saving, error } = useAutoReplySave(onSaved);
   const blank = !s.trim() || !b.trim();
+  const blankId = useId();
+  const { errorId, fieldProps } = useFieldError(error, blank ? blankId : undefined);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -550,10 +561,16 @@ function MessageEditor({
       <label className="stg-field">
         <span className="stg-field-label">Subject</span>
         <input
+          type="text"
           className="stg-input"
+          name="subject"
+          autoComplete="off"
+          required
           value={s}
           maxLength={200}
           autoFocus
+          {...fieldProps}
+          aria-invalid={!s.trim() || error ? true : undefined}
           onFocus={(e) => (last.current = e.currentTarget)}
           onChange={(e) => setS(e.target.value)}
           onKeyDown={escapeCloses(done)}
@@ -563,18 +580,28 @@ function MessageEditor({
         <span className="stg-field-label">Message</span>
         <textarea
           className="stg-input stg-textarea"
+          name="body"
+          required
           rows={8}
           maxLength={5000}
           value={b}
+          {...fieldProps}
+          aria-invalid={!b.trim() || error ? true : undefined}
           onFocus={(e) => (last.current = e.currentTarget)}
           onChange={(e) => setB(e.target.value)}
           onKeyDown={escapeCloses(done)}
         />
       </label>
       {blank && (
-        <span className="stg-field-hint">It needs a subject and a message.</span>
+        <span className="stg-field-hint" id={blankId}>It needs a subject and a message.</span>
       )}
-      <EditorActions saving={saving} canSave={!blank} onCancel={() => done(false)} error={error} />
+      <EditorActions
+        saving={saving}
+        canSave={!blank}
+        onCancel={() => done(false)}
+        error={error}
+        errorId={errorId}
+      />
     </form>
   );
 }
@@ -594,6 +621,7 @@ function ClosedEditor({
   const ref = useRef<HTMLTextAreaElement>(null);
   const { save, saving, error } = useAutoReplySave(onSaved);
   const hintId = useId();
+  const { errorId, fieldProps } = useFieldError(error, hintId);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -611,8 +639,9 @@ function ClosedEditor({
         rows={6}
         maxLength={5000}
         autoFocus
+        name="outOfHoursBody"
         aria-labelledby={labelId}
-        aria-describedby={hintId}
+        {...fieldProps}
         placeholder="Leave empty to send the same message at all hours."
         value={b}
         onChange={(e) => setB(e.target.value)}
@@ -630,7 +659,7 @@ function ClosedEditor({
           Use a suggested message
         </button>
       )}
-      <EditorActions saving={saving} onCancel={() => done(false)} error={error} />
+      <EditorActions saving={saving} onCancel={() => done(false)} error={error} errorId={errorId} />
     </form>
   );
 }
@@ -648,6 +677,7 @@ function TeammateEditor({
 }) {
   const [choice, setChoice] = useState(skip);
   const { save, saving, error } = useAutoReplySave(onSaved);
+  const { errorId } = useFieldError(error);
   const name = useId();
 
   async function submit(e: React.FormEvent) {
@@ -676,7 +706,7 @@ function TeammateEditor({
           </label>
         ))}
       </fieldset>
-      <EditorActions saving={saving} onCancel={() => done(false)} error={error} />
+      <EditorActions saving={saving} onCancel={() => done(false)} error={error} errorId={errorId} />
     </form>
   );
 }

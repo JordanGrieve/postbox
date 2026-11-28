@@ -87,6 +87,13 @@ export async function POST() {
 
   if (result.sent) return json({ ok: true, sent: true, to });
 
+  // The workspace may not send at all right now (a pause, an ended trial, a
+  // spent allowance or day). The gate's own wording, which names what the
+  // account holder can do, rather than a second copy of it here.
+  if (result.reason === "not_allowed") {
+    return json({ ok: true, sent: false, reason: result.reason, message: result.message });
+  }
+
   // The provider's raw error goes to the log, not the browser (21 Nov 2026):
   // the reason above says what kind of failure it was, and the raw text can
   // name our sending account or configuration.

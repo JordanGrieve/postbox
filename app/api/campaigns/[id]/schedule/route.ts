@@ -3,6 +3,7 @@ import { json } from "@/lib/http";
 import { parseId } from "@/lib/ids";
 import { activeWorkspace } from "@/lib/viewer";
 import { recordOperatorAction } from "@/lib/operator-actions";
+import { outboundStatus } from "@/lib/outbound-gate-store";
 import { cancelCampaignSchedule, getCampaign, scheduleCampaign } from "@/lib/campaign-send";
 import { parseScheduleTime } from "@/lib/campaign-schedule";
 import { mailableSender } from "@/lib/newsletter";
@@ -121,6 +122,20 @@ export async function POST(
 
   // A Postbox operator arming or sending as the client is recorded first, or
   // refused (lib/operator-actions.ts).
+  /*
+    Postbox has paused this workspace's sending: say so now, rather than arm a
+    campaign the send loop will refuse batch after batch while the composer
+    shows it as scheduled. Only the pause is refused HERE. Billing and the
+    monthly allowance stay the send loop's to enforce (sendCampaignBatch asks
+    the same gate), because a campaign armed for next week may well be
+    sendable by then, and the composer already explains those from the
+    campaign's health.
+  */
+  const gate = await outboundStatus(workspace.id, "campaign");
+  if (!gate.ok && gate.refusal.reason === "paused") {
+    return json({ error: gate.message }, { status: gate.status });
+  }
+
   const unrecorded = await recordOperatorAction(
     "operator_campaign_sent",
     `Scheduled campaign #${campaignId} for ${when.when.toISOString()}`,
@@ -139,7 +154,7 @@ export async function POST(
       return json(
         {
           error:
-            "This campaign has no queued recipients. Queue them first — a campaign with an empty audience would be marked sent without reaching anyone.",
+            "Nobody has been added to this newsletter yet. Press “Add your subscribers” under Who gets it, then schedule it.",
         },
         { status: 409 },
       );

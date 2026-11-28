@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
+import LiveRegion from "@/components/LiveRegion";
 
 /**
  * Lets somebody put the setup checklist away for good.
@@ -44,22 +45,37 @@ function subscribe(onChange: () => void): () => void {
   return () => window.removeEventListener("storage", onChange);
 }
 
+function readDismissed(): boolean {
+  try {
+    return window.localStorage.getItem(STORAGE_KEY) === "1";
+  } catch {
+    // Private browsing, or storage switched off. Showing the checklist is
+    // the safe failure — the worst case is somebody dismisses it twice.
+    return false;
+  }
+}
+
+/** Write the choice, and tell this tab: setItem does not fire `storage` here. */
+function writeDismissed(dismissed: boolean): void {
+  try {
+    if (dismissed) window.localStorage.setItem(STORAGE_KEY, "1");
+    else window.localStorage.removeItem(STORAGE_KEY);
+    window.dispatchEvent(new StorageEvent("storage", { key: STORAGE_KEY }));
+  } catch {
+    // Unable to REMEMBER the choice is not a reason to refuse to act on it —
+    // but with storage unavailable the re-read finds nothing, so the list
+    // stays. Accepted: storage being off is rare, and a local state that
+    // disagrees with every other surface is worse.
+  }
+}
+
 export default function OnboardingDismiss({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const getSnapshot = useCallback(() => {
-    try {
-      return window.localStorage.getItem(STORAGE_KEY) === "1";
-    } catch {
-      // Private browsing, or storage switched off. Showing the checklist is
-      // the safe failure — the worst case is somebody dismisses it twice.
-      return false;
-    }
-  }, []);
-
-  const hidden = useSyncExternalStore(subscribe, getSnapshot, () => true);
+  // readDismissed is module-level, so it is already a stable snapshot getter.
+  const hidden = useSyncExternalStore(subscribe, readDismissed, () => true);
   if (hidden) return null;
 
   return (
@@ -68,28 +84,57 @@ export default function OnboardingDismiss({
       <button
         type="button"
         className="pbo-dismiss"
-        onClick={() => {
-          try {
-            window.localStorage.setItem(STORAGE_KEY, "1");
-            // setItem does not fire `storage` in the tab that wrote it.
-            window.dispatchEvent(
-              new StorageEvent("storage", { key: STORAGE_KEY }),
-            );
-          } catch {
-            // Unable to REMEMBER the choice is not a reason to refuse to act
-            // on it — but with storage unavailable the re-read finds nothing,
-            // so the list stays. Accepted: storage being off is rare, and a
-            // local state that disagrees with every other surface is worse.
-          }
-        }}
+        onClick={() => writeDismissed(true)}
       >
         {/*
           "Don't show this again", not "Dismiss". Dismiss suggests it comes
-          back, and this does not — saying so is the difference between a
-          control somebody trusts and one they press twice to check.
+          back by itself, and this does not — saying so is the difference
+          between a control somebody trusts and one they press twice to
+          check. It can be brought back on purpose: /getting-started, from
+          the account menu, has OnboardingRestore below.
         */}
         Don&rsquo;t show this again
       </button>
+    </>
+  );
+}
+
+/**
+ * The way back from "Don't show this again", on /getting-started.
+ *
+ * Until 28 Nov 2026 the dismissal was permanent in that browser: nothing
+ * anywhere could bring the checklist back. Renders only while it is
+ * dismissed here. Pressing it puts the checklist back in the inbox and says
+ * so through a region that was already on the page, because the button
+ * itself disappears the moment it has worked.
+ */
+export function OnboardingRestore() {
+  // Server snapshot "not dismissed": nothing is drawn until the browser has
+  // said otherwise, so the button never flashes for people who never hid it.
+  const dismissed = useSyncExternalStore(subscribe, readDismissed, () => false);
+  const [restored, setRestored] = useState(false);
+  // The button unmounts once it has worked; focus goes to the message rather
+  // than falling to <body>.
+  const said = useRef<HTMLElement>(null);
+
+  return (
+    <>
+      {dismissed && (
+        <button
+          type="button"
+          className="stg-button stg-button--secondary pbo-restore"
+          onClick={() => {
+            writeDismissed(false);
+            setRestored(true);
+            requestAnimationFrame(() => said.current?.focus());
+          }}
+        >
+          Show these steps in my inbox again
+        </button>
+      )}
+      <LiveRegion className="pbo-restored" ref={said} focusable>
+        {restored && !dismissed ? "These steps will show in your inbox again." : null}
+      </LiveRegion>
     </>
   );
 }

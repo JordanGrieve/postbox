@@ -7,6 +7,7 @@ import {
   contrastRatio,
   darkenToContrast,
   MIN_CONTRAST,
+  AAA_CONTRAST,
 } from "../lib/email-colour";
 import { PALETTES, emailAccent } from "../lib/newsletter";
 
@@ -209,8 +210,8 @@ describe("the fixed colours in the email clear AA on the grounds they sit on", (
         const ratio = contrastRatio(fg!, parseHex(ground)!);
         expect(
           ratio,
-          `${literal} measures ${ratio.toFixed(2)}:1 on ${ground} — the email's body text is 12-14px, so AA needs ${MIN_CONTRAST}`,
-        ).toBeGreaterThanOrEqual(MIN_CONTRAST);
+          `${literal} measures ${ratio.toFixed(2)}:1 on ${ground} — the email's body text is 12-14px, so AAA needs ${AAA_CONTRAST}`,
+        ).toBeGreaterThanOrEqual(AAA_CONTRAST);
       }
     });
   }
@@ -237,10 +238,16 @@ describe("the fixed colours in the email clear AA on the grounds they sit on", (
  *    black, which is what this number is here to prevent.
  */
 describe("every palette's ink clears its bar on its own ground", () => {
+  /*
+    AAA in every layout since 28 Nov 2026. The light bar was AA, for the
+    reason given above; the product's bar is AAA (STYLE-GUIDE.md §1), and
+    the light small print (#746d61, 5.12:1) and links were the last of it
+    under 7:1. Retuned deliberately, as that note asked.
+  */
   const BARS: Record<keyof typeof PALETTES, number> = {
-    plain: MIN_CONTRAST,
-    branded: MIN_CONTRAST,
-    editorial: 7,
+    plain: AAA_CONTRAST,
+    branded: AAA_CONTRAST,
+    editorial: AAA_CONTRAST,
   };
 
   it("there are palettes to measure", () => {
@@ -293,7 +300,7 @@ describe("every palette's ink clears its bar on its own ground", () => {
       );
       // And the palette's own bar is the one the rest of its ink is held to,
       // so a layout cannot quietly exempt its links from it.
-      expect(palette.accentMin).toBeGreaterThanOrEqual(bar === 7 ? 7 : MIN_CONTRAST);
+      expect(palette.accentMin).toBeGreaterThanOrEqual(bar);
     });
   }
 });
@@ -320,30 +327,43 @@ describe("every palette's ink clears its bar on its own ground", () => {
 describe("every pairing in the invite email clears AA", () => {
   const source = readFileSync(join(process.cwd(), "lib/email.ts"), "utf8");
 
+  // AAA since 28 Nov 2026 (the product's bar): 7:1, or 4.5 for large text.
   const PAIRINGS: { fg: string; bg: string; what: string; large?: boolean }[] = [
     { fg: "#26221d", bg: "#ffffff", what: "the heading and the bold business name" },
-    { fg: "#5f594f", bg: "#ffffff", what: "the body copy at 14.5px" },
-    { fg: "#ab441f", bg: "#f9e7de", what: "the inbox address chip at 14px" },
-    { fg: "#ffffff", bg: "#c14d2a", what: "the Set up your inbox button at 15px" },
-    { fg: "#746d61", bg: "#ffffff", what: "reply to this email, at 13px" },
-    { fg: "#746d61", bg: "#faf8f4", what: "the Postbox footer line at 12px" },
+    { fg: "#4a443b", bg: "#ffffff", what: "the body copy at 14.5px" },
+    { fg: "#174a33", bg: "#e4eee8", what: "the inbox address chip at 14px" },
+    { fg: "#ffffff", bg: "#174a33", what: "the Set up your inbox button at 15px" },
+    { fg: "#57503f", bg: "#ffffff", what: "reply to this email, at 13px" },
+    { fg: "#57503f", bg: "#faf8f4", what: "the Postbox footer line at 12px" },
   ];
 
   for (const { fg, bg, what, large } of PAIRINGS) {
     it(`${fg} on ${bg} — ${what}`, () => {
-      // Both halves must still exist, or this is measuring a pairing the
-      // template no longer has.
-      expect(source, `${fg} is no longer in lib/email.ts`).toContain(fg);
-      expect(source, `${bg} is no longer in lib/email.ts`).toContain(bg);
+      // Both halves must still exist IN THE MARKUP, or this is measuring a
+      // pairing the template no longer has. As a style value, not anywhere in
+      // the file: the header comment quotes retired colours by name.
+      expect(source, `${fg} is no longer painted in lib/email.ts`).toMatch(new RegExp(`(?:color|background):${fg}`));
+      expect(source, `${bg} is no longer painted in lib/email.ts`).toMatch(new RegExp(`(?:color|background):${bg}`));
 
       const ratio = contrastRatio(parseHex(fg)!, parseHex(bg)!);
-      const need = large ? 3 : MIN_CONTRAST;
+      const need = large ? 4.5 : AAA_CONTRAST;
       expect(
         ratio,
         `${fg} on ${bg} measures ${ratio.toFixed(2)}:1 — ${what} needs ${need}`,
       ).toBeGreaterThanOrEqual(need);
     });
   }
+
+  it("has a head, a title and a language (28 Nov 2026: it had none of the three)", () => {
+    // The invite and the trial notices share one layout since 28 Nov 2026.
+    const start = source.indexOf("function clientEmailHtml(");
+    const html = source.slice(start, source.indexOf("\n}\n", start));
+    expect(start, "clientEmailHtml not found").toBeGreaterThan(0);
+    expect(source).toMatch(/function inviteHtml\([\s\S]*?return clientEmailHtml\(/);
+    expect(html).toContain('<html lang="${EMAIL_LANG}">');
+    expect(html).toContain('<meta charset="utf-8" />');
+    expect(html).toMatch(/<title>[^<]+<\/title>/);
+  });
 
   it("the table still covers every colour the template uses", () => {
     /*

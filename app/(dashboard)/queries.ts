@@ -9,7 +9,7 @@ import {
   type TicketSource,
   type TicketStatus,
 } from "@/db/schema";
-import { TICKETS_PAGE_SIZE } from "@/lib/data";
+import { TICKETS_PAGE_SIZE, getTicket } from "@/lib/data";
 import { previewText, relativeTime } from "@/lib/tickets";
 import type { ContactNoteDTO, InboxView, MailRow } from "@/components/mail/types";
 
@@ -83,6 +83,14 @@ export type MailCounts = {
   /** Done: closed conversations. */
   closed: number;
 };
+
+/**
+ * One conversation, cached per request: the tab title
+ * (tickets/[id]/page.tsx generateMetadata) and the thread slot both read it,
+ * and the title should not cost a second round trip. getTicket itself
+ * scopes by workspace.
+ */
+export const ticketForView = cache(getTicket);
 
 /**
  * Both tab counts in one round trip. Cached per request: the dashboard layout

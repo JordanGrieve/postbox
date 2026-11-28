@@ -3,11 +3,17 @@ import type { WorkspaceSummary } from "@/lib/data";
 import type { ImpersonationSessionRow as ImpersonationSession } from "@/lib/impersonation";
 import type { ImpersonationReadRow } from "@/lib/impersonation-reads";
 import { sessionState, type SessionState } from "@/lib/impersonation-view";
-import { trialEndsAt } from "@/lib/trial";
+import { TRIAL_EXTENSIONS, trialEndsAt, type TrialExtension } from "@/lib/trial";
+import { PLANS } from "@/lib/pricing";
 import { billingState, describePlan } from "./billing-rollup";
 import type { WorkspaceUsage } from "./queries";
 import {
+  compPlanAction,
   deleteClientAction,
+  extendTrialAction,
+  pauseSendingAction,
+  resumeSendingAction,
+  returnToTrialAction,
   rotateKeyAction,
   setOptInAction,
   resendInviteAction,
@@ -20,6 +26,7 @@ import {
   formatDuration,
   hrefFor,
   END_LABEL,
+  Pill,
   StatusPill,
   type AdminQuery,
 } from "./ui";
@@ -104,7 +111,7 @@ export function RotateKeyPanel({ target }: { target: WorkspaceSummary }) {
         The current key stops working <b>immediately</b>. Every contact form and
         newsletter signup on their website is posting with it, so their site
         stops reaching Postbox — quietly, with no error a visitor can see —
-        until someone re-installs the snippet from their Install page.{" "}
+        until someone updates each form&apos;s address from their Setup steps page.{" "}
         <b>Arrange that first.</b> Only rotate if the key is being abused; it
         cannot read any of their data, so a key on its own is not a leak. To
         confirm, type the workspace name exactly: <b>{target.name}</b>
@@ -127,6 +134,154 @@ export function RotateKeyPanel({ target }: { target: WorkspaceSummary }) {
           Cancel
         </Link>
       </form>
+    </div>
+  );
+}
+
+/**
+ * Pause or resume ALL of one workspace's outbound mail (pauseSendingAction).
+ *
+ * The state is the first thing in the card, in the risk pill, because an
+ * operator opening a paused client must not have to infer it from which
+ * button is showing. The reason they gave is shown back to them here — and
+ * only here; the client sees a fixed notice.
+ */
+export function SendingPanel({ account }: { account: WorkspaceSummary }) {
+  const paused = account.sendingPausedAt;
+  const field = `pba-pause-${account.id}`;
+  return (
+    <div className="pba-card">
+      <div className="pba-card-head">
+        <h2 className="pba-card-title">Sending</h2>
+        {paused ? (
+          <Pill tone="risk">Paused since {formatDateTime(paused)}</Pill>
+        ) : (
+          <Pill tone="ok">On</Pill>
+        )}
+      </div>
+      {paused && account.sendingPausedReason && (
+        <p className="pba-log-entry">{account.sendingPausedReason}</p>
+      )}
+      <form
+        action={paused ? resumeSendingAction : pauseSendingAction}
+        className="pba-impersonate"
+      >
+        <input type="hidden" name="workspaceId" value={account.id} />
+        <label htmlFor={field} className="pba-field-label">
+          {paused ? "Why are you resuming it?" : "Why are you pausing it?"}{" "}
+          <span className="pba-field-hint">Required, recorded in the action log</span>
+        </label>
+        <input
+          id={field}
+          type="text"
+          name="reason"
+          required
+          maxLength={500}
+          autoComplete="off"
+          className="pba-input pba-input-lg"
+        />
+        <button
+          type="submit"
+          className={`pba-btn pba-btn-block${paused ? "" : " pba-btn-danger"}`}
+        >
+          {paused ? "Resume sending" : "Pause all sending"}
+        </button>
+      </form>
+    </div>
+  );
+}
+
+const EXTENSION_LABEL: Record<TrialExtension, string> = {
+  7: "7 more days",
+  14: "14 more days",
+  30: "30 more days",
+  restart: "Restart the trial today",
+};
+
+/**
+ * Extend a trial, comp a plan, or end a comp (lib/trial-controls.ts).
+ *
+ * What is offered follows the billing state, and a workspace paying through
+ * Stripe is offered nothing: its plan is Stripe's, and the actions refuse it
+ * anyway.
+ */
+export function TrialPlanPanel({
+  account,
+  now,
+}: {
+  account: WorkspaceSummary;
+  now: Date;
+}) {
+  const state = billingState(account, now);
+  const viaStripe = account.stripeSubscriptionId !== null;
+  const extendField = `pba-extend-${account.id}`;
+  const compField = `pba-comp-${account.id}`;
+  // A comped workspace can move between paid plans; offering the one it is
+  // already on would be a button that refuses.
+  const compable = PLANS.filter((p) => p.id !== account.plan);
+
+  return (
+    <div className="pba-card">
+      <div className="pba-card-head">
+        <h2 className="pba-card-title">Trial and plan</h2>
+      </div>
+      {viaStripe ? (
+        <p className="pba-log-entry">Paid through Stripe. Change the plan there.</p>
+      ) : (
+        <div className="pba-modal-actions">
+          {state === "trial" && (
+            <form action={extendTrialAction} className="pba-impersonate">
+              <input type="hidden" name="workspaceId" value={account.id} />
+              <label htmlFor={extendField} className="pba-field-label">
+                Extend the trial{" "}
+                <span className="pba-field-hint">
+                  Ends {formatDate(trialEndsAt(account.trialStartedAt))}
+                </span>
+              </label>
+              <select
+                id={extendField}
+                name="extension"
+                className="pba-input pba-input-lg"
+                defaultValue="14"
+              >
+                {[...TRIAL_EXTENSIONS, "restart" as const].map((x) => (
+                  <option key={x} value={String(x)}>
+                    {EXTENSION_LABEL[x]}
+                  </option>
+                ))}
+              </select>
+              <button type="submit" className="pba-btn pba-btn-block">
+                Extend trial
+              </button>
+            </form>
+          )}
+          <form action={compPlanAction} className="pba-impersonate">
+            <input type="hidden" name="workspaceId" value={account.id} />
+            <label htmlFor={compField} className="pba-field-label">
+              {state === "comped" ? "Change the free plan" : "Give free access"}{" "}
+              <span className="pba-field-hint">No Stripe subscription, nothing to pay</span>
+            </label>
+            <select id={compField} name="plan" className="pba-input pba-input-lg">
+              {compable.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            <button type="submit" className="pba-btn pba-btn-block">
+              {state === "comped" ? "Change plan" : "Comp this plan"}
+            </button>
+          </form>
+          {state === "comped" && (
+            <form action={returnToTrialAction}>
+              <input type="hidden" name="workspaceId" value={account.id} />
+              <button type="submit" className="pba-btn pba-btn-block">
+                Return to trial
+              </button>
+            </form>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -195,7 +350,25 @@ export function AccountDetails({
           </div>
           <div>
             <dt className="pba-dt">Owner</dt>
-            <dd className="pba-dd">{account.ownerEmail ?? "—"}</dd>
+            <dd className="pba-dd">
+              {account.ownerEmail ?? "—"}
+              {/* 48 hours after it was sent nobody can claim it; "Resend
+                  invite" below gives it a fresh window. */}
+              {account.inviteExpired && (
+                <>
+                  {" "}
+                  <Pill tone="warn">Invite expired</Pill>
+                </>
+              )}
+              {/* What a deleted Clerk login leaves behind: the workspace and
+                  its data are kept, and nobody can get in. */}
+              {!account.pending && account.memberCount === 0 && (
+                <>
+                  {" "}
+                  <Pill tone="risk">Nobody can sign in</Pill>
+                </>
+              )}
+            </dd>
           </div>
           <div>
             <dt className="pba-dt">Plan</dt>
@@ -227,6 +400,14 @@ export function AccountDetails({
               <StatusPill status={status} />
             </dd>
           </div>
+          {account.sendingPausedAt && (
+            <div>
+              <dt className="pba-dt">Sending</dt>
+              <dd className="pba-dd">
+                <Pill tone="risk">Paused by Postbox</Pill>
+              </dd>
+            </div>
+          )}
         </dl>
       </div>
 
@@ -257,6 +438,9 @@ export function AccountDetails({
           </div>
         </div>
       </div>
+
+      <SendingPanel account={account} />
+      <TrialPlanPanel account={account} now={now} />
 
       <div className="pba-card">
         <div className="pba-card-head">

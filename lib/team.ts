@@ -9,19 +9,20 @@
  * ── WHAT AN INVITE ACTUALLY IS ──
  * A row in `agents` with a placeholder `clerk_user_id` (INVITE_…) and the
  * invitee's email. lib/workspace.ts claims it on first sign-in by matching the
- * email, case-insensitively. There is no token and no expiry: the email address
- * IS the credential.
+ * email, case-insensitively. There is no token: the email address IS the
+ * credential. Since 28 Nov 2026 it is a credential for 48 hours
+ * (lib/invite-expiry.ts); inviting the same address again renews it.
  *
  * That is worth saying plainly, because it sets the security model. Whoever can
  * sign in with that address gets this workspace — so a typo does not fail, it
  * grants a stranger access to a client's customer mail.
  *
- * NOTE the placeholder test (isPlaceholderClerkId) deliberately stays in
- * lib/workspace.ts and is NOT re-exported here. Importing it would pull
- * db/index.ts in transitively and this file would stop being testable without
- * a DATABASE_URL — the same boundary that took /inbox down when lib/config.ts
- * was reached from a client bundle. The caller does the classifying and passes
- * `pending` in.
+ * NOTE the caller does the classifying and passes `pending` and `expired` in.
+ * The tests behind them (isPlaceholderClerkId, isInviteExpired) live in
+ * lib/invite-expiry.ts since 28 Nov 2026, which is pure; they used to be in
+ * lib/workspace.ts, and importing that here would pull db/index.ts in
+ * transitively — the same boundary that took /inbox down when lib/config.ts
+ * was reached from a client bundle. Keep this file free of lib/workspace.ts.
  */
 
 import type { AgentRole } from "@/db/schema";
@@ -32,6 +33,8 @@ export type TeamMember = {
   email: string;
   /** Placeholder clerk id — invited, never signed in. */
   pending: boolean;
+  /** Pending, and past its 48 hours: nobody can claim it until it is resent. */
+  expired: boolean;
   /**
    * 'owner' now means BOTH "cannot be removed" and "the only one who can
    * remove anybody".
@@ -49,8 +52,12 @@ export type TeamMember = {
   role: AgentRole;
 };
 
+/**
+ * `renew` names the team's own pending row for this address: the invite is
+ * sent again with a fresh 48 hours rather than refused as a duplicate.
+ */
 export type InviteCheck =
-  | { ok: true; email: string }
+  | { ok: true; email: string; renew?: number }
   | { ok: false; error: string };
 
 /**
@@ -82,8 +89,11 @@ export function seatLimit(seats: number | null): number {
 /**
  * May this address be invited to this workspace?
  *
- * `existingAnywhere` is the answer to "does an agent row for this email exist
- * in ANY workspace". It matters because the claim is by email match: two rows
+ * `existingAnywhere` is the answer to "does an agent row hold this email in
+ * ANY workspace" (getAgentByEmail: a member, a seed, or an invite that has not
+ * expired — with this team's own pending row for the address left out, so a
+ * re-invite does not collide with itself). It matters because the claim is by
+ * email match: two rows
  * with the same address in different workspaces means the first sign-in claims
  * whichever the query happens to return first, which is a coin toss that
  * decides whose customer data somebody sees.
@@ -107,7 +117,8 @@ export function checkInvite(input: {
     return { ok: false, error: "That doesn’t look like an email address." };
   }
 
-  if (input.team.some((m) => m.email.trim().toLowerCase() === email)) {
+  const onTeam = input.team.find((m) => m.email.trim().toLowerCase() === email);
+  if (onTeam && !onTeam.pending) {
     return {
       ok: false,
       error: "That person is already on your team.",
@@ -124,6 +135,12 @@ export function checkInvite(input: {
         "That address can’t be added. If it’s definitely right, get in touch and we’ll sort it out.",
     };
   }
+
+  // Inviting somebody already invited sends it again, with a fresh 48 hours.
+  // After the "taken elsewhere" check: while this row was expired the address
+  // was free, and somebody else may hold it now (the caller asks with this
+  // row left out). Before the seat check: they already have a seat.
+  if (onTeam) return { ok: true, email, renew: onTeam.id };
 
   const limit = seatLimit(input.planSeats ?? null);
   if (input.team.length >= limit) {

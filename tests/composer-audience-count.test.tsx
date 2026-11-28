@@ -139,7 +139,9 @@ function show() {
 }
 
 const row = () => screen.getByRole("button", { name: /Resend switchover proof/ });
-const queueButton = () => screen.getByRole("button", { name: "Queue recipients" });
+// "Queue recipients" until 28 Nov 2026, when the composer stopped using the
+// database's word for it.
+const queueButton = () => screen.getByRole("button", { name: "Add your subscribers" });
 
 describe("selecting a saved campaign", () => {
   it("loads it into the composer", async () => {
@@ -184,14 +186,14 @@ describe("a campaign with no list — which is every campaign", () => {
     });
   });
 
-  it("lets Queue recipients be pressed", async () => {
+  it("lets Add your subscribers be pressed", async () => {
     stubFetch();
     show();
     fireEvent.click(row());
     await waitFor(() => {
       expect(
         (queueButton() as HTMLButtonElement).disabled,
-        "Queue recipients is disabled, so the campaign can never be armed",
+        "Add your subscribers is disabled, so the campaign can never be armed",
       ).toBe(false);
     });
   });

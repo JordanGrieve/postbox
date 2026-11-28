@@ -135,9 +135,10 @@ export default function CampaignList({
                   a client looks for a fact about their campaign.
                 */}
                 <span className="nl-item-meta">
+                  {/* "N queued" / "Nothing queued yet" until 28 Nov 2026. */}
                   {c.recipientCount > 0
-                    ? `${c.recipientCount} queued`
-                    : "Nothing queued yet"}
+                    ? `${c.recipientCount} ${c.recipientCount === 1 ? "person" : "people"} added`
+                    : "Nobody added yet"}
                 </span>
               </button>
             </li>

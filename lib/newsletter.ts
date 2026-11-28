@@ -6,7 +6,7 @@ import type {
 
 export type { CampaignProduct };
 import {
-  MIN_CONTRAST,
+  AAA_CONTRAST,
   darkenToContrast,
   parseHex,
   toHex,
@@ -658,11 +658,11 @@ export type EmailPalette = {
   /** The ground the accent must be legible against. */
   accentOn: string;
   /**
-   * How legible. The light layouts ask for AA, which is what every campaign
-   * already in front of a recipient was tuned to. Editorial asks for 7:1,
-   * because the rest of its ink does — measured in the browser on 27 Sep 2026,
-   * where a default accent resolved to exactly 4.80:1 was the one thing on an
-   * otherwise 9:1-and-up page that looked dim.
+   * How legible. 7:1 (AAA) in every layout since 28 Nov 2026. Editorial
+   * asked it first, because the rest of its ink does — measured in the
+   * browser on 27 Sep 2026, where a default accent resolved to exactly 4.80:1
+   * was the one thing on an otherwise 9:1-and-up page that looked dim. The
+   * light layouts asked AA until the product's AAA bar reached its emails.
    */
   accentMin: number;
   /** Centred like a poster, or ranged left like a letter. */
@@ -685,12 +685,20 @@ const LIGHT_PALETTE: EmailPalette = {
   surface: "#ffffff",
   ink: "#3c372f",
   inkStrong: "#26221d",
-  inkMuted: "#746d61",
-  priceInk: "#57503f",
+  /*
+    AAA since 28 Nov 2026 (1.4.6). The small print was #746d61, 5.12:1 at
+    12px: AA, and the one ink in the message under the product's bar. It is
+    now the old price ink, #57503f (8.00:1 on white, 7.54:1 on the branded
+    page), and the price steps up again to stay a shade stronger.
+  */
+  inkMuted: "#57503f",
+  priceInk: "#48423a",
   rule: "#e7e1d6",
   productBg: "#ffffff",
   accentOn: "#ffffff",
-  accentMin: MIN_CONTRAST,
+  // AAA, as editorial already was. A client colour that cannot reach it is
+  // darkened (lib/email-colour.ts), so a link is never under 7:1.
+  accentMin: AAA_CONTRAST,
   centred: false,
   headlineFirstBlock: false,
 };
@@ -726,7 +734,7 @@ const EDITORIAL_PALETTE: EmailPalette = {
     the kind of thing a token sheet gets wrong.
   */
   accentOn: "#151515",
-  accentMin: 7,
+  accentMin: AAA_CONTRAST,
   centred: true,
   headlineFirstBlock: true,
 };
@@ -860,7 +868,9 @@ export function normalizeSignOff(raw: string): string | null {
 export function emailAccent(
   accentHex: string | null,
   backgroundHex: string,
-  minimum = MIN_CONTRAST,
+  // AAA by default (28 Nov 2026), so the Settings preview of a brand colour
+  // (BusinessDetails ColourEditor) shows the shade a light email really uses.
+  minimum = AAA_CONTRAST,
 ): string {
   const picked = parseHex(accentHex) ?? parseHex(DEFAULT_EMAIL_ACCENT)!;
   const ground = parseHex(backgroundHex) ?? parseHex("#ffffff")!;
@@ -1006,7 +1016,8 @@ function unsubscribeFooterHtml(
     "Clear and conspicuous" is the standard those rules actually use, and a
     grey a third of the way to the background is a poor answer to it — quite
     apart from the reader who simply cannot make it out. Darkened along the
-    same hue to 5.10:1 on the card and 4.81:1 on the page.
+    same hue to 5.10:1 on the card and 4.81:1 on the page, and on 28 Nov 2026
+    to AAA: 8.00:1 on the card, 7.54:1 on the page (EmailPalette inkMuted).
 
     It is muted ON PURPOSE and stays muted: this is the small print, and the
     point is that small print still has to be readable.
@@ -1525,8 +1536,8 @@ export function renderCampaign(input: {
     job to know. For the two light layouts that is white — the plain one has
     no card, and the branded one puts its body on a white card inside the
     #faf8f4 page; the masthead rule is the single element on the darker ground
-    and it is a block rather than text, so a colour cleared for 4.5:1 on white
-    still measures above 4.3:1 there. For editorial it is the black canvas,
+    and it is a block rather than text, so a colour cleared for 7:1 on white
+    measures well above 1.4.11's 3:1 there. For editorial it is the black canvas,
     and darkenToContrast lightens rather than darkens — which is the whole
     reason that function handles both directions.
   */
@@ -1567,10 +1578,10 @@ export function renderCampaign(input: {
     TemplateKey,
     (preheaderHtml: string, hero: string, body: string) => string
   > = {
-    plain: (p, hero, b) => plainShell(p, hero + b),
+    plain: (p, hero, b) => plainShell(p, hero + b, subject),
     branded: (p, hero, b) =>
-      brandedShell(p, hero + b, input.workspaceName, accent),
-    editorial: (p, hero, b) => editorialShell(p, hero, b, palette),
+      brandedShell(p, hero + b, input.workspaceName, accent, subject),
+    editorial: (p, hero, b) => editorialShell(p, hero, b, palette, subject),
   };
   const shell = isTemplateKey(input.campaign.templateKey)
     ? shells[input.campaign.templateKey]
@@ -1602,10 +1613,22 @@ export function renderCampaign(input: {
  * !important on the overrides: several clients inject their own rules, and a
  * width they win is a grid that does not stack.
  */
-const EMAIL_HEAD = `  <head>
+/*
+  ── lang AND title, FROM 28 NOV 2026 ──
+  No shell said what language it was in, so a screen reader in a mail
+  client picked its own (3.1.1), and the head had no <title>, which is what
+  a client shows for a message opened in its own tab or window (2.4.2). The
+  title is the subject line the recipient already saw in their inbox.
+  en-GB, like the product: Postbox is sold to British businesses.
+*/
+export const EMAIL_LANG = "en-GB";
+
+function emailHead(title: string): string {
+  return `  <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="color-scheme" content="light" />
+    <title>${escapeHtml(title)}</title>
     <style>
       @media only screen and (max-width: 480px) {
         .pb-col { display: block !important; width: 100% !important; max-width: 100% !important; }
@@ -1618,11 +1641,12 @@ const EMAIL_HEAD = `  <head>
       }
     </style>
   </head>`;
+}
 
-function plainShell(preheader: string, inner: string): string {
+function plainShell(preheader: string, inner: string, title: string): string {
   return `<!doctype html>
-<html>
-${EMAIL_HEAD}
+<html lang="${EMAIL_LANG}">
+${emailHead(title)}
   <body style="margin:0;padding:0;background:#ffffff;">
     ${preheader}<div style="max-width:560px;margin:0 auto;padding:28px 18px;">
 ${inner}
@@ -1636,11 +1660,12 @@ function brandedShell(
   inner: string,
   workspaceName: string,
   accent: string,
+  title: string,
 ): string {
   const name = escapeHtml(workspaceName);
   return `<!doctype html>
-<html>
-${EMAIL_HEAD}
+<html lang="${EMAIL_LANG}">
+${emailHead(title)}
   <body style="margin:0;padding:0;background:#faf8f4;">
     ${preheader}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#faf8f4;padding:32px 16px;">
       <tr><td align="center">
@@ -1684,7 +1709,7 @@ ${inner}
  * 600px, not 560: the hero runs edge to edge here and 600 is the widest a
  * message can be before Outlook's Word renderer starts clipping. The body
  * padding is on an inner cell so the picture can escape it. `color-scheme`
- * stays `light` in EMAIL_HEAD for every layout — telling a client this is a
+ * stays `light` in emailHead for every layout — telling a client this is a
  * dark message invites it to re-darken what is already dark.
  */
 function editorialShell(
@@ -1692,14 +1717,15 @@ function editorialShell(
   hero: string,
   inner: string,
   palette: EmailPalette,
+  title: string,
 ): string {
   // Its own row, with no padding, so the photograph meets the edges of the
   // message. Nothing is emitted at all when there is no hero — an empty row
   // draws a stripe of canvas in Outlook, which reads as a gap somebody left.
   const heroRow = hero ? `          <tr><td>\n${hero}          </td></tr>\n` : "";
   return `<!doctype html>
-<html>
-${EMAIL_HEAD}
+<html lang="${EMAIL_LANG}">
+${emailHead(title)}
   <body style="margin:0;padding:0;background:${palette.canvas};">
     ${preheader}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${palette.canvas};">
       <tr><td align="center" style="padding:0 0 36px;">

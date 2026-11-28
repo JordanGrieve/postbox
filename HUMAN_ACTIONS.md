@@ -37,6 +37,35 @@ up, confirm or reply to on the AWS side any more.
   endpoint URL in Resend → Webhooks still ends in `?secret=...`, edit it off
   so the old value stops being written to logs. Harmless either way.
   **2 min.**
+- [ ] **Connect the Clerk webhook** — new on 28 Nov 2026. Without it a
+  deleted Clerk user keeps their agent row (and keeps getting new-ticket
+  emails), and an address changed in Clerk never reaches Postbox. The
+  endpoint answers 503 to everything until its secret is set. **How:**
+  dashboard.clerk.com → the production instance → Configure → Webhooks →
+  Add Endpoint. URL `https://postbox.help/api/webhooks/clerk`; subscribe to
+  `user.deleted` and `user.updated` only. Copy the endpoint's Signing Secret
+  (`whsec_…`) into Vercel as `CLERK_WEBHOOK_SIGNING_SECRET` (Production),
+  then Redeploy. In Clerk, "Testing" → send a `user.updated` example: it
+  should show 200. **10 min.**
+- [ ] **Migrations 0034 and 0035 reach production before the new code** —
+  28 Nov 2026. Both are applied by the deploy's own build
+  (`npm run db:migrate && npm run build`, see `DEPLOYMENT.md`), so nothing
+  to run by hand; just do not deploy this code any other way. 0035 also
+  deletes bug reports and access requests left behind by workspaces deleted
+  before it (the privacy policy says those went with the workspace), and
+  adds a consent CHECK that stays NOT VALID if any old subscribed row has
+  no consent recorded (check `SELECT convalidated FROM pg_constraint WHERE
+  conname = 'subscribers_subscribed_has_consent'` afterwards; false means
+  such rows exist and should be looked at, not backfilled). **2 min.**
+- [ ] **Resend AMORIA's invite when they are ready** — updated 28 Nov 2026.
+  Invites now need the secret link in their email as well as the address,
+  and an invite sent before that has no link, so migration 0035 marks every
+  pending invite expired. Workspace 27 (AMORIA, live in January) will show
+  "Invite expired": press **Resend invite** when they are ready to sign up —
+  the new email's link works for 48 hours, on the device it is opened on.
+  The same applies to every other client "Awaiting sign-in", and to
+  teammates still pending in a client's Settings → Team (their owner presses
+  Resend invite there). **1 min.**
 - [ ] **Upgrade Vercel to Pro (~$20/mo)** — Hobby's terms prohibit commercial
   use, and Postbox has real business clients and a pricing page. This has
   nothing to do with cron any more (scheduling runs on GitHub Actions); it is
@@ -46,6 +75,31 @@ up, confirm or reply to on the AWS side any more.
   acknowledgements, replies, welcome emails and campaigns leave through the
   one account. The daily health check warns at 80% and errors at the cap, but
   nothing can unblock it except the plan. Watch resend.com/metrics.
+- [ ] **Give CI a Neon API key for the database tests** — new on 28 Nov 2026.
+  The `db-tests` job in CI runs real SQL on a throwaway Neon branch made from
+  `dev`, and FAILS on every push until these exist (it names the missing
+  one). **How:** (1) console.neon.tech → your organization → Settings → API
+  keys → Create new → Project-scoped → the Postbox project (a personal key
+  from the profile menu → Settings → API keys also works, but reaches every
+  project you can). (2) GitHub → this repo → Settings → Secrets and variables →
+  Actions → New repository secret: `POSTBOX_NEON_DB`, the key (done 28 Nov 2026). (3) Same page,
+  Variables tab → New repository variable: `NEON_PROJECT_ID`, from Neon →
+  the project → Settings → Project ID. (4) Only if the dev branch is not
+  called `dev`: a variable `NEON_DEV_BRANCH` with its name. Each run's branch
+  is `ci-db-<run>-<attempt>`, deleted when the job ends and set to expire
+  after two hours anyway; one still in Neon's branch list later than that
+  means a delete failed. **10 min.**
+- [ ] **Check the scheduled-job alerts reach you** — new on 28 Nov 2026. The
+  campaign sweep, auto-reply sweep and daily health check now check in with
+  Sentry, which alerts when one is missed or fails. The monitors
+  (`postbox-campaign-sweep`, `postbox-auto-reply-sweep`,
+  `postbox-health-check`) create themselves on each job's first production
+  run after the next deploy; the health check's can be forced from GitHub →
+  Actions → Health check → Run workflow. **How:** Sentry → Crons: confirm
+  all three are listed with the right schedules, then open one → its alert
+  settings and make sure a missed check-in notifies you (email, or wherever
+  Sentry's other alerts already reach you). Needs `SENTRY_DSN` on Vercel
+  Production, which error reporting already uses. **10 min.**
 
 ## 2 · Do soon
 
@@ -83,7 +137,8 @@ up, confirm or reply to on the AWS side any more.
 - [ ] **Keep the repository active** — GitHub switches off scheduled
   workflows in a repository with no commits for 60 days, and the auto-reply
   sweep, the campaign sweep and the daily health check are all scheduled
-  workflows. Nothing in the product notices when they stop. The project went
+  workflows. Sentry's cron monitors now alert when they stop (see "Check the
+  scheduled-job alerts reach you"), but only once they have. The project went
   29 days without a commit before 11 Nov 2026. Next deadline, if nothing is
   committed: about 10 January 2027. Any commit resets it.
 - [ ] **Check the `.help` renewal** — year one was £1.99; renewal is roughly

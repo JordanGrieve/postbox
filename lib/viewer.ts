@@ -2,7 +2,7 @@ import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth, currentUser } from "@clerk/nextjs/server";
-import type { Admin, ImpersonationSession, Workspace } from "@/db/schema";
+import type { Admin, AgentRole, ImpersonationSession, Workspace } from "@/db/schema";
 import {
   findAdminByEmail,
   findAdminByClerkId,
@@ -48,6 +48,11 @@ export type Viewer =
       email: string;
       workspace: Workspace;
       agentEmail: string;
+      /**
+       * Owner or member, for the account menu's label. Every non-admin was
+       * called "Owner" there until 28 Nov 2026, teammates included.
+       */
+      agentRole: AgentRole;
     }
   | { isAdmin: false; email: string; workspace: null };
 
@@ -163,6 +168,7 @@ async function _resolveViewer(): Promise<Viewer> {
       email: found.agent.email,
       workspace: found.workspace,
       agentEmail: found.agent.email,
+      agentRole: found.agent.role,
     };
   }
 
@@ -179,8 +185,11 @@ async function _resolveViewer(): Promise<Viewer> {
       // created before this admin ever signed in carries an INVITE_
       // placeholder, and nothing else would claim it: admins never reach
       // resolveWorkspace, so without this the console would show their own
-      // workspace as "Awaiting sign-in" for good.
-      await claimInviteForEmail(email, userId);
+      // workspace as "Awaiting sign-in" for good. Expired or not, and with no
+      // link secret (no invite email is sent to an operator): this is the
+      // only moment anything claims it, and the address it was sent to has
+      // just let them into the whole console.
+      await claimInviteForEmail(email, userId, { operator: true });
     }
     return {
       isAdmin: true,
@@ -198,6 +207,7 @@ async function _resolveViewer(): Promise<Viewer> {
     email,
     workspace: resolved.workspace,
     agentEmail: resolved.agent.email,
+    agentRole: resolved.agent.role,
   };
 }
 

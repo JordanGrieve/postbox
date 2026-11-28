@@ -23,6 +23,8 @@ import {
   stripQuotedReply,
   unwrapHardWrappedText,
 } from "@/lib/tickets";
+import { customerForNewConversation, parseAddressList } from "@/lib/inbound-sender";
+import { isSelfAddress } from "@/lib/auto-reply-guards";
 import { db } from "@/db";
 import { tickets } from "@/db/schema";
 import { eq } from "drizzle-orm";
@@ -36,6 +38,10 @@ import { eq } from "drizzle-orm";
  *
  * Order detection: subject/body is scanned for ORD-\d+ or #\d{3,}; a match
  * makes the ticket source="order" (higher priority) with the order id stored.
+ *
+ * The customer on a new ticket is the From address, unless the From is a
+ * website builder's notification sender with a single Reply-To, in which
+ * case it is that Reply-To (lib/inbound-sender.ts, 28 Nov 2026).
  */
 export async function POST(req: Request) {
   // Authenticate the caller. Two accepted proofs, in preference order:
@@ -130,6 +136,11 @@ export async function POST(req: Request) {
   const body = unwrapHardWrappedText(stripQuotedReply(extractBody(data))).slice(0, 20_000);
   const recipients = normalizeRecipients(data.to);
   const messageId = extractMessageId(data);
+  // Resend's received email carries `reply_to` as a list; the raw header is
+  // the fallback for a payload without it. Read only for new conversations.
+  const replyTo = parseAddressList(
+    data.reply_to ?? data.replyTo ?? extractHeaderValue(data, "reply-to"),
+  ).slice(0, 10);
 
   if (!sender.email) {
     return json({ error: "Missing sender" }, { status: 400 });
@@ -202,17 +213,26 @@ export async function POST(req: Request) {
       const limited = await inboundLimited(workspace.id, sender.email);
       if (limited) return limited;
       const { source, orderId } = classifyInbound(subject, body);
+      // Who the conversation is with: the From, or — for a website
+      // builder's form notification — the visitor in its single Reply-To
+      // (lib/inbound-sender.ts, 28 Nov 2026). The rate limit above stays on
+      // the From that was received, as before.
+      const customer = customerForNewConversation({
+        from: sender,
+        replyTo,
+        isOurs: (addr) => isSelfAddress(addr, workspace),
+      });
       await upsertContact(
         workspace.id,
-        sender.name || sender.email,
-        sender.email,
+        customer.name || customer.email,
+        customer.email,
       );
       const ticket = await createTicket({
         workspaceId: workspace.id,
         source,
         orderId,
-        customerName: sender.name || sender.email,
-        customerEmail: sender.email,
+        customerName: customer.name || customer.email,
+        customerEmail: customer.email,
         subject: subject || previewText(body, 60),
         body: body || "(empty message)",
         messageId,

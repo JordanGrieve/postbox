@@ -39,6 +39,8 @@ async function DashboardShell({
 
   const workspace = viewer.workspace;
   const userLabel = viewer.isAdmin ? viewer.email : viewer.agentEmail;
+  // Owner or member under the name in the account menu; an operator is Admin.
+  const role = viewer.isAdmin ? null : viewer.agentRole;
   // One grouped COUNT for all four folders.
   const counts = await mailCounts(workspace.id);
 
@@ -53,8 +55,12 @@ async function DashboardShell({
           buys its own height back through a `~` rule. It must not go inside
           .pb-main — the mail client lays that out as a row, and a banner in
           there becomes a fourth column instead of a bar. Renders null unless
-          the workspace is on a trial with a week or less left. */}
-      <TrialBanner workspaceId={workspace.id} />
+          the workspace is on a trial with a week or less left, or Postbox
+          has paused its sending — which takes the slot ahead of the trial. */}
+      <TrialBanner
+        workspaceId={workspace.id}
+        sendingPaused={Boolean(workspace.sendingPausedAt)}
+      />
       <div className="pb-shell pbm">
         {/* The `accent` column stores a theme key since the pivot. */}
         <ThemeApplier theme={workspace.accent} />
@@ -63,10 +69,11 @@ async function DashboardShell({
         <MailNav
           workspaceName={workspace.name}
           userLabel={userLabel}
+          role={role}
           counts={counts}
           isAdmin={viewer.isAdmin}
         />
-        <main className="pb-main pbm-main">{children}</main>
+        <main className="pb-main pbm-main" id="main">{children}</main>
       </div>
     </AuthProvider>
   );

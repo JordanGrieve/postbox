@@ -12,9 +12,9 @@ import {
   type RecipientStatus,
 } from "@/db/schema";
 import { generateUnsubscribeToken } from "./tokens";
-import { getWorkspaceEntitlement } from "./billing-query";
-import { budgetFor, emailAllowance } from "./usage";
-import { recordUsage, usedThisMonth } from "./usage-store";
+import { checkOutbound } from "./outbound-gate-store";
+import { budgetFor } from "./usage";
+import { recordUsage } from "./usage-store";
 import {
   groupUnconfirmed,
   UNCONFIRMED_AFTER_MINUTES,
@@ -799,12 +799,13 @@ async function listBelongsToWorkspace(
  * an empty-state that read as broken. His words: one automatic thank-you when
  * somebody signs up, and campaigns go to everyone.
  *
- * The audience IS the workspace now. In practice that is the same set of
- * people the signup list held — `confirmSubscription` holds the only INSERT
- * into `subscribers` in the repo, so everyone in the workspace arrived
- * through it — and it stays the same set unless an import path is ever added.
- * The `lists` tables stay in the schema, still written on confirm, for named
- * lists later; nothing on the send path reads them.
+ * The audience IS the workspace now: everyone who signed up through the form
+ * (`confirmSubscription`, which also writes the signup list) and, since
+ * 28 Nov 2026, everyone imported from the People tab (`runImport` in
+ * lib/subscriber-import-store.ts, which writes no list membership). Those are
+ * the only two INSERTs into `subscribers`. The `lists` tables stay in the
+ * schema, still written on confirm, for named lists later; nothing on the
+ * send path reads them.
  *
  * Every subscriber is returned regardless of status or consent —
  * `selectAudience` is the one place those are judged, and it reports what it
@@ -936,12 +937,19 @@ export async function materialiseAudience(
     // were not necessarily normalised. A suppression that misses on
     // capitalisation is a send to someone who asked us not to, which is worse
     // than the sequential scan.
+    // ── CONSENT, RE-CHECKED IN THE WRITE (28 Nov 2026) ──
+    // The status and consent time are asserted here as well as in
+    // selectAudience, for reason 1 above: somebody can unsubscribe between
+    // that read and this write. Migration 0035's trigger refuses — raises on —
+    // any recipient row without them, so leaving this to the trigger would
+    // turn that race into a failed send instead of one fewer recipient.
     const res = await db.execute(sql`
       INSERT INTO campaign_recipients (campaign_id, subscriber_id, email, unsubscribe_token)
       SELECT c.id, s.id, v.email, v.token
       FROM (VALUES ${sql.join(values, sql`, `)}) AS v(subscriber_id, email, token)
       JOIN subscribers s
         ON s.id = v.subscriber_id AND s.workspace_id = ${workspaceId}
+       AND s.status = 'subscribed' AND s.consent_at IS NOT NULL
       JOIN campaigns c
         ON c.id = ${campaignId} AND c.workspace_id = ${workspaceId}
       LEFT JOIN suppressions sup
@@ -1139,71 +1147,38 @@ export async function sendCampaignBatch(input: {
   const campaign = await getCampaign(input.workspaceId, input.campaignId);
   if (!campaign) throw new Error("Campaign not found in this workspace");
 
-  // BEFORE anything is claimed, and for the same reason as the postal address
-  // below: a refusal that leaves every row untouched costs nothing, whereas
-  // refusing mid-loop burns claimed recipients nobody will ever retry.
-  //
-  // THIS is the right place to enforce billing, and it is the ONLY place in
-  // the product where a hard block is correct. Sending costs real money and
-  // real sending reputation, and the person inconvenienced is the account
-  // holder, who can fix it. Inbound enquiries and newsletter signups are never
-  // blocked for billing — see lib/trial.ts, which explains at length why
-  // dropping a customer's message over an unpaid invoice punishes the wrong
-  // person entirely.
-  const billing = await getWorkspaceEntitlement(input.workspaceId);
-  if (billing && !billing.maySendCampaigns) {
-    console.warn(
-      "[campaign] refusing to send: workspace %d is blocked (%s)",
-      input.workspaceId,
-      billing.blockedReason,
-    );
-    // `more: true` for the same reason as the postal-address refusal: the rows
-    // are untouched and still queued. Reporting false would tell the sweep the
-    // campaign is finished and let it be marked sent — a campaign recorded as
-    // delivered that nobody received.
+  /*
+    ── MAY THIS WORKSPACE SEND AT ALL ──
+    BEFORE anything is claimed, and for the same reason as the postal address
+    below: a refusal that leaves every row untouched costs nothing, whereas
+    refusing mid-loop burns claimed recipients nobody will ever retry.
+
+    checkOutbound (lib/outbound-gate-store.ts) is the one place every send in
+    the product asks. For a campaign it refuses on an operator's pause, on
+    billing (an ended trial, a lapsed card, a plan without newsletters — see
+    lib/trial.ts for why sending stops and receiving never does), and on a
+    spent monthly allowance. Its usage read FAILS CLOSED: an unreadable
+    counter is a refusal, never "unlimited", which is the failure that empties
+    a provider account.
+
+    `more: true` on a refusal: the rows are untouched and still queued.
+    Reporting false would tell the sweep the campaign is finished and let it
+    be marked sent — a campaign recorded as delivered that nobody received.
+  */
+  const gate = await checkOutbound(input.workspaceId, "campaign");
+  if (!gate.ok) {
     return { claimed: 0, delivered: 0, failed: 0, suppressed: 0, more: true };
   }
 
   /*
-    ── THE MONTHLY EMAIL ALLOWANCE ──
-    Also before anything is claimed, and for the same reason as the two gates
-    around it: a refusal that leaves every row untouched costs nothing, while
-    running out mid-loop burns claimed recipients nobody will ever retry.
-
-    PARTIAL, not all-or-nothing. A campaign of five hundred against eighty
-    remaining sends eighty and stops; the rest stay queued for next month or
-    for the upgrade. Refusing outright would strand a campaign that could have
-    gone most of the way.
-
-    The read FAILS CLOSED. usedThisMonth throws rather than returning zero on
-    a database error, because a read that failed open would make an unreadable
-    counter mean "unlimited" — which is the failure that empties a
-    provider account. Refusing the batch costs nothing: every row is still queued.
+    ── THE MONTHLY EMAIL ALLOWANCE, SPENT PARTIALLY ──
+    A campaign of five hundred against eighty remaining sends eighty and stops;
+    the rest stay queued for next month or for the upgrade. Refusing outright
+    would strand a campaign that could have gone most of the way. The gate has
+    already refused a batch with nothing left, so the budget here is at least
+    one.
   */
-  let budget = input.limit;
-  try {
-    const allowance = emailAllowance(billing?.plan ?? "trial");
-    const used = await usedThisMonth(input.workspaceId, "emails_sent");
-    budget = budgetFor(input.limit, used, allowance);
-    if (budget <= 0) {
-      console.warn(
-        "[campaign] workspace %d has used its %d email allowance this month",
-        input.workspaceId,
-        allowance,
-      );
-      // more: true — the rows are untouched and still queued, exactly as for
-      // the billing and postal-address refusals above. Reporting false would
-      // let settleCampaign mark a campaign sent that nobody received.
-      return { claimed: 0, delivered: 0, failed: 0, suppressed: 0, more: true };
-    }
-  } catch (err) {
-    console.error(
-      "[campaign] could not read the email allowance for workspace %d; refusing the batch:",
-      input.workspaceId,
-      err,
-    );
-    return { claimed: 0, delivered: 0, failed: 0, suppressed: 0, more: true };
-  }
+  const budget = budgetFor(input.limit, 0, gate.monthlyRemaining ?? input.limit);
 
   // BEFORE anything is claimed. A commercial message must carry a physical
   // postal address, and the column is nullable because inventing one is worse

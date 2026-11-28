@@ -30,7 +30,15 @@ export const clerkAppearance = {
     colorInputForeground: "var(--text)",
     colorBorder: "var(--border)",
     colorPrimary: "var(--accent)",
-    colorPrimaryForeground: "#ffffff",
+    /*
+      The ink on the primary button. It was "#ffffff" until 28 Nov 2026,
+      which is right in light (white on #174a33) and white on #8fd4ac in
+      dark — about 1.7:1 on "Continue". The sign-in and sign-up pages carry
+      no data-theme, so anyone whose system is dark got that. --on-accent is
+      the token for exactly this; tests/contrast-tokens.test.ts now reads
+      lib/*.ts for literal white on an accent fill.
+    */
+    colorPrimaryForeground: "var(--on-accent)",
     colorNeutral: "var(--text)",
     // Matches the radius used across the app's own cards and inputs.
     borderRadius: "12px",
