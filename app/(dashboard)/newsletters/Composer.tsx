@@ -19,7 +19,11 @@ import {
 } from "@/lib/newsletter";
 import type { CampaignHealth } from "@/lib/campaign-health";
 import type { SweepSummary } from "@/lib/campaign-cron";
-import { CAMPAIGN_TEMPLATES } from "@/lib/campaign-templates";
+import {
+  CAMPAIGN_TEMPLATES,
+  isSampleImage,
+  type CampaignTemplate,
+} from "@/lib/campaign-templates";
 import { readinessSteps, readyToSend } from "@/lib/campaign-readiness";
 import type { RecipientStatus } from "@/db/schema";
 import { useDismiss } from "@/lib/use-dismiss";
@@ -30,6 +34,7 @@ import {
   blankProduct,
   draftFrom,
   emptyDraft,
+  productFrom,
   type AbortState,
   type ArmTarget,
   type AudienceJson,
@@ -1035,14 +1040,49 @@ export default function Composer({
    */
   const canSendLegally = (postalAddress ?? "").trim().length > 0;
 
+  /**
+   * The pictures a Start from template brings.
+   *
+   * The photograph is set only while the field is empty or still holds a
+   * sample, so switching templates swaps one sample for the next and never
+   * replaces a photo the author put in. Products likewise: the template's
+   * samples replace the previous template's, and the author's own rows are
+   * kept after them.
+   */
+  function templatePictures(t: CampaignTemplate): Partial<Draft> {
+    const heroIsSample =
+      !draft.heroImageUrl.trim() || isSampleImage(draft.heroImageUrl);
+    return {
+      ...(heroIsSample
+        ? { heroImageUrl: t.hero?.url ?? "", heroImageAlt: t.hero?.alt ?? "" }
+        : {}),
+      products: [
+        ...(t.products ?? []).map(productFrom),
+        ...draft.products.filter((p) => !isSampleImage(p.imageUrl)),
+      ],
+    };
+  }
+
   /*
     The bracketed slots from the starter body, still unfilled. A WARNING and
     not a block: see unfilledSlots(). Introducing a default that contains
     "[...]" creates a new way to mail placeholder text to a real list, so the
     default and this check ship together — one without the other is a worse
     screen than the blank box they replaced.
+
+    The pictures count too, from 30 Nov 2026, when templates began bringing
+    sample photographs: a bracket in the image description or a product card,
+    and every sample photo still in place. Only products with a name, because
+    a nameless row is not rendered and is dropped on save.
   */
-  const slots = unfilledSlots(draft.body);
+  const namedProducts = draft.products.filter((p) => p.name.trim());
+  const slots = [
+    ...unfilledSlots(draft.body),
+    ...(draft.heroImageUrl.trim() ? unfilledSlots(draft.heroImageAlt) : []),
+    ...namedProducts.flatMap((p) => unfilledSlots(`${p.name} ${p.price}`)),
+  ];
+  const samplePhotos = [draft.heroImageUrl, ...namedProducts.map((p) => p.imageUrl)]
+    .filter(isSampleImage).length;
 
   /*
     The checklist and the primary button's state, from lib/campaign-readiness.
@@ -1078,7 +1118,7 @@ export default function Composer({
     dirty,
     audienceCount: audience.kind === "ready" ? audience.data.recipientCount : null,
     queued: draft.recipientCount,
-    placeholders: slots.length,
+    placeholders: slots.length + samplePhotos,
     postalAddress: canSendLegally,
   });
   const chasingUnfinished =
@@ -1265,13 +1305,13 @@ export default function Composer({
                         // Subject only when the template has one: "From
                         // scratch" must not wipe a subject already typed.
                         // Layout only when the template names one, for the
-                        // same reason — a preset whose whole point is a look
-                        // (Launch) says so; the copy-only ones leave whatever
-                        // layout is selected alone.
+                        // same reason: every template but "From scratch"
+                        // does. Pictures: see templatePictures.
                         patch({
                           body: t.body,
                           ...(t.subject ? { subject: t.subject } : {}),
                           ...(t.templateKey ? { templateKey: t.templateKey } : {}),
+                          ...templatePictures(t),
                         });
                       }}
                     >

@@ -24,7 +24,11 @@ export type ReadinessInput = {
   audienceCount: number | null;
   /** Recipient rows queued for this campaign. */
   queued: number;
-  /** Bracketed template placeholders still in the body. */
+  /**
+   * Bracketed template slots still in the email (body, image description,
+   * product cards) plus template sample photos still in place. Not "in the
+   * body" since 30 Nov 2026, when templates began bringing pictures.
+   */
   placeholders: number;
   /** The workspace has a postal address for the footer. */
   postalAddress: boolean;
@@ -84,8 +88,8 @@ export function readinessSteps(i: ReadinessInput): ReadinessStep[] {
       key: "placeholders",
       label:
         i.placeholders > 0
-          ? `${i.placeholders} placeholder${i.placeholders === 1 ? "" : "s"} still in the body`
-          : "No placeholders left in the body",
+          ? `${i.placeholders} placeholder${i.placeholders === 1 ? "" : "s"} still to replace`
+          : "No placeholders left",
       done: i.placeholders === 0,
       fix: "body",
     },

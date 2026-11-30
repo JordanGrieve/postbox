@@ -32,7 +32,7 @@ describe("the readiness checklist", () => {
       "Draft saved",
       "Subscribers to send to (240 people)",
       "Subscribers added (240)",
-      "No placeholders left in the body",
+      "No placeholders left",
       "Postal address on file",
     ]);
     expect(readyToSend(steps, "draft")).toBe(true);
@@ -49,7 +49,7 @@ describe("the readiness checklist", () => {
     });
     expect(steps.map((s) => s.done)).toEqual([false, false, false, false, false]);
     expect(steps[0]!.label).toBe("Draft saved");
-    expect(steps[3]!.label).toBe("2 placeholders still in the body");
+    expect(steps[3]!.label).toBe("2 placeholders still to replace");
     expect(steps[4]!.label).toBe("Postal address missing");
     expect(readyToSend(steps, "draft")).toBe(false);
   });
@@ -87,7 +87,7 @@ describe("the readiness checklist", () => {
 
   it("one placeholder is singular", () => {
     expect(readinessSteps({ ...allDone, placeholders: 1 })[3]!.label).toBe(
-      "1 placeholder still in the body",
+      "1 placeholder still to replace",
     );
   });
 

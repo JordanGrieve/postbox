@@ -157,6 +157,11 @@ export function blankProduct(): DraftProduct {
   return blankDraftProduct(nextProductId++);
 }
 
+/** A stored or template product as a form row, with a fresh key. */
+export function productFrom(p: CampaignProduct): DraftProduct {
+  return draftProductFrom(p, nextProductId++);
+}
+
 export function emptyDraft(): Draft {
   return {
     id: null,
@@ -191,7 +196,7 @@ export function draftFrom(c: CampaignJson): Draft {
     listId: c.listId,
     heroImageUrl: c.heroImageUrl ?? "",
     heroImageAlt: c.heroImageAlt ?? "",
-    products: (c.products ?? []).map((p) => draftProductFrom(p, nextProductId++)),
+    products: (c.products ?? []).map(productFrom),
     status: c.status,
     recipientCount: c.recipientCount,
     scheduledAtIso: c.scheduledAt,
