@@ -1231,7 +1231,15 @@ export default function Composer({
           {error}
         </LiveRegion>
 
-        {!editable && (
+        {draft.status === "imported" ? (
+          /* A past issue from another tool. Not a warning: nothing is wrong,
+             it was simply never ours to send. */
+          <p className="nl-note">
+            This newsletter was <b>imported</b> from the tool you used before.
+            It is kept here as a record and cannot be sent from Postbox.
+            Duplicate it to send it again.
+          </p>
+        ) : !editable && (
           <p className="nl-note nl-note--warn">
             This campaign is <b>{STATUS_LABELS[draft.status].toLowerCase()}</b> and can no
             longer be edited. Changing the subject of a campaign that has
@@ -1466,6 +1474,10 @@ export default function Composer({
           <div className="nl-col">
             <PreviewCard rendered={rendered} preheader={draft.preheader} />
 
+            {/* An imported past issue has no recipients and no send: both
+                panels below are about sending, so neither is shown. */}
+            {draft.status !== "imported" && (
+            <>
             {/* ── What queueing does, and does not do ────────── */}
             <RecipientsPanel
               savedId={savedId}
@@ -1502,6 +1514,8 @@ export default function Composer({
               canSendLegally={canSendLegally}
               viewerEmail={viewerEmail}
             />
+            </>
+            )}
           </div>
         </div>
       </div>

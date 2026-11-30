@@ -260,6 +260,13 @@
       "when": 1796073970547,
       "tag": "0036_import_staging",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796075792476,
+      "tag": "0037_newsletter_import",
+      "breakpoints": true
     }
   ]
 }

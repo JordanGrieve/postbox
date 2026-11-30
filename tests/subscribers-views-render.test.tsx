@@ -78,6 +78,9 @@ import SubscribersRedirect from "../app/(dashboard)/subscribers/page";
 import ImportSubscribersPage from "../app/(dashboard)/newsletters/import/page";
 import ImportFlow from "../app/(dashboard)/newsletters/import/ImportFlow";
 import ImportSubscribersLoading from "../app/(dashboard)/newsletters/import/loading";
+import ImportIssuesPage from "../app/(dashboard)/newsletters/import/issues/page";
+import IssuesImportFlow from "../app/(dashboard)/newsletters/import/issues/IssuesImportFlow";
+import ImportIssuesLoading from "../app/(dashboard)/newsletters/import/issues/loading";
 import type { SubscriberRow, StatusCounts } from "../app/(dashboard)/subscribers/queries";
 import type { CampaignSummary } from "@/lib/campaign-send";
 import type { ImportPreview, ImportResult } from "@/lib/subscriber-import";
@@ -443,6 +446,99 @@ describe("the import screen renders", () => {
     writeFileSync(
       join(OUT, "import-done.html"),
       withSettings("import-done", importScreen(<ImportFlow initial={{ result: importResult }} />)),
+      "utf8",
+    );
+  });
+});
+
+describe("the past-newsletters import renders", () => {
+  const issuesScreen = (flow: React.ReactElement) =>
+    renderToStaticMarkup(
+      <div className="nw">
+        <header className="nw-head">
+          <div className="nw-head-row">
+            <div className="nw-head-text">
+              <h1 className="nw-title">Import past newsletters</h1>
+            </div>
+          </div>
+        </header>
+        {flow}
+      </div>,
+    );
+  const doneRun = {
+    kind: "done",
+    label: "Substack",
+    totals: { sent: 84, imported: 80, alreadyHere: 2, empty: 2, invalid: 0 },
+  } as const;
+  const stoppedRun = {
+    kind: "stopped",
+    label: "Mailchimp",
+    totals: { sent: 0, imported: 0, alreadyHere: 0, empty: 0, invalid: 0 },
+    error: "Mailchimp did not accept that API key. Check it, or create a new one.",
+    field: "apiKey",
+  } as const;
+
+  it("the page: back to Newsletters, one h1, a labelled field and a button per source", async () => {
+    const html = renderToStaticMarkup(await ImportIssuesPage());
+    expect(html).toContain('href="/newsletters"');
+    expect(html.match(/<h1/g)).toHaveLength(1);
+    expect(html).toContain(">Import past newsletters</h1>");
+    expect(html).toMatch(/<label[^>]*for="([^"]+)"[^>]*>Substack export \(ZIP file\)<\/label><input[^>]*id="\1"[^>]*type="file"/);
+    expect(html).toMatch(/<label[^>]*for="([^"]+)"[^>]*>Mailchimp API key<\/label><input[^>]*id="\1"[^>]*type="password"/);
+    expect(html).toMatch(/<label[^>]*for="([^"]+)"[^>]*>HTML files<\/label><input[^>]*id="\1"[^>]*type="file"[^>]*multiple/);
+    expect(html).toContain(">Import from Substack<");
+    expect(html).toContain(">Import from Mailchimp<");
+    expect(html).toContain(">Import HTML files<");
+  });
+
+  it("its skeleton", () => {
+    expect(renderToStaticMarkup(<ImportIssuesLoading />)).toContain('aria-busy="true"');
+  });
+
+  it("a finished run accounts for every issue, and goes to the newsletters", () => {
+    const html = issuesScreen(<IssuesImportFlow initial={doneRun} />);
+    expect(html).toContain("Substack: finished");
+    expect(html).toContain("80 imported, 2 already here, 2 with no text to bring across.");
+    expect(html).toContain('href="/newsletters"');
+  });
+
+  it("a stopped run says why, on the field it is about", () => {
+    const html = issuesScreen(<IssuesImportFlow initial={stoppedRun} />);
+    expect(html).toContain("Mailchimp: stopped");
+    expect(html).toContain("did not accept that API key");
+    expect(html).toMatch(/aria-invalid="true" aria-describedby="([^"]+)-error"/);
+  });
+
+  it("an imported issue on the overview: when it went, not 'to 0 people'", async () => {
+    statusCounts.mockResolvedValue(counts);
+    listCampaigns.mockResolvedValue([
+      campaign(9, "Spring loaves", "imported", new Date(Date.UTC(2024, 2, 14))),
+      ...campaigns,
+    ]);
+    const html = renderToStaticMarkup(await NewslettersPage({ searchParams: Promise.resolve({}) }));
+    expect(html).toContain("Sent 14 Mar 2024, before Postbox");
+    expect(html).not.toMatch(/Sent 14 Mar 2024 to 0/);
+    expect(html).toContain(">Imported</span>");
+    expect(html).toContain('href="/newsletters/import/issues"');
+  });
+
+  it("writes the browser harness when asked", async () => {
+    if (!OUT) return;
+    mkdirSync(OUT, { recursive: true });
+    for (const src of ["app/globals.css", "app/mail.css", "app/subscribers.css", "app/newsletter.css", "app/settings.css"]) {
+      copyFileSync(join(process.cwd(), src), join(OUT, src.split("/").pop()!));
+    }
+    copyFileSync(join(process.cwd(), "tests/audit-probes.js"), join(OUT, "audit.js"));
+    const withSettings = (title: string, body: string) =>
+      page(title, body).replace(
+        '<link rel="stylesheet" href="./newsletter.css">',
+        '<link rel="stylesheet" href="./newsletter.css">\n<link rel="stylesheet" href="./settings.css">',
+      );
+    writeFileSync(join(OUT, "issues.html"), withSettings("issues", issuesScreen(<IssuesImportFlow />)), "utf8");
+    writeFileSync(join(OUT, "issues-done.html"), withSettings("issues-done", issuesScreen(<IssuesImportFlow initial={doneRun} />)), "utf8");
+    writeFileSync(
+      join(OUT, "issues-stopped.html"),
+      withSettings("issues-stopped", issuesScreen(<IssuesImportFlow initial={stoppedRun} />)),
       "utf8",
     );
   });

@@ -431,7 +431,7 @@ const panes: Record<string, React.ReactElement> = {
           campaignTotals={
             {
               recipients: { queued: 0, sent: 0, delivered: 0, bounced: 0, complained: 0, failed: 0 },
-              campaigns: { draft: 1, scheduled: 0, sending: 0, sent: 0, failed: 0 },
+              campaigns: { draft: 1, scheduled: 0, sending: 0, sent: 0, failed: 0, imported: 0 },
             } satisfies CampaignTotals
           }
           gates={gates}
