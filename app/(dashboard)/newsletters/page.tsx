@@ -75,9 +75,14 @@ export default async function NewslettersPage({
               Send news and offers to people who signed up on your website.
             </p>
           </div>
-          <Link prefetch={false} href="/newsletters/write" className="stg-button">
-            Write a newsletter
-          </Link>
+          <div className="nl-ov-head-acts">
+            <Link prefetch={false} href="/newsletters/import/issues" className="stg-button stg-button--secondary">
+              Import past newsletters
+            </Link>
+            <Link prefetch={false} href="/newsletters/write" className="stg-button">
+              Write a newsletter
+            </Link>
+          </div>
         </header>
 
         <div className="nl-ov-tiles">
@@ -158,7 +163,12 @@ export default async function NewslettersPage({
                   <div className="nl-ov-row-text">
                     <p className="nl-ov-row-name">{c.name || "Untitled"}</p>
                     <p className="nl-ov-row-meta">
-                      {c.sentAt
+                      {c.status === "imported"
+                        ? // From the old tool: it went out, but not to anybody counted here.
+                          c.sentAt
+                          ? `Sent ${formatDay(c.sentAt)}, before Postbox`
+                          : "Sent before Postbox"
+                        : c.sentAt
                         ? `Sent ${formatDay(c.sentAt)} to ${c.recipientCount.toLocaleString()} ${
                             c.recipientCount === 1 ? "person" : "people"
                           }`
@@ -167,7 +177,7 @@ export default async function NewslettersPage({
                           : STATUS_LABELS[c.status]}
                     </p>
                   </div>
-                  {!c.sentAt && (
+                  {(!c.sentAt || c.status === "imported") && (
                     <span className="nl-status" data-status={c.status}>
                       {STATUS_LABELS[c.status]}
                     </span>

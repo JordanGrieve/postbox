@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { listZip, readZipEntry } from "../lib/zip";
+import { listZip } from "../lib/zip";
+import { readZipEntry } from "../lib/zip-inflate";
+import { readZipEntryInBrowser } from "../lib/zip-browser";
 import { chooseZipEntry, IMPORT_MAX_UNZIPPED_BYTES, zipErrorMessage } from "../lib/subscriber-import";
 import { makeZip } from "./stubs/make-zip";
 
@@ -84,6 +86,38 @@ describe("reading an archive", () => {
     // what refuses it.
     const row = "someone.with.a.long.name@example.co.uk,Firstname,Lastname,2023-04-21 11:16:57,2023-04-21 11:16:57,,,,,,,,\n";
     expect(row.length * 10_000).toBeLessThan(IMPORT_MAX_UNZIPPED_BYTES);
+  });
+});
+
+describe("reading an archive in the browser", () => {
+  /*
+   * Same archives, through DecompressionStream (Node has it too, so this
+   * runs the browser code as written). A Substack export with its subscriber
+   * list is over the 4 MB upload cap, so the browser opens it and sends only
+   * the posts.
+   */
+  const csv = "post_id,title\n1.hello,Hello\n";
+
+  it("reads a deflated and a stored entry", async () => {
+    const zip = makeZip([
+      { name: "posts.csv", text: csv },
+      { name: "posts/1.hello.html", text: "<p>Hi</p>", store: true },
+    ]);
+    const [a, b] = listZip(zip)!;
+    expect(text(await readZipEntryInBrowser(zip, a!, 1024))).toBe(csv);
+    expect(text(await readZipEntryInBrowser(zip, b!, 1024))).toBe("<p>Hi</p>");
+  });
+
+  it("stops at the cap while inflating", async () => {
+    const zip = makeZip([{ name: "big.html", text: "a".repeat(1024 * 1024) }]);
+    expect(await readZipEntryInBrowser(zip, listZip(zip)![0]!, 64 * 1024)).toEqual({ error: "too_large" });
+  });
+
+  it("says corrupt data is corrupt rather than throwing", async () => {
+    const zip = makeZip([{ name: "posts.csv", text: csv.repeat(50) }]);
+    const broken = zip.slice();
+    broken.fill(0xff, 40, 60);
+    expect(await readZipEntryInBrowser(broken, listZip(broken)![0]!, 1024 * 1024)).toEqual({ error: "corrupt" });
   });
 });
 

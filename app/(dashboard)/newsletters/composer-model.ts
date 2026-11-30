@@ -206,6 +206,7 @@ export const STATUS_LABELS: Record<CampaignStatus, string> = {
   sending: "Sending",
   sent: "Sent",
   failed: "Failed",
+  imported: "Imported",
 };
 
 export const SKIP_LABELS: Record<AudienceSkipReason, string> = {

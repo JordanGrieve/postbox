@@ -33,6 +33,7 @@ export type OperatorActionKind = Extract<
   | "operator_settings_changed"
   | "operator_subscribers_imported"
   | "operator_subscribers_exported"
+  | "operator_newsletters_imported"
 >;
 
 export const OPERATOR_RECORD_FAILED =

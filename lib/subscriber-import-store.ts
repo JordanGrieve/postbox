@@ -11,7 +11,8 @@ import {
 } from "@/db/schema";
 import { normaliseEmail } from "./newsletter";
 import { looksLikeZip } from "./csv";
-import { listZip, readZipEntry } from "./zip";
+import { listZip } from "./zip";
+import { readZipEntry } from "./zip-inflate";
 import {
   attestationText,
   chooseZipEntry,

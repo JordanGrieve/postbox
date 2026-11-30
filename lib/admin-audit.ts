@@ -252,6 +252,7 @@ export const OPERATOR_ACTION_KINDS = [
   "operator_settings_changed",
   "operator_subscribers_imported",
   "operator_subscribers_exported",
+  "operator_newsletters_imported",
 ] as const satisfies readonly AdminActionKind[];
 
 export async function operatorActionsForWorkspace(
@@ -346,6 +347,8 @@ export function describeAdminAction(action: AdminActionKind): string {
       return "Imported a subscriber list";
     case "operator_subscribers_exported":
       return "Downloaded the subscriber list";
+    case "operator_newsletters_imported":
+      return "Imported past newsletters";
     case "access_request_declined":
       return "Declined a request for access";
     case "bug_report_fixed":

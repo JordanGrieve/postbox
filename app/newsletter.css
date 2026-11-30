@@ -75,6 +75,30 @@
   color: var(--muted-2);
 }
 
+/* "Import past newsletters", at the foot of the rail: a quiet row, a 44px
+   target, the accent ink (STYLE-GUIDE §2, §4). */
+.nl-import-link {
+  display: flex;
+  align-items: center;
+  min-height: var(--tap-min, 44px);
+  padding: 0 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 13px;
+  color: var(--accent-text);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.nl-import-link:hover {
+  background: var(--surface-3);
+}
+
+.nl-import-link:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--accent));
+  outline-offset: 2px;
+}
+
 .nl-list {
   list-style: none;
   margin: 0;
@@ -1406,6 +1430,13 @@ body:has(.pbi-banner):has(.pbt-slot) .nl-main {
   min-width: 0;
 }
 .nl-ov-head .stg-button {
+  flex: 0 0 auto;
+}
+/* Import and Write side by side, wrapping under each other when narrow. */
+.nl-ov-head .nl-ov-head-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   flex: 0 0 auto;
 }
 

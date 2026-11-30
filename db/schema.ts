@@ -1460,7 +1460,15 @@ export type CampaignStatus =
   | "scheduled"
   | "sending"
   | "sent"
-  | "failed";
+  | "failed"
+  /*
+    A past issue brought in from another tool (lib/newsletter-import.ts,
+    30 Nov 2026). Never sent by Postbox and never sendable: every send path
+    acts only on draft and scheduled (isEditableStatus), so this status is
+    inert by construction. It reads like a sent campaign, and Duplicate
+    turns it into a draft.
+  */
+  | "imported";
 
 export const campaigns = pgTable(
   "campaigns",
@@ -1516,6 +1524,14 @@ export const campaigns = pgTable(
     // Snapshot of how many recipient rows were materialised at send time. A
     // cached count for the listing UI — campaignRecipients is the truth.
     recipientCount: integer("recipient_count").notNull().default(0),
+    /*
+      Where an imported past issue came from: a NewsletterImportSource
+      ("substack", "mailchimp", "html"), and that tool's own id for it. Both
+      null for a campaign written here. Together they make re-running an
+      import add only what is new (the unique index below).
+    */
+    importSource: text("import_source"),
+    importSourceId: text("import_source_id"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -1525,6 +1541,9 @@ export const campaigns = pgTable(
   },
   (t) => [
     index("campaigns_workspace_status_idx").on(t.workspaceId, t.status),
+    uniqueIndex("campaigns_import_source_idx")
+      .on(t.workspaceId, t.importSource, t.importSourceId)
+      .where(sql`${t.importSource} IS NOT NULL`),
     // The scheduler sweeps status = "scheduled" by due time.
     index("campaigns_scheduled_idx").on(t.status, t.scheduledAt),
   ],
@@ -1963,6 +1982,12 @@ export type AdminActionKind =
    */
   | "operator_subscribers_imported"
   | "operator_subscribers_exported"
+  /*
+   * An operator, inside a client's workspace, imported past newsletters from
+   * the client's old tool (30 Nov 2026). Same writer, before the action.
+   * `detail` names the tool and how many.
+   */
+  | "operator_newsletters_imported"
   /*
    * An operator turned down somebody's request for access (access_requests,
    * below). Approving one is "workspace_created", because that is what it

@@ -190,6 +190,7 @@ export async function campaignDeliveryTotals(): Promise<CampaignTotals> {
     sending: 0,
     sent: 0,
     failed: 0,
+    imported: 0,
   };
   for (const row of campaignRows) campaignCounts[row.status] += row.n;
 

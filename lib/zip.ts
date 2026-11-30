@@ -1,5 +1,3 @@
-import { inflateRawSync } from "node:zlib";
-
 /**
  * Just enough of the ZIP format to take one file out of an export.
  *
@@ -21,7 +19,9 @@ import { inflateRawSync } from "node:zlib";
  * than stored and deflate are refused rather than guessed at; no export tool
  * we import from produces them for a file this size.
  *
- * Server only — node:zlib does not exist in the browser.
+ * This file is pure, so the browser can list an archive too. Inflating is
+ * environment-specific: lib/zip-inflate.ts on the server (node:zlib),
+ * lib/zip-browser.ts in the browser (DecompressionStream). Both stop at a cap.
  */
 
 export type ZipEntry = {
@@ -94,12 +94,17 @@ export function listZip(bytes: Uint8Array): ZipEntry[] | null {
   return entries;
 }
 
-/** One entry's contents, never more than `maxBytes` of them. */
-export function readZipEntry(
+/**
+ * One entry's bytes as stored: still deflated when method is 8. Bounds and
+ * method checked here, so both inflaters start from the same refusals. A
+ * stored entry over `maxBytes` is refused here; a deflated one is capped by
+ * whichever inflater reads it.
+ */
+export function zipEntryData(
   bytes: Uint8Array,
   entry: ZipEntry,
   maxBytes: number,
-): Uint8Array | { error: ZipReadError } {
+): { method: 0 | 8; data: Uint8Array } | { error: ZipReadError } {
   if (entry.encrypted || (entry.method !== 0 && entry.method !== 8)) {
     return { error: "unsupported" };
   }
@@ -115,13 +120,6 @@ export function readZipEntry(
   if (end > bytes.byteLength) return { error: "corrupt" };
   const data = bytes.subarray(start, end);
 
-  if (entry.method === 0) {
-    return data.byteLength > maxBytes ? { error: "too_large" } : data;
-  }
-  try {
-    return new Uint8Array(inflateRawSync(data, { maxOutputLength: maxBytes }));
-  } catch (err) {
-    const code = (err as { code?: unknown }).code;
-    return { error: code === "ERR_BUFFER_TOO_LARGE" ? "too_large" : "corrupt" };
-  }
+  if (entry.method === 0 && data.byteLength > maxBytes) return { error: "too_large" };
+  return { method: entry.method, data };
 }

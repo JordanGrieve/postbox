@@ -136,15 +136,24 @@ export default function CampaignList({
                 */}
                 <span className="nl-item-meta">
                   {/* "N queued" / "Nothing queued yet" until 28 Nov 2026. */}
-                  {c.recipientCount > 0
-                    ? `${c.recipientCount} ${c.recipientCount === 1 ? "person" : "people"} added`
-                    : "Nobody added yet"}
+                  {c.status === "imported"
+                    ? c.sentAtIso
+                      ? `Sent ${new Date(c.sentAtIso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}, before Postbox`
+                      : "Sent before Postbox"
+                    : c.recipientCount > 0
+                      ? `${c.recipientCount} ${c.recipientCount === 1 ? "person" : "people"} added`
+                      : "Nobody added yet"}
                 </span>
               </button>
             </li>
           ))}
         </ul>
       )}
+
+      {/* A back catalogue from the tool used before (lib/newsletter-import.ts). */}
+      <Link prefetch={false} href="/newsletters/import/issues" className="nl-import-link">
+        Import past newsletters
+      </Link>
     </aside>
   );
 }

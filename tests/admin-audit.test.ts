@@ -102,6 +102,7 @@ const EVERY_KIND = {
   operator_settings_changed: true,
   operator_subscribers_imported: true,
   operator_subscribers_exported: true,
+  operator_newsletters_imported: true,
   access_request_declined: true,
   bug_report_fixed: true,
   workspace_sending_paused: true,
