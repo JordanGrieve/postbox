@@ -14,17 +14,22 @@ import { join } from "node:path";
  */
 const css = readFileSync(join(process.cwd(), "app/mail.css"), "utf8");
 
-/** Every declaration block whose selector list is exactly `selector`. */
+/**
+ * Every declaration block whose selector line is exactly `selector`.
+ *
+ * Whole lines, not substrings: ".pbm-thread--empty {" is also the tail of
+ * ".pbm .pbm-thread--empty {", and a substring match let the desktop
+ * override's declaration satisfy the base rule's check (CodeRabbit, PR 38).
+ */
 function blocks(selector: string): string[] {
   const out: string[] = [];
-  let at = 0;
-  for (;;) {
-    const i = css.indexOf(selector + " {", at);
-    if (i < 0) return out;
-    const open = css.indexOf("{", i);
-    out.push(css.slice(open + 1, css.indexOf("}", open)));
-    at = open;
-  }
+  const lines = css.split("\n");
+  lines.forEach((line, n) => {
+    if (line.trim() !== `${selector} {`) return;
+    const rest = lines.slice(n + 1).join("\n");
+    out.push(rest.slice(0, rest.indexOf("}")));
+  });
+  return out;
 }
 
 describe("the empty thread pane", () => {
