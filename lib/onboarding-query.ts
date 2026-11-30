@@ -63,6 +63,12 @@ export async function getOnboardingProgress(
         SELECT 1 FROM subscribers s
         WHERE s.workspace_id = ${workspaceId} AND s.status = 'subscribed'
       )`,
+      // An import that ran to the end. One that failed part-way has no
+      // completion time and does not count.
+      hasImportedList: sql<boolean>`EXISTS (
+        SELECT 1 FROM subscriber_imports si
+        WHERE si.workspace_id = ${workspaceId} AND si.completed_at IS NOT NULL
+      )`,
       /*
         A newsletter that reached somebody.
 
@@ -109,6 +115,7 @@ export async function getOnboardingProgress(
       autoReplyEnabled: Boolean(row.autoReplyEnabled),
       hasPostalAddress: Boolean(row.hasPostalAddress),
       hasSubscriber: Boolean(row.hasSubscriber),
+      hasImportedList: Boolean(row.hasImportedList),
       hasSentNewsletter: Boolean(row.hasSentNewsletter),
       hasTeammate: Boolean(row.hasTeammate),
       newslettersAvailable,

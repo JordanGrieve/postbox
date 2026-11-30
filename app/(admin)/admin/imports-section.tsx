@@ -44,10 +44,13 @@ export function SubscriberImportsCard({ imports }: { imports: SubscriberImportRo
                   <span>{formatDateTime(r.createdAt)}</span>
                   <span>{r.workspaceName ?? `#${r.workspaceId}`}</span>
                   <span>
-                    {r.importedCount.toLocaleString("en-GB")}
-                    {r.completedAt === null
-                      ? ` of ${r.newCount.toLocaleString("en-GB")}, did not finish`
-                      : ""}
+                    {r.failedAt !== null
+                      ? `None: stopped by the count check (${r.failureReason ?? "no reason recorded"})`
+                      : `${r.importedCount.toLocaleString("en-GB")}${
+                          r.completedAt === null
+                            ? ` of ${r.newCount.toLocaleString("en-GB")}, did not finish`
+                            : ""
+                        }`}
                   </span>
                   <span>{r.skipped.toLocaleString("en-GB")}</span>
                   <span>

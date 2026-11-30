@@ -30,6 +30,7 @@ export type OnboardingStepId =
   | "first_reply"
   | "auto_reply"
   | "postal_address"
+  | "import_list"
   | "first_subscriber"
   | "first_newsletter"
   | "invite_team";
@@ -78,6 +79,12 @@ export type OnboardingFacts = {
   hasPostalAddress: boolean;
   /** At least one confirmed subscriber. */
   hasSubscriber: boolean;
+  /**
+   * An import of an existing list has finished in this workspace. Finished,
+   * not "had people in it": a file where everybody was already here is still
+   * the list brought over.
+   */
+  hasImportedList: boolean;
   /**
    * A newsletter actually went out to somebody.
    *
@@ -212,6 +219,30 @@ export function onboardingSteps(
       optional: false,
     },
     {
+      /*
+       * ── MOST CLIENTS ARRIVE WITH A LIST ALREADY ──
+       *
+       * A business moving from Mailchimp or Substack has its audience
+       * somewhere else, and the import lived only on the People tab, which a
+       * new client has no reason to open. Without this step the checklist's
+       * only route to subscribers was waiting for strangers to sign up from
+       * scratch, which is not how anybody switching tools starts.
+       *
+       * Optional, because a business starting fresh has nothing to bring,
+       * and a step it can never tick must not hold its setup open. Above
+       * "Share your signup link" because it is the quicker way to somebody
+       * to write to; it also ticks that one, since imported people are
+       * subscribers.
+       */
+      id: "import_list",
+      title: "Bring your list from your old tool",
+      detail:
+        "Upload the export from Mailchimp, Substack, Shopify or wherever your subscribers are now. A ZIP file works as it is. Skip it if you are starting fresh.",
+      done: f.hasImportedList,
+      href: "/newsletters/import",
+      optional: true,
+    },
+    {
       id: "first_subscriber",
       /*
        * ── OPTIONAL, BECAUSE THE USER CANNOT DO IT ──
@@ -303,6 +334,7 @@ export function onboardingSteps(
     : steps.filter(
         (s) =>
           s.id !== "postal_address" &&
+          s.id !== "import_list" &&
           s.id !== "first_subscriber" &&
           s.id !== "first_newsletter",
       );

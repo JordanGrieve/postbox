@@ -228,6 +228,7 @@ const NEW_WORKSPACE = {
   autoReplyEnabled: false,
   hasPostalAddress: false,
   hasSubscriber: false,
+  hasImportedList: false,
   hasSentNewsletter: false,
   hasTeammate: false,
   newslettersAvailable: true,

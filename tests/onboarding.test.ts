@@ -21,6 +21,7 @@ const none: OnboardingFacts = {
   autoReplyEnabled: false,
   hasPostalAddress: false,
   hasSubscriber: false,
+  hasImportedList: false,
   hasSentNewsletter: false,
   hasTeammate: false,
   newslettersAvailable: true,
@@ -33,6 +34,7 @@ const all: OnboardingFacts = {
   autoReplyEnabled: true,
   hasPostalAddress: true,
   hasSubscriber: true,
+  hasImportedList: true,
   hasSentNewsletter: true,
   hasTeammate: true,
   newslettersAvailable: true,
@@ -384,5 +386,40 @@ describe("the newsletter half is on the list at all", () => {
     );
     expect(ready?.detail).not.toMatch(/nothing to do yet/i);
     expect(ready?.detail).toMatch(/template/i);
+  });
+});
+
+describe("bringing an existing list", () => {
+  /*
+   * 30 Nov 2026: the import lived only on the People tab, so a client moving
+   * from Mailchimp had no reason to find it, and the checklist's only route
+   * to subscribers was strangers signing up from scratch.
+   */
+  const step = (f: OnboardingFacts) => onboardingSteps(f).find((s) => s.id === "import_list");
+
+  it("is offered, and goes to the import", () => {
+    expect(step(none)?.href).toBe("/newsletters/import");
+    expect(step(none)?.done).toBe(false);
+  });
+
+  it("ticks on a finished import and nothing else", () => {
+    expect(step({ ...none, hasImportedList: true })?.done).toBe(true);
+    // A signup is not an import.
+    expect(step({ ...none, hasSubscriber: true })?.done).toBe(false);
+  });
+
+  it("never holds setup open for a business starting fresh", () => {
+    expect(step(none)?.optional).toBe(true);
+    expect(onboardingProgress({ ...all, hasImportedList: false }).complete).toBe(true);
+  });
+
+  it("comes before waiting for signups, and after the postal address", () => {
+    const ids = onboardingSteps(none).map((s) => s.id);
+    expect(ids.indexOf("import_list")).toBeGreaterThan(ids.indexOf("postal_address"));
+    expect(ids.indexOf("import_list")).toBeLessThan(ids.indexOf("first_subscriber"));
+  });
+
+  it("is not offered on a plan without newsletters", () => {
+    expect(step({ ...none, newslettersAvailable: false })).toBeUndefined();
   });
 });

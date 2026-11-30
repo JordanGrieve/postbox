@@ -114,8 +114,8 @@ export default function ImportFlow({
 
   async function check(mapping?: ColumnMapping) {
     if (!file) {
-      setErrors({ file: "Choose a CSV file to import." });
-      setStatus("Choose a CSV file to import.");
+      setErrors({ file: "Choose a CSV or ZIP file to import." });
+      setStatus("Choose a CSV or ZIP file to import.");
       fileInput.current?.focus();
       return;
     }
@@ -267,13 +267,13 @@ export default function ImportFlow({
         <h2 className="psb-imp-h">Your file</h2>
         <div className="stg-field">
           <label htmlFor={ids.file} className="stg-field-label">
-            CSV file
+            CSV or ZIP file
           </label>
           <input
             ref={fileInput}
             id={ids.file}
             type="file"
-            accept=".csv,.tsv,.txt,text/csv,text/plain,text/tab-separated-values"
+            accept=".csv,.tsv,.txt,.zip,text/csv,text/plain,text/tab-separated-values,application/zip"
             className="stg-input psb-imp-file"
             aria-invalid={errors.file ? true : undefined}
             aria-describedby={describe(errors.file && ids.fileError)}

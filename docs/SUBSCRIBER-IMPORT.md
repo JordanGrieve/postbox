@@ -50,13 +50,21 @@ What this means for the importer:
   MailerLite and Brevo split people by status into separate files. The client
   uploads the subscribed one; if they upload Mailchimp's unsubscribed or
   cleaned file, `UNSUB_TIME` / `CLEAN_TIME` mark every row as gone.
-- **A ZIP is refused** with a sentence telling them to open it.
+- **A ZIP is read as it is** (since 30 Nov 2026). `lib/zip.ts` lists the
+  archive and inflates one entry, stopping at `IMPORT_MAX_UNZIPPED_BYTES`
+  whatever the archive claims. `chooseZipEntry` picks the file: the one whose
+  name has the word "subscribed" on its own (never "unsubscribed" or
+  "nonsubscribed"), else Substack's `email_list…`, else the only CSV. When
+  it cannot tell, it refuses and names the files. The batch's file name is
+  `export.zip / subscribed_….csv`; the hash is the upload's.
 - **Several tools have no opt-in date.** Then the consent date is the moment
   the client attested, and the evidence says so (§2).
 
 ## 2. The import
 
-`/newsletters/import`, from the People tab. Upload → preview → confirm.
+`/newsletters/import`, from the People tab and from the setup checklist's
+optional "Bring your list from your old tool" step (`import_list`, ticked by
+a completed import). Upload → preview → confirm.
 
 1. **Check.** The file goes to `POST /api/subscribers/import`. The server
    reads it (`lib/csv.ts`: BOM, UTF-16, Windows-1252, comma/semicolon/tab,
@@ -71,6 +79,31 @@ What this means for the importer:
    show how and when they agreed if asked." The browser sends the same file
    again with the preview's SHA-256; the server re-reads, re-classifies and
    re-judges every limit, then imports.
+
+### Held, counted, moved, counted (30 Nov 2026)
+
+Nothing goes straight into `subscribers`. `runImport`:
+
+1. Writes the batch row.
+2. Writes every new person to the holding table, `subscriber_import_rows`.
+3. **Check-in 1** (`stagingCheckIn`): counts the holding table back. It must
+   equal the preview's "new" count and the rows handed over. If not, the batch
+   is stopped and `subscribers` was never touched.
+4. Moves the held rows into `subscribers` in ONE statement
+   (`promoteStatement`): all of them or none.
+5. **Check-in 2** (`promotionCheckIn`): counts `subscribers` back. Rows
+   carrying the batch id must equal what the move reported. Every held person
+   must now be a subscriber or suppressed. Fewer added than held is fine: that
+   is somebody who signed up or unsubscribed in between, left alone on
+   purpose. A mismatch, or an error while checking, takes the batch's rows
+   back out (`stopBatchStatement`). Only rows carrying its id are deleted, so
+   nobody who was there before is touched.
+6. Marks the batch complete and deletes its held rows.
+
+A stopped batch has `failed_at` and `failure_reason` (with both numbers),
+shows as "None: stopped by the count check" in the console, and keeps its
+held rows for 30 days (`STAGING_RETENTION_DAYS`, pruned by the daily health
+job). The client is told nobody was added and nothing changed.
 
 Imported rows: `status = subscribed`, `consent_method = import`,
 `consent_at` = the file's opt-in date if readable, otherwise the attestation
@@ -120,8 +153,6 @@ round-trips it.
 
 ## 4. Not built
 
-- Upload of the ZIP itself (Mailchimp, Squarespace, Substack). The client
-  unzips; the page says so.
 - Importing into a named list. Lists are not on the send path.
 - An approval queue for large imports (see Limits).
 - Pre-send list hygiene (an email-verification service). The first campaign

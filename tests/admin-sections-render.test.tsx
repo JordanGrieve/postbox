@@ -458,6 +458,8 @@ const panes: Record<string, React.ReactElement> = {
                 skipped: 56,
                 createdAt: ago(30),
                 completedAt: ago(30),
+                failedAt: null,
+                failureReason: null,
               },
             ] satisfies SubscriberImportRow[]
           }
@@ -565,8 +567,27 @@ describe("the Imported lists card (Deliverability)", () => {
       skipped: 56,
       createdAt: new Date("2026-11-27T10:31:00Z"),
       completedAt: new Date("2026-11-27T10:31:04Z"),
+      failedAt: null,
+      failureReason: null,
       ...over,
     }) satisfies SubscriberImportRow;
+
+  it("says when a count check stopped an import, and why", () => {
+    const html = renderToStaticMarkup(
+      <SubscriberImportsCard
+        imports={[
+          row({
+            importedCount: 0,
+            completedAt: null,
+            failedAt: new Date("2026-11-30T09:00:00Z"),
+            failureReason: "staging: counted 99 held for 100 approved",
+          }),
+        ]}
+      />,
+    );
+    expect(html).toContain("None: stopped by the count check (staging: counted 99 held for 100 approved)");
+    expect(html).not.toContain("did not finish");
+  });
 
   it("says plainly when nothing has been imported", () => {
     const html = renderToStaticMarkup(<SubscriberImportsCard imports={[]} />);
