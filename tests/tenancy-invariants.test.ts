@@ -392,6 +392,9 @@ const TENANT_TABLES = [
   // Added Nov 2026 with the People tab's import: one row per imported list,
   // owned by the workspace it was imported into.
   "subscriber_imports",
+  // 30 Nov 2026: an import's holding table, where its rows are counted before
+  // they reach subscribers. Each row carries the workspace it is going into.
+  "subscriber_import_rows",
   "campaigns",
   "campaign_recipients",
   "sending_domains",

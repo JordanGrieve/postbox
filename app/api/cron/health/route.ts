@@ -9,6 +9,7 @@ import {
 } from "@/lib/campaign-send";
 import { buildHealthReport } from "@/lib/health-report";
 import { pruneRateLimits } from "@/lib/rate-limit-store";
+import { pruneStagedImportRows } from "@/lib/subscriber-import-store";
 import { purgeExpiredTrash } from "@/lib/trash-store";
 import { TRASH_RETENTION_DAYS } from "@/lib/trash";
 import { transactionalSentToday } from "@/lib/email-quota-store";
@@ -65,7 +66,7 @@ export async function GET(req: Request) {
 
 async function runHealthCheck(): Promise<Response> {
   const now = new Date();
-  const [workspaces, sending, unconfirmed, purgedTrash, pruned] = await Promise.all([
+  const [workspaces, sending, unconfirmed, purgedTrash, pruned, prunedStaged] = await Promise.all([
     listWorkspaceSummaries(),
     listSendingCampaigns(),
     // Both a read and a WRITE: it stamps the rows it finds so they explain
@@ -82,6 +83,9 @@ async function runHealthCheck(): Promise<Response> {
     // and the IP-keyed buckets on the public endpoints mean that is one row
     // per distinct visitor. Nothing else deletes them.
     pruneRateLimits(),
+    // A stopped import's held rows, kept for an operator to look at, then
+    // deleted: they are copies of people's addresses.
+    pruneStagedImportRows(),
   ]);
 
   const report = buildHealthReport({
@@ -287,6 +291,7 @@ async function runHealthCheck(): Promise<Response> {
     ok: true,
     checked: report.checked,
     prunedRateLimits: pruned,
+    prunedStagedImportRows: prunedStaged,
     unconfirmedStamped: unconfirmed.stamped,
     purgedFromTrash: purgedTrash.purged,
     contactForm,

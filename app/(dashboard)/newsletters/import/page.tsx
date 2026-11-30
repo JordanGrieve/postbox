@@ -35,7 +35,7 @@ export default async function ImportSubscribersPage() {
           <div className="nw-head-row">
             <div className="nw-head-text">
               <h1 className="nw-title">Import subscribers</h1>
-              <p className="nw-sub">From Mailchimp, Shopify, Kit or any CSV file.</p>
+              <p className="nw-sub">From Mailchimp, Substack, Shopify, Kit or any CSV file. A ZIP export works as it is.</p>
             </div>
           </div>
         </header>
