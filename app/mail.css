@@ -106,6 +106,10 @@
     border-radius: 20px;
     overflow: hidden;
   }
+  /* The empty pane scrolls inside the card (see .pbm-thread--empty). */
+  .pbm .pbm-thread--empty {
+    overflow-y: auto;
+  }
 }
 /* In-flow column only: as an overlay (1180px and below) it keeps its edge. */
 @media (min-width: 1181px) {
@@ -827,12 +831,32 @@
   background: var(--surface);
 }
 
+/*
+  Centred, and scrollable when what it holds is taller than the pane.
+
+  It was `justify-content: center`, which is right for the two-line
+  placeholder and wrong for the setup checklist: on a laptop or an iPad the
+  checklist is taller than the window, and centring an overflowing child
+  pushes it past BOTH edges equally. With overflow hidden on the card (the
+  block at the top of this file) the heading and the last steps were simply
+  gone, with nothing to scroll (Jordan, 30 Nov 2026: "its going off the
+  screen"). Auto margins centre the same way when there is room and fall to
+  zero when there is not, so the top stays put and the rest scrolls.
+*/
 .pbm-thread--empty {
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   text-align: center;
   gap: 6px;
   padding: 24px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.pbm-thread--empty > :first-child {
+  margin-top: auto;
+}
+.pbm-thread--empty > :last-child {
+  margin-bottom: auto;
 }
 .pbm-placeholder-title {
   /* An h1 on the thread's not-found page: no heading margin of its own. */

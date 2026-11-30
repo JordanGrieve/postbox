@@ -216,6 +216,35 @@ describe("the newsletters skeleton follows the tab", () => {
     expect(container.querySelector(".nl-ov-list")).toBeNull();
     nav.search = "";
   });
+
+  /*
+    In People's order, read from People.tsx itself so the next row added to
+    the page fails here until the skeleton draws it too. Until 30 Nov 2026 it
+    lacked the Import/Export row, so the filters sat where the buttons go and
+    the list jumped 78px when the page arrived.
+  */
+  it("draws the People tab's sections in the page's order", () => {
+    const sections = ["psb-tools", "psb-filters", "psb-list"];
+    const source = readFileSync(join(process.cwd(), "app/(dashboard)/newsletters/People.tsx"), "utf8");
+    const inPage = sections
+      .map((c) => [c, source.indexOf(`className="${c}"`)] as const)
+      .filter(([, at]) => at >= 0)
+      .sort((a, b) => a[1] - b[1])
+      .map(([c]) => c);
+    expect(inPage).toEqual(sections);
+
+    nav.search = "tab=people";
+    const { container } = render(<NewslettersLoading />);
+    const people = container.querySelector(".nl-people")!;
+    const drawn = [...people.children].map((el) => sections.find((c) => el.classList.contains(c)));
+    expect(drawn).toEqual(sections);
+    // Each row carries the four details a real row has.
+    const meta = container.querySelector(".psb-meta")!;
+    for (const c of ["psb-consent", "psb-chip", "psb-source", "psb-when"]) {
+      expect(meta.querySelector(`.${c}`), c).toBeTruthy();
+    }
+    nav.search = "";
+  });
 });
 
 describe("CentredSkeleton's message shape, for /no-access", () => {

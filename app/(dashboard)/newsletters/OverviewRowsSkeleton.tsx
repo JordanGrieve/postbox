@@ -36,6 +36,15 @@ export function CampaignRows() {
 function PeopleRows() {
   return (
     <section className="nl-people" aria-hidden>
+      {/* Import and Export, the row People opens with. It was missing here,
+          so the filters were drawn where the buttons go and the whole list
+          jumped down when the page arrived (Jordan, 30 Nov 2026: "its not
+          the correct layout"). */}
+      <div className="psb-tools">
+        {[150, 150].map((w, i) => (
+          <span key={i} className="stg-button stg-button--secondary pbk-fill" style={{ width: w }} />
+        ))}
+      </div>
       {/* All, then one filter per subscriber status. */}
       <div className="psb-filters">
         {[64, 108, 120, 92, 112].map((w, i) => (
@@ -57,8 +66,18 @@ function PeopleRows() {
                   &nbsp;
                 </span>
               </span>
+              {/* Consent, status, source and when, as each real row has. */}
               <span className="psb-meta">
-                <span className="psb-chip pbk-fill" style={{ width: 80 }}>
+                <span className="psb-consent pbk-fill" style={{ width: 70 }}>
+                  &nbsp;
+                </span>
+                <span className="psb-chip pbk-fill" style={{ width: 74 }}>
+                  &nbsp;
+                </span>
+                <span className="psb-source pbk-text" style={{ width: 68 }}>
+                  &nbsp;
+                </span>
+                <span className="psb-when pbk-text" style={{ width: 56 }}>
                   &nbsp;
                 </span>
               </span>
