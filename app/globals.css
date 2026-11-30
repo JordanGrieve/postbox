@@ -1010,14 +1010,24 @@ summary:focus-visible,
   overflow-y: auto;
 }
 
-/* Mobile-only chrome: hidden entirely on desktop so the markup costs
+/* Phone and tablet chrome: hidden entirely on desktop so the markup costs
    nothing there. */
 .pb-topbar,
 .pb-scrim {
   display: none;
 }
 
-@media (max-width: 768px) {
+/*
+  ── THE DRAWER REACHES TO TABLET WIDTH (30 NOV 2026) ──
+  It was phone-only (768px). On a tablet the 262px column stayed, and with
+  the message list beside it the conversation pane was left about 280px wide:
+  the setup checklist wrapped one word to a line. Jordan: "go to burger menu
+  on tablet so this doesnt happen". Up to 1024px, which covers every iPad
+  but the 12.9-inch held sideways, the navigation is the burger and the
+  drawer; the list and the conversation still sit side by side above 768px.
+  Keep this number in step with DRAWER_QUERY in MailNavShell.tsx.
+*/
+@media (max-width: 1024px) {
   .pb-topbar {
     position: fixed;
     top: 0;
@@ -1089,20 +1099,6 @@ summary:focus-visible,
   .pb-shell:has(.pb-scrim) .pb-scroll {
     overflow: hidden !important;
   }
-  /*
-    The same lock behind the contact sheet.
-
-    Its scrim is .pbm-rail-scrim, not .pb-scrim, so the rule above never
-    matched it and the transcript kept scrolling under an open sheet — Jordan's
-    "I can scroll the content behind it", 8 Sep 2026. Keyed on the OPEN state,
-    since the scrim element exists in the tree while closed too.
-
-    The sheet is itself a .pb-scroll and must keep scrolling, or a long set of
-    notes cannot be read; :not() carves it out.
-  */
-  .pb-shell:has(.pbm-rail-scrim[data-rail="open"]) .pb-scroll:not(.pbm-rail) {
-    overflow: hidden !important;
-  }
   /* Stops a drag that starts on the scrim from chaining to whatever is
      scrollable underneath it. */
   .pb-scrim {
@@ -1119,6 +1115,25 @@ summary:focus-visible,
     inset: 0;
     z-index: 55;
     background: rgba(38, 34, 29, 0.42);
+  }
+}
+
+/* The contact SHEET is phone-only (above 768px the contact rail is a side
+   overlay, not a sheet), so its scroll lock stays at the phone width. */
+@media (max-width: 768px) {
+  /*
+    The same lock behind the contact sheet.
+
+    Its scrim is .pbm-rail-scrim, not .pb-scrim, so the rule above never
+    matched it and the transcript kept scrolling under an open sheet — Jordan's
+    "I can scroll the content behind it", 8 Sep 2026. Keyed on the OPEN state,
+    since the scrim element exists in the tree while closed too.
+
+    The sheet is itself a .pb-scroll and must keep scrolling, or a long set of
+    notes cannot be read; :not() carves it out.
+  */
+  .pb-shell:has(.pbm-rail-scrim[data-rail="open"]) .pb-scroll:not(.pbm-rail) {
+    overflow: hidden !important;
   }
 }
 
