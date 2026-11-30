@@ -381,7 +381,7 @@ describe("the import screen renders", () => {
     expect(html).toContain('href="/newsletters?tab=people"');
     expect(html.match(/<h1/g)).toHaveLength(1);
     expect(html).toContain(">Import subscribers</h1>");
-    expect(html).toMatch(/<label[^>]*for="([^"]+)"[^>]*>CSV file<\/label><input[^>]*id="\1"[^>]*type="file"/);
+    expect(html).toMatch(/<label[^>]*for="([^"]+)"[^>]*>CSV or ZIP file<\/label><input[^>]*id="\1"[^>]*type="file"/);
     expect(html).toContain('role="status" aria-live="polite"');
     expect(html).toContain(">Check the file<");
   });

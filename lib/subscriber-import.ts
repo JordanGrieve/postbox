@@ -246,10 +246,85 @@ export type TableError =
 
 export const TABLE_ERROR_MESSAGE: Record<TableError, string> = {
   empty: "That file has nothing in it we can read. Export the list again as a CSV file.",
-  zip: "That is a ZIP file. Open it and upload the CSV of subscribed people inside it.",
+  // Only reachable for a ZIP inside a ZIP: a top-level archive is unpacked
+  // by the store before the table is read.
+  zip: "That is a ZIP file inside a ZIP file. Open it and upload the CSV of subscribed people inside it.",
   too_many_rows: `That file has more than ${IMPORT_MAX_ROWS.toLocaleString("en-GB")} rows. Split it, or email us and we will import it with you.`,
   no_email_column: "We could not find a column of email addresses. Choose it below.",
 };
+
+// ── ZIP exports ──────────────────────────────────────────────────
+
+/**
+ * The most one file inside an uploaded ZIP may unpack to. The upload itself
+ * is capped at IMPORT_MAX_FILE_BYTES; a CSV compresses five to ten times, and
+ * IMPORT_MAX_ROWS of a wide Mailchimp export is well under this.
+ */
+export const IMPORT_MAX_UNZIPPED_BYTES = 32 * 1024 * 1024;
+
+export type ZipPick = { name: string } | { error: "zip_no_csv" | "zip_ambiguous"; files: string[] };
+
+/** The file name without its folders. */
+function baseName(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1);
+}
+
+/** Words in a file name: "subscribed_members-export.csv" → subscribed, members, export, csv. */
+function nameWords(path: string): string[] {
+  return baseName(path).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+}
+
+/**
+ * Which file in an export's ZIP holds the people to import.
+ *
+ * Mailchimp and Squarespace split a list by status, one CSV each:
+ * subscribed, unsubscribed, cleaned, non-subscribed. Only the first is ever
+ * the one: importing the unsubscribed file would mark every row as gone
+ * (correct, and useless), and choosing for the client among the others is
+ * how the wrong people get mailed. So the pick is by WORD — "subscribed"
+ * standing on its own, which "unsubscribed" and "nonsubscribed" are not —
+ * then Substack's "email_list" name, then the only spreadsheet there is.
+ * Anything else is a question for the client, answered with the file names
+ * so they know which one to take out.
+ *
+ * Folders and the hidden files macOS adds to every archive it makes
+ * (__MACOSX/, .DS_Store) are not files anybody exported.
+ */
+export function chooseZipEntry(paths: readonly string[]): ZipPick {
+  const tables = paths.filter((p) => {
+    if (p.endsWith("/") || p.startsWith("__MACOSX/")) return false;
+    const base = baseName(p);
+    return !base.startsWith(".") && /\.(csv|tsv|txt)$/i.test(base);
+  });
+  if (tables.length === 0) return { error: "zip_no_csv", files: [] };
+  if (tables.length === 1) return { name: tables[0]! };
+
+  const subscribed = tables.filter((p) => nameWords(p).includes("subscribed"));
+  if (subscribed.length === 1) return { name: subscribed[0]! };
+  const substack = tables.filter((p) => baseName(p).toLowerCase().startsWith("email_list"));
+  if (subscribed.length === 0 && substack.length === 1) return { name: substack[0]! };
+
+  return { error: "zip_ambiguous", files: tables.map(baseName) };
+}
+
+/** What to tell the client when a ZIP cannot be used as it is. */
+export function zipErrorMessage(
+  error: "zip_no_csv" | "zip_ambiguous" | "zip_unreadable" | "zip_too_large",
+  files: readonly string[] = [],
+): string {
+  switch (error) {
+    case "zip_no_csv":
+      return "That ZIP file has no CSV file in it. Export the list again as a CSV file.";
+    case "zip_ambiguous": {
+      const listed = files.slice(0, 6).join(", ") + (files.length > 6 ? ", …" : "");
+      return `That ZIP file holds more than one list, and we could not tell which is the people who are subscribed. Open it and upload that one. It holds: ${listed}.`;
+    }
+    case "zip_unreadable":
+      return "We could not open that ZIP file. Open it yourself and upload the CSV of subscribed people inside it.";
+    case "zip_too_large":
+      return "The list inside that ZIP file is too large to import here. Email us and we will import it with you.";
+  }
+}
 
 /**
  * Bytes to a table: decode, parse, find the header.
@@ -836,3 +911,72 @@ export type ImportResult = {
   imported: number;
   counts: ImportCounts;
 };
+
+// ── Check-ins ────────────────────────────────────────────────────
+
+/**
+ * An import goes into a holding table first (subscriber_import_rows), and is
+ * counted twice before it is allowed to stand (Jordan, 30 Nov 2026: "they
+ * send a hundred, we first count 100, then compare, and if it all counts,
+ * then we put it through").
+ *
+ * These decide whether the numbers agree; lib/subscriber-import-store.ts
+ * reads them from the tables and acts on the answer. A reason is written to
+ * the batch for the console, so it names both numbers.
+ */
+export type CheckIn = { ok: true } | { ok: false; reason: string };
+
+/**
+ * Check-in 1, before anything reaches subscribers: every person the preview
+ * approved is in the holding table, once.
+ *
+ * `approved` is the preview's count of new people, `toStage` the rows the
+ * write was handed, `staged` what the holding table holds for the batch when
+ * counted back. All three must agree.
+ */
+export function stagingCheckIn(n: { approved: number; toStage: number; staged: number }): CheckIn {
+  if (n.toStage !== n.approved) {
+    return { ok: false, reason: `staging: ${n.toStage} rows to write for ${n.approved} approved` };
+  }
+  if (n.staged !== n.approved) {
+    return { ok: false, reason: `staging: counted ${n.staged} held for ${n.approved} approved` };
+  }
+  return { ok: true };
+}
+
+/**
+ * Check-in 2, after the move into subscribers.
+ *
+ * - `inserted`: what the move reported adding.
+ * - `linked`: subscribers carrying this batch's id, counted back. Must equal
+ *   `inserted`.
+ * - `accounted`: held people now either a subscriber (added by this batch, or
+ *   already there) or suppressed. Must equal `staged`: somebody who is in
+ *   neither place went missing in the move.
+ *
+ * `inserted` below `staged` is NOT a failure on its own. Between the preview
+ * and the write a person can sign up through the form or unsubscribe, and the
+ * move leaves them alone on purpose; they are counted in `accounted` instead.
+ */
+export function promotionCheckIn(n: {
+  staged: number;
+  inserted: number;
+  linked: number;
+  accounted: number;
+}): CheckIn {
+  if (n.inserted > n.staged) {
+    return { ok: false, reason: `move: added ${n.inserted} from ${n.staged} held` };
+  }
+  if (n.linked !== n.inserted) {
+    return { ok: false, reason: `move: reported ${n.inserted} added, counted ${n.linked}` };
+  }
+  if (n.accounted !== n.staged) {
+    return { ok: false, reason: `move: ${n.accounted} of ${n.staged} held accounted for` };
+  }
+  return { ok: true };
+}
+
+/** What the client is told when a check-in stops an import. */
+export function checkInFailedMessage(contactEmail: string): string {
+  return `We counted your list before adding it and the numbers did not match, so nobody was added and nothing has changed. Try again, or email ${contactEmail} and we will import it with you.`;
+}

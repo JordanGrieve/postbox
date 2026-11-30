@@ -1291,16 +1291,65 @@ export const subscriberImports = pgTable(
     invalidCount: integer("invalid_count").notNull(),
     duplicateCount: integer("duplicate_count").notNull(),
     importedCount: integer("imported_count").notNull().default(0),
+    /** Rows that reached staging and were counted there (lib/subscriber-import-store.ts). */
+    stagedCount: integer("staged_count").notNull().default(0),
     /** The attestation's moment. Imported rows with no opt-in date use it. */
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    /** Set only once both check-ins have matched. */
     completedAt: timestamp("completed_at", { withTimezone: true }),
+    /** A check-in did not match; nothing from this batch is in subscribers. */
+    failedAt: timestamp("failed_at", { withTimezone: true }),
+    /** Which check-in, and the numbers it compared, for the console. */
+    failureReason: text("failure_reason"),
   },
   (t) => [
     // The console's list, newest first, and one workspace's history.
     index("subscriber_imports_created_idx").on(t.createdAt),
     index("subscriber_imports_workspace_idx").on(t.workspaceId, t.createdAt),
+  ],
+);
+
+/**
+ * The holding area an import is written to BEFORE subscribers (30 Nov 2026).
+ *
+ * Jordan's call: "they send a hundred, we first count 100 [in] a fake
+ * database, then compare, and if it all counts, then we put it through".
+ * Every new person is written here first and counted against what the
+ * analysis approved. Only when the counts match are they moved into
+ * subscribers, in ONE statement, so the move is all of them or none. The
+ * move is then counted too; if that does not match, the batch's rows are
+ * taken back out of subscribers (they carry its import_batch_id, and an
+ * import never touches an existing row, so that removes only what it added).
+ *
+ * Rows are deleted once a batch has checked in. A failed batch keeps them,
+ * so an operator can see exactly what was going to be written; the daily
+ * health job deletes them after STAGING_RETENTION_DAYS.
+ */
+export const subscriberImportRows = pgTable(
+  "subscriber_import_rows",
+  {
+    id: serial("id").primaryKey(),
+    batchId: integer("batch_id")
+      .notNull()
+      .references(() => subscriberImports.id, { onDelete: "cascade" }),
+    workspaceId: integer("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    /** Lower-case, trimmed: as it will be stored in subscribers. */
+    email: text("email").notNull(),
+    name: text("name"),
+    consentAt: timestamp("consent_at", { withTimezone: true }).notNull(),
+    consentSource: text("consent_source").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    // One row per person per batch, so a repeated chunk cannot inflate the count.
+    uniqueIndex("subscriber_import_rows_batch_email_idx").on(t.batchId, t.email),
+    index("subscriber_import_rows_created_idx").on(t.createdAt),
   ],
 );
 

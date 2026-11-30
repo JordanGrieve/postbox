@@ -7,6 +7,7 @@ import { getWorkspaceEntitlement } from "@/lib/billing-query";
 import { PUBLIC_CONTACT_EMAIL } from "@/lib/config";
 import { analyseImport, runImport } from "@/lib/subscriber-import-store";
 import {
+  checkInFailedMessage,
   IMPORT_MAX_FILE_BYTES,
   isImportSource,
   type ImportResult,
@@ -15,7 +16,7 @@ import {
 /**
  * POST /api/subscribers/import  (authed, multipart/form-data)
  *
- *   file        the CSV
+ *   file        the CSV, or the ZIP a tool exported it in (lib/zip.ts)
  *   step        "preview" (default) or "confirm"
  *   mapping     optional JSON {field: columnIndex} — the client's corrections
  *   On confirm also:
@@ -75,7 +76,7 @@ export async function POST(req: Request) {
 
   const file = form.get("file");
   if (!(file instanceof Blob) || file.size === 0) {
-    return fail("Choose a CSV file to import.", 400, "file");
+    return fail("Choose a CSV or ZIP file to import.", 400, "file");
   }
   // Undeclared or chunked bodies are measured here instead.
   if (file.size > IMPORT_MAX_FILE_BYTES) {
@@ -140,15 +141,16 @@ export async function POST(req: Request) {
   // An operator importing as the client is recorded first, or refused.
   const unrecorded = await recordOperatorAction(
     "operator_subscribers_imported",
-    `Subscribers imported from ${fileName}: ${preview.counts.new} new`,
+    `Subscribers imported from ${preview.fileName}: ${preview.counts.new} new`,
   );
   if (unrecorded) return fail(unrecorded, 503);
 
-  const { imported } = await runImport({
+  const result = await runImport({
     workspaceId: workspace.id,
     actorEmail: viewer.email,
     byOperator: asOperator,
-    fileName,
+    // For a ZIP, "export.zip / subscribed.csv": the file actually vouched for.
+    fileName: preview.fileName,
     fileSha256: preview.fileSha256,
     source,
     sourceDetail: source === "other" ? detail : null,
@@ -159,5 +161,10 @@ export async function POST(req: Request) {
     attestedAt: now,
   });
 
-  return json({ imported, counts: preview.counts } satisfies ImportResult);
+  // A check-in did not match. runImport has already taken back out anything
+  // it added, so the client is told nothing changed. The reason, with both
+  // numbers, is on the batch for the console; it is not shown to the client.
+  if (!result.ok) return fail(checkInFailedMessage(PUBLIC_CONTACT_EMAIL), 500);
+
+  return json({ imported: result.imported, counts: preview.counts } satisfies ImportResult);
 }

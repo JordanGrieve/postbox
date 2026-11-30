@@ -3,6 +3,7 @@ import type { Workspace } from "../db/schema";
 import type { RateLimitResult } from "../lib/rate-limit";
 import type { ImportPreview, ImportResult } from "../lib/subscriber-import";
 import type { runImport as RunImport } from "../lib/subscriber-import-store";
+import { makeZip } from "./stubs/make-zip";
 
 /**
  * POST /api/subscribers/import, driven for real.
@@ -124,7 +125,7 @@ beforeEach(() => {
   h.entitlement.mockReset().mockResolvedValue(null);
   h.runImport.mockReset().mockImplementation(async () => {
     h.order.push("write");
-    return { batchId: 7, imported: 1 } satisfies Awaited<ReturnType<typeof RunImport>>;
+    return { ok: true, batchId: 7, imported: 1 } satisfies Awaited<ReturnType<typeof RunImport>>;
   });
   h.existing = ["mixed@example.com"];
   h.suppressed = ["blocked@example.com"];
@@ -162,15 +163,72 @@ describe("the preview", () => {
     expect(bad.status).toBe(400);
   });
 
-  it("refuses a ZIP with a sentence attached to the file field", async () => {
+  it("refuses a ZIP it cannot open with a sentence attached to the file field", async () => {
     const zip = new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0, 0])], "export.zip");
     const res = await post({ file: zip });
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({
-      error: "That is a ZIP file. Open it and upload the CSV of subscribed people inside it.",
+      error: "We could not open that ZIP file. Open it yourself and upload the CSV of subscribed people inside it.",
       field: "file",
     });
   });
+
+  it("asks which file when a ZIP holds lists it cannot tell apart", async () => {
+    const zip = makeZip([
+      { name: "march.csv", text: MAILCHIMP },
+      { name: "april.csv", text: MAILCHIMP },
+    ]);
+    const res = await post({ file: new File([zip], "export.zip") });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: expect.stringMatching(/march\.csv, april\.csv/), field: "file" });
+  });
+});
+
+describe("a Mailchimp ZIP, as Mailchimp exports it", () => {
+  // 30 Nov 2026: refused until now, with "open it and upload the CSV inside".
+  const UNSUBSCRIBED =
+    "Email Address,First Name,Last Name,OPTIN_TIME,UNSUB_TIME\n" +
+    "gone@example.com,Gone,Away,2022-01-01 10:00:00,2023-01-01 10:00:00\n";
+  const zipFile = () =>
+    new File(
+      [
+        makeZip([
+          { name: "cleaned_email_audience_export_3f9c.csv", text: "Email Address,CLEAN_TIME\n" },
+          { name: "subscribed_email_audience_export_3f9c.csv", text: MAILCHIMP },
+          { name: "unsubscribed_email_audience_export_3f9c.csv", text: UNSUBSCRIBED },
+        ]),
+      ],
+      "mailchimp_export.zip",
+      { type: "application/zip" },
+    );
+
+  it("previews the subscribed file and nothing else", async () => {
+    const res = await post({ file: zipFile() });
+    expect(res.status).toBe(200);
+    const p = (await res.json()) as ImportPreview;
+    expect(p.fileName).toBe("mailchimp_export.zip / subscribed_email_audience_export_3f9c.csv");
+    expect(p.counts).toEqual({ new: 1, existing: 1, suppressed: 1, source_opted_out: 0, invalid: 0, duplicate: 0 });
+    expect(p.detectedSource).toBe("mailchimp");
+  });
+
+  it("imports it, recording which file in the archive was vouched for", async () => {
+    const p = (await (await post({ file: zipFile() })).json()) as ImportPreview;
+    const res = await post({
+      file: zipFile(),
+      step: "confirm",
+      fileSha256: p.fileSha256,
+      source: "mailchimp",
+      attest: "yes",
+    });
+    expect(res.status).toBe(200);
+    const input = h.runImport.mock.calls[0][0] as Parameters<typeof RunImport>[0];
+    expect(input.fileName).toBe("mailchimp_export.zip / subscribed_email_audience_export_3f9c.csv");
+    expect(input.rows.filter((r) => r.class === "new").map((r) => r.email)).toEqual(["new@example.com"]);
+    expect(input.rows.some((r) => r.email === "gone@example.com")).toBe(false);
+  });
+});
+
+describe("the preview's limits", () => {
 
   it("refuses a file over 4 MB before reading it", async () => {
     const big = new File([new Uint8Array(4 * 1024 * 1024 + 1)], "big.csv");
@@ -240,6 +298,20 @@ describe("the confirm", () => {
     const res = await confirm();
     expect(res.status).toBe(503);
     expect(h.runImport).not.toHaveBeenCalled();
+  });
+
+  it("says nothing changed when a count check stops the import", async () => {
+    h.runImport.mockResolvedValue({
+      ok: false,
+      batchId: 7,
+      reason: "staging: counted 0 held for 1 approved",
+    } satisfies Awaited<ReturnType<typeof RunImport>>);
+    const res = await confirm();
+    expect(res.status).toBe(500);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toMatch(/numbers did not match, so nobody was added and nothing has changed/);
+    // The numbers are for the console, not the client.
+    expect(body.error).not.toContain("staging:");
   });
 
   it("will not run without the attestation", async () => {

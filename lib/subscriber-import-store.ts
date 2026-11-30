@@ -1,11 +1,22 @@
 import "server-only";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { subscriberImports, subscribers, suppressions, workspaces, type PlanState } from "@/db/schema";
+import {
+  subscriberImportRows,
+  subscriberImports,
+  subscribers,
+  suppressions,
+  workspaces,
+  type PlanState,
+} from "@/db/schema";
 import { normaliseEmail } from "./newsletter";
+import { looksLikeZip } from "./csv";
+import { listZip, readZipEntry } from "./zip";
 import {
   attestationText,
+  chooseZipEntry,
   classifyRows,
+  IMPORT_MAX_UNZIPPED_BYTES,
   guessSource,
   importConsentEvidence,
   importRefusal,
@@ -14,12 +25,15 @@ import {
   mappingFor,
   parseMapping,
   readImportTable,
+  promotionCheckIn,
   sampleRows,
+  stagingCheckIn,
   TABLE_ERROR_MESSAGE,
   type ClassifiedRow,
   type ImportCounts,
   type ImportPreview,
   type ImportSourceId,
+  zipErrorMessage,
 } from "./subscriber-import";
 
 /**
@@ -104,6 +118,33 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/**
+ * The table to read from an upload: the upload itself, or, when it is a ZIP
+ * export, the one file in it that holds the subscribed people
+ * (chooseZipEntry). The name then names both, "export.zip / subscribed.csv",
+ * so the batch record says which file in the archive was vouched for.
+ *
+ * The hash stays the hash of the UPLOAD: the bytes the client chose, which
+ * the browser sends again on confirm.
+ */
+function unpackUpload(file: {
+  bytes: Uint8Array;
+  name: string;
+}): { bytes: Uint8Array; name: string } | { error: string } {
+  if (!looksLikeZip(file.bytes)) return file;
+  const entries = listZip(file.bytes);
+  if (!entries) return { error: zipErrorMessage("zip_unreadable") };
+  const pick = chooseZipEntry(entries.map((e) => e.name));
+  if ("error" in pick) return { error: zipErrorMessage(pick.error, pick.files) };
+  const entry = entries.find((e) => e.name === pick.name)!;
+  const bytes = readZipEntry(file.bytes, entry, IMPORT_MAX_UNZIPPED_BYTES);
+  if ("error" in bytes) {
+    return { error: zipErrorMessage(bytes.error === "too_large" ? "zip_too_large" : "zip_unreadable") };
+  }
+  const inner = pick.name.slice(pick.name.lastIndexOf("/") + 1);
+  return { bytes, name: `${file.name} / ${inner}`.slice(0, 200) };
+}
+
 export type ImportContext = {
   workspace: { id: number; name: string; plan: PlanState };
   /** From the workspace's entitlement: a trial whose time has run out. */
@@ -139,7 +180,9 @@ export async function analyseImport(
   mappingInput: unknown,
   deps: AnalyseDeps = { knownAddresses, subscribedCount, selfServeImportedToday },
 ): Promise<Analysis> {
-  const table = readImportTable(file.bytes);
+  const unpacked = unpackUpload(file);
+  if ("error" in unpacked) return unpacked;
+  const table = readImportTable(unpacked.bytes);
   if ("error" in table) return { error: TABLE_ERROR_MESSAGE[table.error] };
 
   let mapping = mappingFor(table);
@@ -172,7 +215,7 @@ export async function analyseImport(
         });
 
   const preview: ImportPreview = {
-    fileName: file.name,
+    fileName: unpacked.name,
     fileSha256,
     encoding: table.encoding,
     delimiter: table.delimiter,
@@ -198,7 +241,7 @@ export async function analyseImport(
   return { preview, rows };
 }
 
-/** Rows per INSERT. Four parameters each; far from Postgres' limit. */
+/** Rows per staging INSERT. Four parameters each; far from Postgres' limit. */
 const CHUNK = 500;
 
 export type ImportChunkRow = {
@@ -210,8 +253,43 @@ export type ImportChunkRow = {
 };
 
 /**
- * One chunk's statement: insert these people AND count them onto the batch.
- * Exported so tests can render it and read what it promises.
+ * One chunk into the HOLDING table, subscriber_import_rows. Nothing here
+ * touches subscribers. ON CONFLICT on (batch, email) so a chunk sent twice
+ * cannot make the count come out high and pass a check it should fail. The
+ * batch and workspace come from the batch row, so rows cannot be held
+ * against another workspace's batch.
+ */
+export function stageChunkStatement(input: {
+  workspaceId: number;
+  batchId: number;
+  rows: readonly ImportChunkRow[];
+}) {
+  const values = input.rows.map(
+    (r) => sql`(${r.email}::text, ${r.name}::text, ${r.consentAt}::timestamptz, ${r.evidence}::text)`,
+  );
+  return sql`
+    INSERT INTO subscriber_import_rows (batch_id, workspace_id, email, name, consent_at, consent_source)
+    SELECT b.id, b.workspace_id, v.email, v.name, v.consent_at, v.consent_source
+    FROM (VALUES ${sql.join(values, sql`, `)}) AS v(email, name, consent_at, consent_source)
+    JOIN subscriber_imports b
+      ON b.id = ${input.batchId} AND b.workspace_id = ${input.workspaceId}
+    ON CONFLICT (batch_id, email) DO NOTHING
+  `;
+}
+
+/** Check-in 1's count: what the holding table holds for this batch. */
+export function stagedCountStatement(input: { workspaceId: number; batchId: number }) {
+  return sql`
+    SELECT count(*)::int AS staged
+    FROM subscriber_import_rows
+    WHERE batch_id = ${input.batchId} AND workspace_id = ${input.workspaceId}
+  `;
+}
+
+/**
+ * The move: every held person into subscribers, in ONE statement, so it is
+ * all of them or none of them. Exported so tests can render it and read what
+ * it promises.
  *
  * The anti-joins are the import's guarantees, enforced against the tables at
  * the moment of the write rather than against the analysis a few seconds
@@ -219,23 +297,20 @@ export type ImportChunkRow = {
  * capitalisation, and ON CONFLICT DO NOTHING for the exact-match race. There
  * is no UPDATE of subscribers anywhere in it, which is the whole of "an
  * import never resubscribes, renames or re-consents anybody".
+ *
+ * It only moves a batch that is neither finished nor failed, so a retry of a
+ * stopped batch cannot slip its rows in after the fact.
  */
-export function importChunkStatement(input: {
-  workspaceId: number;
-  batchId: number;
-  sourceTag: string;
-  rows: readonly ImportChunkRow[];
-}) {
-  const values = input.rows.map(
-    (r) => sql`(${r.email}::text, ${r.name}::text, ${r.consentAt}::timestamptz, ${r.evidence}::text)`,
-  );
+export function promoteStatement(input: { workspaceId: number; batchId: number; sourceTag: string }) {
   return sql`
-    WITH v(email, name, consent_at, consent_source) AS (
-      VALUES ${sql.join(values, sql`, `)}
+    WITH held AS (
+      SELECT r.email, r.name, r.consent_at, r.consent_source
+      FROM subscriber_import_rows r
+      WHERE r.batch_id = ${input.batchId} AND r.workspace_id = ${input.workspaceId}
     ),
     fresh AS (
       SELECT v.email, v.name, v.consent_at, v.consent_source
-      FROM v
+      FROM held v
       LEFT JOIN subscribers s
         ON s.workspace_id = ${input.workspaceId}
        AND lower(btrim(s.email)) = v.email
@@ -255,32 +330,83 @@ export function importChunkStatement(input: {
       FROM fresh f
       JOIN subscriber_imports b
         ON b.id = ${input.batchId} AND b.workspace_id = ${input.workspaceId}
+       AND b.completed_at IS NULL AND b.failed_at IS NULL
       ON CONFLICT (workspace_id, email) DO NOTHING
       RETURNING id
     )
     UPDATE subscriber_imports
-    SET imported_count = imported_count + (SELECT count(*)::int FROM ins)
+    SET imported_count = (SELECT count(*)::int FROM ins)
     WHERE id = ${input.batchId} AND workspace_id = ${input.workspaceId}
     RETURNING (SELECT count(*)::int FROM ins) AS inserted
   `;
 }
 
 /**
+ * Check-in 2's counts, read back from the tables after the move:
+ * subscribers carrying this batch's id, and held people who are now either a
+ * subscriber or suppressed (see promotionCheckIn).
+ */
+export function promotedCountStatement(input: { workspaceId: number; batchId: number }) {
+  return sql`
+    SELECT
+      (SELECT count(*)::int FROM subscribers s
+        WHERE s.workspace_id = ${input.workspaceId} AND s.import_batch_id = ${input.batchId}) AS linked,
+      (SELECT count(*)::int FROM subscriber_import_rows r
+        WHERE r.batch_id = ${input.batchId} AND r.workspace_id = ${input.workspaceId}
+          AND (
+            EXISTS (SELECT 1 FROM subscribers s
+              WHERE s.workspace_id = ${input.workspaceId} AND lower(btrim(s.email)) = r.email)
+            OR EXISTS (SELECT 1 FROM suppressions sup
+              WHERE sup.workspace_id = ${input.workspaceId} AND lower(btrim(sup.email)) = r.email)
+          )) AS accounted
+  `;
+}
+
+/**
+ * Stop a batch: take back out of subscribers everything it added, and say
+ * why on the batch. One statement, so the batch never reads failed with its
+ * people still in.
+ *
+ * Only rows carrying this batch's id are deleted, and an import never touches
+ * an existing subscriber, so this removes exactly what the batch added and
+ * nobody who was there before. The held rows stay, as the record of what was
+ * going to be written.
+ */
+export function stopBatchStatement(input: { workspaceId: number; batchId: number; reason: string }) {
+  return sql`
+    WITH gone AS (
+      DELETE FROM subscribers
+      WHERE workspace_id = ${input.workspaceId} AND import_batch_id = ${input.batchId}
+      RETURNING id
+    )
+    UPDATE subscriber_imports
+    SET imported_count = 0, completed_at = NULL, failed_at = now(),
+        failure_reason = ${input.reason.slice(0, 300)}
+    WHERE id = ${input.batchId} AND workspace_id = ${input.workspaceId}
+    RETURNING (SELECT count(*)::int FROM gone) AS removed
+  `;
+}
+
+export type RunImportResult =
+  | { ok: true; batchId: number; imported: number }
+  | { ok: false; batchId: number; reason: string };
+
+/**
  * Write an import that analyseImport has just approved.
  *
- * ── ORDER ──
- * The batch row first, so every subscriber can point at it and so an import
- * that dies part-way still says it was attempted (completedAt stays null).
- * Then the new people in chunks, each one statement that inserts AND counts
- * itself onto the batch, so importedCount cannot disagree with the rows.
+ * ── HOLD, COUNT, MOVE, COUNT ──
+ * 1. The batch row, so every row can point at it and an import that dies
+ *    part-way still says it was attempted.
+ * 2. The new people into the holding table, subscriber_import_rows.
+ * 3. Check-in 1: count the holding table back against what the preview
+ *    approved. A mismatch stops here, and subscribers was never touched.
+ * 4. The move into subscribers, in one statement.
+ * 5. Check-in 2: count subscribers back. A mismatch takes the batch's rows
+ *    back out (stopBatchStatement), so a stopped import leaves nothing.
+ * 6. Only then is the batch marked complete, and the held rows deleted.
  *
- * ── RE-CHECKED IN THE INSERT ──
- * Between the analysis and this write a person can unsubscribe, bounce, or
- * sign up through the form. So the INSERT re-asserts, against the tables and
- * not against the analysis: not suppressed, not already a subscriber in any
- * capitalisation, and ON CONFLICT DO NOTHING for the exact-match race. An
- * existing row is never updated, which is the whole of "never resubscribe
- * somebody who unsubscribed in Postbox".
+ * A database error at any step after the move also takes the batch back out
+ * before it is rethrown. One before the move leaves subscribers as it was.
  */
 export async function runImport(input: {
   workspaceId: number;
@@ -295,7 +421,7 @@ export async function runImport(input: {
   counts: ImportCounts;
   rows: readonly ClassifiedRow[];
   attestedAt: Date;
-}): Promise<{ batchId: number; imported: number }> {
+}): Promise<RunImportResult> {
   const [batch] = await db
     .insert(subscriberImports)
     .values({
@@ -317,15 +443,21 @@ export async function runImport(input: {
       createdAt: input.attestedAt,
     })
     .returning({ id: subscriberImports.id });
+  const ids = { workspaceId: input.workspaceId, batchId: batch.id };
+
+  const stop = async (reason: string): Promise<RunImportResult> => {
+    await db.execute(stopBatchStatement({ ...ids, reason }));
+    console.error("[subscriber-import] batch %d stopped: %s", batch.id, reason);
+    return { ok: false, batchId: batch.id, reason };
+  };
 
   const label =
     input.source === "other" && input.sourceDetail
       ? input.sourceDetail
       : importSourceLabel(input.source);
-  const tag = importSourceTag(input.source);
   const fresh = input.rows.filter((r) => r.class === "new");
 
-  let imported = 0;
+  // ── 2. Hold ──
   for (let i = 0; i < fresh.length; i += CHUNK) {
     const rows = fresh.slice(i, i + CHUNK).map((r) => ({
       email: r.email,
@@ -343,19 +475,67 @@ export async function runImport(input: {
         optInAt: r.optInAt,
       }),
     }));
-    const res = await db.execute(
-      importChunkStatement({ workspaceId: input.workspaceId, batchId: batch.id, sourceTag: tag, rows }),
-    );
-    const row = res.rows[0] as { inserted: number } | undefined;
-    imported += Number(row?.inserted ?? 0);
+    await db.execute(stageChunkStatement({ ...ids, rows }));
   }
 
+  // ── 3. Check-in 1 ──
+  const stagedRes = await db.execute(stagedCountStatement(ids));
+  const staged = Number((stagedRes.rows[0] as { staged: number } | undefined)?.staged ?? -1);
+  const first = stagingCheckIn({ approved: input.counts.new, toStage: fresh.length, staged });
+  if (!first.ok) return stop(first.reason);
   await db
     .update(subscriberImports)
-    .set({ completedAt: new Date() })
+    .set({ stagedCount: staged })
     .where(and(eq(subscriberImports.id, batch.id), eq(subscriberImports.workspaceId, input.workspaceId)));
 
-  return { batchId: batch.id, imported };
+  // ── 4. Move ──
+  const moved = await db.execute(promoteStatement({ ...ids, sourceTag: importSourceTag(input.source) }));
+  const inserted = Number((moved.rows[0] as { inserted: number } | undefined)?.inserted ?? -1);
+
+  try {
+    // ── 5. Check-in 2 ──
+    const countRes = await db.execute(promotedCountStatement(ids));
+    const counted = countRes.rows[0] as { linked: number; accounted: number } | undefined;
+    const second = promotionCheckIn({
+      staged,
+      inserted,
+      linked: Number(counted?.linked ?? -1),
+      accounted: Number(counted?.accounted ?? -1),
+    });
+    if (!second.ok) return stop(second.reason);
+
+    // ── 6. Finish ──
+    await db
+      .update(subscriberImports)
+      .set({ completedAt: new Date() })
+      .where(and(eq(subscriberImports.id, batch.id), eq(subscriberImports.workspaceId, input.workspaceId)));
+  } catch (err) {
+    // The move happened and the check did not finish: take it back out, so
+    // nothing unverified is left in subscribers.
+    await stop(`check-in did not finish: ${err instanceof Error ? err.message : String(err)}`);
+    throw err;
+  }
+
+  // The holding rows have done their job. A failure here leaves them for
+  // the daily health job to delete; the import itself stands.
+  await db
+    .delete(subscriberImportRows)
+    .where(and(eq(subscriberImportRows.batchId, batch.id), eq(subscriberImportRows.workspaceId, input.workspaceId)))
+    .catch((err: unknown) => console.error("[subscriber-import] held rows not cleared for batch %d", batch.id, err));
+
+  return { ok: true, batchId: batch.id, imported: inserted };
+}
+
+/** How long a stopped batch's held rows are kept for an operator to look at. */
+export const STAGING_RETENTION_DAYS = 30;
+
+/** Delete held rows older than STAGING_RETENTION_DAYS. Run by the daily health job. */
+export async function pruneStagedImportRows(): Promise<number> {
+  const gone = await db
+    .delete(subscriberImportRows)
+    .where(sql`${subscriberImportRows.createdAt} < now() - make_interval(days => ${STAGING_RETENTION_DAYS})`)
+    .returning({ id: subscriberImportRows.id });
+  return gone.length;
 }
 
 export type SubscriberImportRow = {
@@ -373,6 +553,9 @@ export type SubscriberImportRow = {
   skipped: number;
   createdAt: Date;
   completedAt: Date | null;
+  /** A check-in stopped it; nothing from it is in subscribers. */
+  failedAt: Date | null;
+  failureReason: string | null;
 };
 
 /**
@@ -400,6 +583,8 @@ export async function recentSubscriberImports(limit = 25): Promise<SubscriberImp
       duplicateCount: subscriberImports.duplicateCount,
       createdAt: subscriberImports.createdAt,
       completedAt: subscriberImports.completedAt,
+      failedAt: subscriberImports.failedAt,
+      failureReason: subscriberImports.failureReason,
     })
     .from(subscriberImports)
     .leftJoin(workspaces, eq(workspaces.id, subscriberImports.workspaceId))
@@ -422,5 +607,7 @@ export async function recentSubscriberImports(limit = 25): Promise<SubscriberImp
       r.existingCount + r.suppressedCount + r.optedOutCount + r.invalidCount + r.duplicateCount,
     createdAt: r.createdAt,
     completedAt: r.completedAt,
+    failedAt: r.failedAt,
+    failureReason: r.failureReason,
   }));
 }
