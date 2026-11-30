@@ -1585,13 +1585,16 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
   }
 }
 
-/* ───────────────────────────── ≤768px ──────────────────────────── */
+/* ─────────────────── ≤1024px: the burger and the drawer ─────────────────── */
 
-@media (max-width: 768px) {
-  .pbm .pb-main {
-    flex-direction: column;
-  }
-
+/*
+  Phone AND tablet since 30 Nov 2026 (see the note above the drawer in
+  globals.css). Only the navigation changes at this width: the top bar and
+  its burger appear, and the column becomes the off-canvas drawer. Above
+  768px the list and the conversation stay side by side; the one-pane phone
+  layout is the block after this one.
+*/
+@media (max-width: 1024px) {
   /* globals.css turns .pb-sidebar into the off-canvas drawer here (fixed,
      translateX, scroll-lock via :has(.pb-scrim)). Only the paint changes. */
   .pbm .pb-sidebar {
@@ -1641,6 +1644,30 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
   .pbm-topbar-sub {
     font-size: 0.6875rem;
     color: var(--nav-muted, #a3a3a3);
+  }
+}
+
+/* A tablet keeps the two panes side by side, so the whole main area moves
+   down to clear the fixed top bar. A phone clears it per pane instead (the
+   page and the list, in the block below), because its list is the scroller. */
+@media (min-width: 769px) and (max-width: 1024px) {
+  .pbm .pb-main {
+    padding-top: 56px;
+  }
+}
+
+/* ───────────────────────────── ≤768px ──────────────────────────── */
+
+@media (max-width: 768px) {
+  .pbm .pb-main {
+    flex-direction: column;
+  }
+
+  /* A conversation on a phone has its own header with a back arrow, and the
+     top bar would be 56px more chrome on a 390px screen. On a tablet the list
+     is beside it, and the burger is the only way to the navigation. */
+  .pbm-topbar[data-thread] {
+    display: none;
   }
 
   /* One pane at a time: the list on /inbox, the thread on /tickets/[id]. */

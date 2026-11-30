@@ -10,7 +10,8 @@ import type { MailCountsDTO } from "../components/mail/types";
  * The phone nav drawer is out of reach while it is closed.
  *
  * ── THE DEFECT ──
- * Below 768px `.pb-sidebar` is an off-canvas drawer, and closing it only
+ * At 1024px and below (768px until 30 Nov 2026, when tablets got the
+ * burger too) `.pb-sidebar` is an off-canvas drawer, and closing it only
  * translated it off the left edge. Every link in it stayed in the tab order
  * and the accessibility tree: a keyboard user tabbing from the burger walked
  * through fifty invisible links, and a screen reader read the whole
@@ -54,7 +55,7 @@ function stubMatchMedia() {
     asked.push(query);
     return {
       get matches() {
-        return query === "(max-width: 768px)" ? phone : false;
+        return query === "(max-width: 1024px)" ? phone : false;
       },
       media: query,
       addEventListener: (_: string, cb: EventListenerOrEventListenerObject) => {
@@ -137,7 +138,7 @@ describe("the closed drawer, in the stylesheet", () => {
     root.walkRules((rule) => {
       if (rule.selector !== selector) return;
       const media = rule.parent?.type === "atrule" ? (rule.parent as postcss.AtRule) : null;
-      const isPhone = media?.name === "media" && media.params.includes("max-width: 768px");
+      const isPhone = media?.name === "media" && media.params.includes("max-width: 1024px");
       const isTop = rule.parent?.type === "root";
       if (inPhoneQuery ? !isPhone : !isTop) return;
       rule.walkDecls((d) => void out.set(d.prop, d.value.replace(/\s+/g, " ").trim()));
@@ -171,7 +172,7 @@ describe("the closed drawer, in the stylesheet", () => {
 describe("the closed drawer, in the DOM", () => {
   it("is inert at phone width", () => {
     const { nav } = show();
-    expect(asked).toContain("(max-width: 768px)");
+    expect(asked).toContain("(max-width: 1024px)");
     expect(nav().hasAttribute("inert")).toBe(true);
   });
 

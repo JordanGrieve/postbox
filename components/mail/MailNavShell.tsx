@@ -19,7 +19,15 @@ import { firstFocusable, inertOutside } from "@/lib/modal-focus";
 import type { AgentRole } from "@/db/schema";
 
 /**
- * The 262px navigation column, and — below 768px — the off-canvas drawer.
+ * Where the navigation is the burger and the drawer rather than a column:
+ * phones and tablets, since 30 Nov 2026. The same number as the drawer's
+ * media query in globals.css; tests/tablet-drawer.test.ts holds them equal.
+ */
+export const DRAWER_QUERY = "(max-width: 1024px)";
+
+/**
+ * The 262px navigation column, and — at 1024px and below, so on phones and
+ * tablets — the off-canvas drawer.
  *
  * The interactive half. MailNav.tsx is the server component that feeds it the
  * counts and the plan card; the dashboard layout that renders it is owned
@@ -78,7 +86,7 @@ export default function MailNavShell({
 
   /*
    * ── THE DRAWER IS A DRAWER ONLY ON A PHONE ──
-   * Above 768px this same <nav> is the always-visible column, so nothing here
+   * Above 1024px this same <nav> is the always-visible column, so nothing here
    * may hide it or trap focus there. `phone` mirrors the globals.css
    * breakpoint. A drawer left open while the viewport grows to desktop is shut
    * during render, so the background can never stay inert behind a column.
@@ -88,7 +96,9 @@ export default function MailNavShell({
    * the tab order and the accessibility tree before any of this has hydrated.
    * `inert` below is the same guarantee from the script side.
    */
-  const phone = useMediaQuery("(max-width: 768px)");
+  // Named `phone` from when the drawer was phone-only; it reaches to tablet
+  // width since 30 Nov 2026. Keep in step with globals.css.
+  const phone = useMediaQuery(DRAWER_QUERY);
   if (navOpen && !phone) setNavOpen(false);
   const drawerOpen = navOpen && phone;
 
@@ -154,11 +164,15 @@ export default function MailNavShell({
 
   return (
     <>
-      {/* Mobile top bar. Hidden above 768px by globals.css. Deliberately not
-          rendered on a thread route: the thread has its own header with a back
-          button, and 56px of extra chrome is a lot of a 390px screen. */}
-      {!pathname.startsWith("/tickets/") && (
-        <header className="pb-topbar pbm-topbar">
+      {/* Phone and tablet top bar. Hidden above 1024px by globals.css. On a
+          thread route a PHONE hides it (mail.css, data-thread): the thread
+          has its own header with a back button, and 56px of extra chrome is
+          a lot of a 390px screen. A tablet keeps it, because the burger is
+          its only way to the navigation. */}
+      <header
+          className="pb-topbar pbm-topbar"
+          data-thread={pathname.startsWith("/tickets/") || undefined}
+        >
           {/*
             Three divs used to draw this: 15px wide, 1.8px tall, stacked with
             a gap. At that size a CSS box lands on fractional device pixels and
@@ -182,7 +196,6 @@ export default function MailNavShell({
             </div>
           </div>
         </header>
-      )}
 
       {drawerOpen && (
         <div className="pb-scrim" onClick={() => closeNav(true)} aria-hidden />

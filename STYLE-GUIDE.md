@@ -152,7 +152,9 @@ group; sharing the name laid the drawer out sideways and emptied the burger.
 
 ### Navigation
 
-Desktop: a 262px column. Phone: the burger opens an off-canvas drawer with
+Desktop (above 1024px): a 262px column. Phone and tablet (1024px and
+below, since 30 Nov 2026; on an iPad the column left the conversation
+~280px wide): the burger opens an off-canvas drawer with
 **everything** in it — the working folders, every label, Newsletters,
 Subscribers, Settings, the account menu. Labeled, Snoozed, Archived and
 Trash sit behind a More/Less row (the active one is always shown). No bottom
