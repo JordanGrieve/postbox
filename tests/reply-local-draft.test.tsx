@@ -194,4 +194,22 @@ describe("offline, then online", () => {
     // Nothing went out by itself: one attempt, the one that was pressed.
     expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
   });
+
+  it("a refusal that was not about the connection is still there when it comes back", async () => {
+    const paused = "Postbox has paused sending from this workspace.";
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: paused }), { status: 403 })));
+    show();
+    fireEvent.change(box(), { target: { value: "Yes, Saturdays." } });
+    fireEvent.click(send());
+    await vi.waitFor(() => expect(said("alert", /paused sending/)).toBeTruthy());
+    online = false;
+    act(() => {
+      window.dispatchEvent(new Event("offline"));
+    });
+    online = true;
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+    expect(said("alert", /paused sending/)).toBeTruthy();
+  });
 });
