@@ -69,6 +69,33 @@ function offCanvasClosed(el, vw) {
   return false;
 }
 
+/**
+ * Is this disclosed by a CLOSED <details>, rather than drawn?
+ *
+ * The operator pill keeps its session detail in a <details>, in a panel that
+ * is `position: absolute`. While the disclosure is closed the browser does
+ * not draw that panel, but still hands back a layout box for it, laid out
+ * against the closed content slot rather than the pill. At 375px the box
+ * reached past the left edge of the screen, and __overflow reported
+ * .pbi-panel, its lead and its meta as clipped (2 Dec 2026). None of it is on
+ * screen, so none of it can require horizontal scrolling; opened, it is
+ * measured like anything else.
+ *
+ * Narrow on purpose. A details element's own <summary> IS drawn while
+ * closed, so a summary too wide for the screen is still reported, and so is
+ * the details box itself. Only what a closed one discloses is skipped, at any
+ * depth of nesting.
+ */
+function inClosedDetails(el) {
+  const summary = el.closest("summary");
+  let d = el.parentElement && el.parentElement.closest("details:not([open])");
+  while (d) {
+    if (!summary || summary.parentElement !== d) return true;
+    d = d.parentElement && d.parentElement.closest("details:not([open])");
+  }
+  return false;
+}
+
 window.__overflow = function () {
   const vw = document.documentElement.clientWidth;
   const clipped = [];
@@ -79,6 +106,7 @@ window.__overflow = function () {
     if (r.width === 0) return;
     if (r.right <= vw + 1 && r.left >= -1) return;
     if (offCanvasClosed(el, vw)) return;
+    if (inClosedDetails(el)) return;
     let a = el.parentElement;
     let verdict = "loose";
     while (a && a !== document.body) {
@@ -506,11 +534,26 @@ window.__targets = function (min) {
     control in the label row and the "+ Label" menu came back "unreachable"
     and was never measured. Found 17 Nov 2026 with the menu's rows at 38px.
   */
+  /*
+    A box that CLIPS to a pixel is collapsed too. The hosted signup form's
+    honeypot sits in .s-trap, 1x1 with overflow hidden and parked at
+    left -9999px, and its two 181x24 inputs were reported as failing targets
+    on /s/[key] (2 Dec 2026). No pointer can land on a control drawn through
+    a one-pixel hole, wherever the hole is.
+
+    Decided from geometry rather than from the trap's aria-hidden and
+    tabindex="-1". Those take a control out of the accessibility tree and the
+    tab order, not out of reach of a mouse: a visible control marked that way
+    is still a target, and an exemption keyed on them would hide it.
+  */
   const collapsed = (el) => {
     for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
-      if (getComputedStyle(a).display === "contents") continue;
+      const cs = getComputedStyle(a);
+      if (cs.display === "contents") continue;
       const r = a.getBoundingClientRect();
       if (r.width === 0 || r.height === 0) return true;
+      const clips = cs.overflowX !== "visible" || cs.overflowY !== "visible";
+      if (clips && (r.width <= 1 || r.height <= 1)) return true;
     }
     return false;
   };
@@ -524,12 +567,23 @@ window.__targets = function (min) {
     when it drops the spacing one. Decided from the DOM: an inline-level
     element with text-node siblings that say something is in a sentence.
     Reported as `inline`, not dropped — same rule as `exempt` in __contrast.
+
+    The sentence can be further up than the parent. The pricing page lists
+    its sources as "checked in November 2026: Front, Help Scout, Missive",
+    each link inside a <span> of its own (React needs one per mapped item),
+    so the link's only siblings were nothing or a lone comma. Front and
+    Missive were reported as small targets while sitting in a sentence. So
+    the walk goes up through inline ancestors, and stops at the first box
+    that is not inline: that box holds the line, and if none of it on the way
+    up says anything, the link is standing on its own.
   */
   const inSentence = (el) => {
     if (getComputedStyle(el).display !== "inline") return false;
-    const p = el.parentElement;
-    if (!p) return false;
-    return [...p.childNodes].some((n) => n !== el && n.nodeType === 3 && n.textContent.trim().length > 1);
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      if ([...p.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim().length > 1)) return true;
+      if (getComputedStyle(p).display !== "inline") return false;
+    }
+    return false;
   };
 
   const effectively24 = (t) => {
@@ -796,9 +850,125 @@ window.__selftest = function () {
   const ignoredParkedFocusable = mine().length === 0;
   hidden.remove();
 
+  /*
+    ── FOUR CASES ADDED 2 DEC 2026, EACH WITH ITS MIRROR ──
+    Each fix below removed a false report, and an exclusion is exactly the
+    kind of change that can swallow the real defect beside it. So every case
+    checks both halves: the shape that was wrongly reported stays quiet, and
+    the nearest real defect is still reported.
+  */
+  const smallOnes = (t) => t.failing.concat(t.exemptButSmall);
+  const has = (list, cls) => list.some((x) => (x.cls || "").indexOf(cls) !== -1);
+
+  // 1. A focusable control that is ITSELF aria-hidden, and the same control
+  //    parked with tabindex="-1", which is allowed.
+  const selfHidden = document.createElement("button");
+  selfHidden.textContent = "announced as nothing";
+  selfHidden.className = "selftest-hidden-self";
+  selfHidden.setAttribute("aria-hidden", "true");
+  host.appendChild(selfHidden);
+  const mineSelf = () =>
+    window.__structure().problems.filter((p) => p.indexOf("selftest-hidden-self") !== -1);
+  const sawHiddenFocusableItself = mineSelf().length > 0;
+  selfHidden.setAttribute("tabindex", "-1");
+  const ignoredParkedHiddenItself = mineSelf().length === 0;
+  selfHidden.remove();
+
+  // 2. The honeypot shape: an input drawn through a 1x1 box that clips. And
+  //    the same box NOT clipping, where the input is drawn in full and is a
+  //    20px target anybody can hit. Both OUTSIDE the viewport, as the real
+  //    trap is: inside it, the existing hit test already finds a clipped
+  //    input covered, and this case would pass with the fix taken out (it
+  //    did, the first time it was written).
+  const trap = (overflow, cls) => {
+    const box = document.createElement("div");
+    box.style.cssText =
+      "position:absolute;left:12px;width:1px;height:1px;z-index:2147483647;overflow:" + overflow +
+      ";top:" + (document.documentElement.scrollHeight + 1000) + "px";
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = cls;
+    input.style.cssText =
+      "display:block;width:120px;height:20px;min-height:0;margin:0;padding:0;border:1px solid;box-sizing:border-box";
+    box.appendChild(input);
+    document.body.appendChild(box);
+    return box;
+  };
+  const shut = trap("hidden", "selftest-trap-clipped");
+  const ignoredClippedTrap = !has(smallOnes(window.__targets(44)), "selftest-trap-clipped");
+  shut.remove();
+  const drawn = trap("visible", "selftest-trap-drawn");
+  const sawUnclippedTrap = has(smallOnes(window.__targets(44)), "selftest-trap-drawn");
+  drawn.remove();
+
+  // 3. Links in a sentence, each in a wrapper <span> as React maps them on the
+  //    pricing page; and a link in a wrapper with no sentence anywhere, which
+  //    is a small target standing on its own.
+  const link = (text, cls) => {
+    const el = document.createElement("a");
+    el.href = "#selftest";
+    el.textContent = text;
+    el.className = cls;
+    el.style.display = "inline";
+    return el;
+  };
+  const sentence = document.createElement("p");
+  sentence.style.cssText = "display:block;width:240px";
+  const firstWrap = document.createElement("span");
+  firstWrap.append(link("Front", "selftest-inline-first"));
+  const secondWrap = document.createElement("span");
+  secondWrap.append(", ", link("Missive", "selftest-inline-second"));
+  sentence.append("Their prices, checked in November: ", firstWrap, secondWrap, ". Pounds at a fixed rate.");
+  host.appendChild(sentence);
+  const alone = document.createElement("div");
+  alone.style.cssText = "display:block;width:240px";
+  const aloneWrap = document.createElement("span");
+  aloneWrap.append(link("Go", "selftest-inline-alone"));
+  alone.append(aloneWrap);
+  host.appendChild(alone);
+  const t44 = window.__targets(44);
+  const sawWrappedInline =
+    has(t44.inline, "selftest-inline-first") &&
+    has(t44.inline, "selftest-inline-second") &&
+    !has(smallOnes(t44), "selftest-inline-first") &&
+    !has(smallOnes(t44), "selftest-inline-second");
+  const sawLoneWrappedLink =
+    has(smallOnes(t44), "selftest-inline-alone") && !has(t44.inline, "selftest-inline-alone");
+  sentence.remove();
+  alone.remove();
+
+  // 4. Something too wide for the screen inside a CLOSED <details>, which is
+  //    not drawn; then the same disclosure opened, where it is, and must be
+  //    reported. On <body> so no scrolling ancestor can absorb either.
+  const details = document.createElement("details");
+  const summary = document.createElement("summary");
+  summary.textContent = "closed disclosure probe";
+  const disclosed = document.createElement("div");
+  disclosed.className = "selftest-details-wide";
+  disclosed.style.cssText =
+    "position:absolute;right:0;height:8px;width:" + document.documentElement.clientWidth * 2 + "px";
+  details.append(summary, disclosed);
+  document.body.appendChild(details);
+  const detailsHits = () => {
+    const o = window.__overflow();
+    return o.clipped.concat(o.loose).filter((l) => l.indexOf("selftest-details-wide") !== -1).length;
+  };
+  const ignoredClosedDetails = detailsHits() === 0;
+  details.open = true;
+  const sawOpenDetails = detailsHits() > 0;
+  details.remove();
+
   return {
     sawHiddenFocusable,
     ignoredParkedFocusable,
+    sawHiddenFocusableItself,
+    ignoredParkedHiddenItself,
+    ignoredClippedTrap,
+    sawUnclippedTrap,
+    sawWrappedInline,
+    sawLoneWrappedLink,
+    ignoredClosedDetails,
+    sawOpenDetails,
     sawOverflow,
     sawContrast,
     sawFadedContrast,
@@ -918,14 +1088,21 @@ window.__structure = function () {
 
   // Focusable inside aria-hidden: reachable by tab, invisible to a reader.
   // The reader announces nothing while focus sits on it.
+  const FOCUSABLE =
+    'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
   document.querySelectorAll("[aria-hidden='true']").forEach((h) => {
     // `inert` removes the subtree from the tab order as well as the tree, so
     // an aria-hidden + inert disclosure is the CORRECT way to park links. The
     // nav's collapsed "More" section is one, and was reported seven times.
     if (h.closest("[inert]")) return;
-    const focusable = h.querySelectorAll(
-      'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])',
-    );
+    /*
+      The aria-hidden element ITSELF, as well as what is inside it. This used
+      to ask only querySelectorAll, which never returns the element it is
+      called on, so `<button aria-hidden="true">` (the worst form of the
+      defect: one control, announced as nothing) could not be reported at
+      all. Found 2 Dec 2026.
+    */
+    const focusable = [...(h.matches(FOCUSABLE) ? [h] : []), ...h.querySelectorAll(FOCUSABLE)];
     for (const f of focusable) {
       // tabindex="-1" takes a button or link out of the tab order, which is
       // what axe accepts too. The inbox swipe actions sit aria-hidden with
@@ -933,7 +1110,8 @@ window.__structure = function () {
       // are not (AUDIT-REPORT.md, until 21 Nov 2026).
       if (f.getAttribute("tabindex") === "-1") continue;
       problems.push(
-        "focusable " + f.tagName.toLowerCase() + " inside aria-hidden " +
+        "focusable " + f.tagName.toLowerCase() +
+          (f === h ? " is itself aria-hidden " : " inside aria-hidden ") +
           (h.className || "").toString().slice(0, 30),
       );
     }
