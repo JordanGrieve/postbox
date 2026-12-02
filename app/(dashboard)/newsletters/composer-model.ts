@@ -3,6 +3,7 @@ import type { SweepSummary } from "@/lib/campaign-cron";
 import {
   DEFAULT_TEMPLATE_KEY,
   STARTER_CAMPAIGN_BODY,
+  isTemplateKey,
   lookFor,
   type AudienceSkipReason,
   type TemplateKey,
@@ -200,6 +201,77 @@ export function draftFrom(c: CampaignJson): Draft {
     recipientCount: c.recipientCount,
     scheduledAtIso: c.scheduledAt,
   };
+}
+
+// ── Kept on this device (lib/use-local-draft.ts) ─────────────────
+
+/**
+ * The fields the server holds and the person never types. Everything else on
+ * a Draft is authored, so a new field is kept on the device by default — and
+ * `authoredFields` and `parseAuthored` stop compiling until they name it.
+ */
+type ServerHeld = "id" | "listId" | "status" | "recipientCount" | "scheduledAtIso";
+
+/** What a kept draft of a campaign holds: the person's words, nothing else. */
+export type AuthoredFields = Omit<Draft, ServerHeld>;
+
+export function authoredFields(d: Draft): AuthoredFields {
+  return {
+    name: d.name,
+    subject: d.subject,
+    preheader: d.preheader,
+    templateKey: d.templateKey,
+    body: d.body,
+    heroImageUrl: d.heroImageUrl,
+    heroImageAlt: d.heroImageAlt,
+    products: d.products,
+  };
+}
+
+/**
+ * A kept campaign read back, or null when it is not one. Storage outlives a
+ * deploy, so a shape from an older Postbox is refused rather than trusted.
+ */
+export function parseAuthored(stored: unknown): AuthoredFields | null {
+  if (typeof stored !== "object" || stored === null) return null;
+  const s = stored as Record<string, unknown>;
+  const text = ["name", "subject", "preheader", "body", "heroImageUrl", "heroImageAlt"] as const;
+  if (!text.every((k) => typeof s[k] === "string")) return null;
+  if (!isTemplateKey(s.templateKey) || !Array.isArray(s.products)) return null;
+  const products: DraftProduct[] = [];
+  for (const p of s.products as unknown[]) {
+    if (typeof p !== "object" || p === null) return null;
+    const q = p as Record<string, unknown>;
+    if (![q.name, q.imageUrl, q.price, q.url].every((v) => typeof v === "string")) return null;
+    // A fresh key: the counter that issued the stored one started again at
+    // 1 when the page loaded, and two rows sharing a key confuse React.
+    products.push({
+      ...blankProduct(),
+      name: q.name as string,
+      imageUrl: q.imageUrl as string,
+      price: q.price as string,
+      url: q.url as string,
+    });
+  }
+  return {
+    name: s.name as string,
+    subject: s.subject as string,
+    preheader: s.preheader as string,
+    templateKey: s.templateKey,
+    body: s.body as string,
+    heroImageUrl: s.heroImageUrl as string,
+    heroImageAlt: s.heroImageAlt as string,
+    products,
+  };
+}
+
+/**
+ * The version a kept draft is written against. The status is part of it: a
+ * draft written while the campaign was a draft must not be put back silently
+ * into one that has since been scheduled or sent.
+ */
+export function campaignVersion(c: Pick<CampaignJson, "status" | "updatedAt">): string {
+  return `${c.status}@${c.updatedAt}`;
 }
 
 // ── Labels ───────────────────────────────────────────────────────

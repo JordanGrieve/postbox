@@ -27,13 +27,23 @@ import {
 import { readinessSteps, readyToSend } from "@/lib/campaign-readiness";
 import type { RecipientStatus } from "@/db/schema";
 import { useDismiss } from "@/lib/use-dismiss";
+import {
+  draftExcerpt,
+  formatKeptTime,
+  useLocalDraft,
+  type DraftScope,
+} from "@/lib/use-local-draft";
 import ProductsHeroEditor from "@/components/newsletter/ProductsHeroEditor";
 import LiveRegion from "@/components/LiveRegion";
+import DraftConflict from "@/components/DraftConflict";
 import {
   STATUS_LABELS,
+  authoredFields,
   blankProduct,
+  campaignVersion,
   draftFrom,
   emptyDraft,
+  parseAuthored,
   productFrom,
   type AbortState,
   type ArmTarget,
@@ -162,6 +172,7 @@ export default function Composer({
   viewerEmail,
   recipientsPerSweep,
   welcomeEnabled,
+  draftScope = null,
 }: {
   initialCampaigns: CampaignRowDTO[];
   /**
@@ -209,6 +220,12 @@ export default function Composer({
    * rail answers "is anything going out automatically?" without a click.
    */
   welcomeEnabled: boolean;
+  /**
+   * Who to keep unsaved changes on this device for (lib/use-local-draft.ts).
+   * Optional so a test can leave it out and keep nothing; the page always
+   * passes it (tests/local-draft-callers.test.ts).
+   */
+  draftScope?: DraftScope | null;
 }) {
   const [campaigns, setCampaigns] = useState(initialCampaigns);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
@@ -271,6 +288,75 @@ export default function Composer({
   const router = useRouter();
 
   const editable = isEditableStatus(draft.status);
+
+  /*
+    ── UNSAVED CHANGES SURVIVE A RELOAD (2 Dec 2026) ──
+    Nothing here autosaves to the server, and that is unchanged: a draft on
+    the server is something a colleague can open, and half a sentence is not
+    that. What changed is that unsaved work is kept on THIS device while it
+    is unsaved (lib/use-local-draft.ts), so a reload, a closed tab or a
+    dropped connection no longer takes it.
+
+     - Coming back to a campaign whose server copy is the one the changes
+       were made to puts them straight back, marked unsaved, and says so.
+     - If the campaign has changed since (saved elsewhere, scheduled, sent),
+       DraftConflict asks, and the form is read-only until it is answered.
+     - A save that never reached the server (offline, a dropped connection)
+       is tried again by itself when the browser comes back online.
+     - The kept copy is removed when a save is CONFIRMED — `dirty` goes
+       false — or when the person discards the changes.
+
+    `serverVersion` is what the server held when these edits began: set from
+    open() and save(), never from refreshDiagnosis(), because adopting a
+    newer stamp there without its content would make a colleague's newer
+    save look like the one these edits were made to.
+  */
+  const [serverVersion, setServerVersion] = useState<string | null>(null);
+  /** A save that failed before reaching the server, to retry when back online. */
+  const [retryOnline, setRetryOnline] = useState(false);
+  /** What the draft status region says: a restore, coming back online. */
+  const [draftNote, setDraftNote] = useState<string | null>(null);
+  /** Opening ?id= on arrival: nothing is keyed until it is open. */
+  const [arriving, setArriving] = useState(initialOpenId !== null);
+  const authored = useMemo(() => authoredFields(draft), [draft]);
+  const local = useLocalDraft({
+    scope: draftScope,
+    entity:
+      arriving || loadingId !== null
+        ? null
+        : draft.id === null
+          ? "campaign:new"
+          : `campaign:${draft.id}`,
+    serverVersion,
+    value: authored,
+    unsaved: dirty,
+    parse: parseAuthored,
+    onRestore: (fields, savedAt) => {
+      setDraft((d) => ({ ...d, ...fields }));
+      setDirty(true);
+      setSaved(false);
+      setDraftNote(
+        `Your unsaved changes from ${formatKeptTime(savedAt)} are back. Save the draft to keep them.`,
+      );
+    },
+    onReconnect: () => {
+      if (retryOnline && dirty && canEdit) {
+        setDraftNote("You’re back online. Saving your changes…");
+        void save();
+      } else {
+        setDraftNote("You’re back online.");
+      }
+    },
+  });
+  /** Editable, and not waiting on the kept-changes question. */
+  const canEdit = editable && local.conflict === null;
+  const offlineNote = local.online
+    ? null
+    : retryOnline
+      ? "You’re offline. Your changes will be saved when you’re back online."
+      : dirty && local.keeping
+        ? "You’re offline. Your changes are kept on this device until you can save them."
+        : "You’re offline.";
 
   // ── The count ──────────────────────────────────────────────────
   // Fetched for what the SERVER holds, never for the unsaved form: an audience
@@ -378,6 +464,9 @@ export default function Composer({
     setPendingNav(null);
     navReturnFocus.current = null;
     if (!next) return;
+    // "Discard changes" means the kept copy too, or it would come back the
+    // next time this campaign is opened.
+    local.clear();
     if (next.kind === "new") startNew(true);
     else void open(next.id, true);
   }
@@ -391,9 +480,12 @@ export default function Composer({
     setDraft(emptyDraft());
     setStartedFrom("blank");
     setSavedId(null);
+    setServerVersion(null);
     setDirty(false);
     setSaved(false);
     setError(null);
+    setDraftNote(null);
+    setRetryOnline(false);
     setQueue({ kind: "idle" });
     setSchedule({ kind: "idle" });
   }
@@ -472,7 +564,8 @@ export default function Composer({
       }
       // `force`: the draft is gone from the server, so the unsaved-changes
       // guard has nothing left to protect and would only ask about a campaign
-      // that no longer exists.
+      // that no longer exists. Nor does a kept copy of it.
+      local.clear();
       startNew(true);
       await refreshList();
     } catch {
@@ -531,6 +624,9 @@ export default function Composer({
       }
       setDraft(draftFrom(payload.campaign));
       setSavedId(payload.campaign.id);
+      setServerVersion(campaignVersion(payload.campaign));
+      setDraftNote(null);
+      setRetryOnline(false);
       setRecipients(payload.recipients ?? null);
       // The server computed this on the way past. It was already being
       // computed before today and thrown away here, which is how a campaign
@@ -556,7 +652,9 @@ export default function Composer({
   useEffect(() => {
     if (initialOpenId === null || openedOnArrival.current) return;
     openedOnArrival.current = true;
-    void open(initialOpenId, true);
+    // Kept changes are looked for once it is open (or has failed to open,
+    // when the blank form is what is on screen).
+    void open(initialOpenId, true).finally(() => setArriving(false));
     // Arrival only: `open` is a new function every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialOpenId]);
@@ -565,6 +663,7 @@ export default function Composer({
     if (saving) return;
     setSaving(true);
     setError(null);
+    setRetryOnline(false);
     try {
       const body = JSON.stringify({
         name: draft.name,
@@ -589,37 +688,68 @@ export default function Composer({
             url: p.url.trim() || null,
           })),
       });
-      const res =
-        draft.id === null
-          ? await fetch("/api/campaigns", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body,
-            })
-          : await fetch(`/api/campaigns/${draft.id}`, {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body,
-            });
-
-      const payload = (await res.json()) as {
-        campaign?: CampaignJson;
-        error?: string;
-      };
-      if (!res.ok || !payload.campaign) {
-        setError(payload.error ?? "Couldn’t save this campaign.");
+      let res: Response;
+      try {
+        res =
+          draft.id === null
+            ? await fetch("/api/campaigns", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body,
+              })
+            : await fetch(`/api/campaigns/${draft.id}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body,
+              });
+      } catch {
+        // It never reached the server. Tried again when the browser says it
+        // is back online (onReconnect above); a connection that is "online"
+        // but cannot reach Postbox gets no such event, so it says try again.
+        setRetryOnline(true);
+        setError(
+          !navigator.onLine
+            ? local.keeping
+              ? "You’re offline, so this hasn’t been saved. Your changes are kept on this device and will be saved when you’re back online."
+              : "You’re offline, so this hasn’t been saved. It will be saved when you’re back online — keep this page open."
+            : local.keeping
+              ? "Couldn’t reach the server. Your changes are kept on this device — try saving again."
+              : "Couldn’t reach the server. Check your connection and retry.",
+        );
         focusError();
         return;
       }
 
+      // A server error is often an HTML page, not JSON. Reading it as JSON
+      // threw, and the catch said "Couldn't reach the server" for what was
+      // the server answering (2 Dec 2026).
+      const payload = (await res.json().catch(() => ({}))) as {
+        campaign?: CampaignJson;
+        error?: string;
+      };
+      if (!res.ok || !payload.campaign) {
+        const refusal = payload.error ?? "Couldn’t save this campaign.";
+        setError(
+          res.status >= 500 && local.keeping
+            ? `${refusal} Your changes are kept on this device — try saving again.`
+            : refusal,
+        );
+        focusError();
+        return;
+      }
+
+      // Confirmed, so the kept copy goes. Explicitly: a first save moves the
+      // key from campaign:new to the new id, and the writer only ever tends
+      // the current key — campaign:new would otherwise be offered back as an
+      // unsaved new campaign the next time somebody pressed New.
+      local.clear();
       setDraft(draftFrom(payload.campaign));
       setSavedId(payload.campaign.id);
+      setServerVersion(campaignVersion(payload.campaign));
+      setDraftNote(null);
       setDirty(false);
       setSaved(true);
       await refreshList();
-    } catch {
-      setError("Couldn’t reach the server. Check your connection and retry.");
-      focusError();
     } finally {
       setSaving(false);
     }
@@ -945,7 +1075,7 @@ export default function Composer({
         : key === "preheader"
           ? preheaderRef.current
           : bodyRef.current;
-    if (!el || !editable) return;
+    if (!el || !canEdit) return;
 
     const value = el.value;
     const start = el.selectionStart ?? value.length;
@@ -1154,7 +1284,7 @@ export default function Composer({
 
   const subjectLong = draft.subject.length > SUBJECT_DISPLAY_LIMIT;
   const canSave =
-    editable &&
+    canEdit &&
     dirty &&
     !saving &&
     draft.name.trim().length > 0 &&
@@ -1271,6 +1401,25 @@ export default function Composer({
           {error}
         </LiveRegion>
 
+        {/* Offline, a restore, coming back online: results, not errors.
+            Quiet while an error is up, which already says what matters. */}
+        <LiveRegion className="nl-note">{error ? null : (offlineNote ?? draftNote)}</LiveRegion>
+
+        <DraftConflict
+          question={
+            local.conflict
+              ? editable
+                ? `You have changes to this campaign from ${formatKeptTime(local.conflict.savedAt)} that were never saved, and it has changed since then.`
+                : `You have changes to this campaign from ${formatKeptTime(local.conflict.savedAt)} that were never saved, but it is ${STATUS_LABELS[draft.status].toLowerCase()} now and can’t take them. Duplicate it to make them again.`
+              : null
+          }
+          excerpt={local.conflict ? draftExcerpt(local.conflict.value.body) : undefined}
+          keepLocalLabel="Use my unsaved changes"
+          keepServerLabel="Discard my unsaved changes"
+          onKeepLocal={editable ? local.keepLocal : undefined}
+          onKeepServer={local.keepServer}
+        />
+
         {draft.status === "imported" ? (
           /* A past issue from another tool. Not a warning: nothing is wrong,
              it was simply never ours to send. */
@@ -1297,7 +1446,7 @@ export default function Composer({
               replace work somebody has already done — and the undo for that
               is "retype it".
             */}
-            {draft.id === null && editable && (
+            {draft.id === null && canEdit && (
               <section className="nl-card">
                 <h2 className="nl-card-title">Start from</h2>
                 <div className="nl-seg nl-seg--wrap" role="group" aria-label="Start from a template">
@@ -1349,7 +1498,7 @@ export default function Composer({
                   autoComplete="off"
                   value={draft.name}
                   maxLength={CAMPAIGN_NAME_MAX}
-                  disabled={!editable}
+                  disabled={!canEdit}
                   onChange={(e) => patch({ name: e.target.value })}
                 />
               </div>
@@ -1368,7 +1517,7 @@ export default function Composer({
                   autoComplete="off"
                   value={draft.subject}
                   maxLength={CAMPAIGN_SUBJECT_MAX}
-                  disabled={!editable}
+                  disabled={!canEdit}
                   onFocus={() => {
                     lastFocused.current = "subject";
                   }}
@@ -1397,7 +1546,7 @@ export default function Composer({
                   autoComplete="off"
                   value={draft.preheader}
                   maxLength={CAMPAIGN_PREHEADER_MAX}
-                  disabled={!editable}
+                  disabled={!canEdit}
                   onFocus={() => {
                     lastFocused.current = "preheader";
                   }}
@@ -1409,7 +1558,7 @@ export default function Composer({
                 heroImageUrl={draft.heroImageUrl}
                 heroImageAlt={draft.heroImageAlt}
                 products={draft.products}
-                disabled={!editable}
+                disabled={!canEdit}
                 onChange={patch}
                 newProduct={blankProduct}
               />
@@ -1422,7 +1571,7 @@ export default function Composer({
                   id="nl-template"
                   className="nl-select"
                   value={draft.templateKey}
-                  disabled={!editable}
+                  disabled={!canEdit}
                   onChange={(e) =>
                     patch({ templateKey: e.target.value as TemplateKey })
                   }
@@ -1449,7 +1598,7 @@ export default function Composer({
                     key={t.name}
                     type="button"
                     className="nl-token"
-                    disabled={!editable}
+                    disabled={!canEdit}
                     title={t.hint}
                     onClick={() => insertToken(t.token)}
                   >
@@ -1474,7 +1623,7 @@ export default function Composer({
                   value={draft.body}
                   maxLength={CAMPAIGN_BODY_MAX}
                   rows={14}
-                  disabled={!editable}
+                  disabled={!canEdit}
                   onFocus={() => {
                     lastFocused.current = "body";
                   }}
