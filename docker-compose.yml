@@ -56,8 +56,12 @@ services:
       # app's database holds nothing but the app's schema.
       PG_CONNECTION_STRING: postgres://postgres:postgres@postgres:5432/postgres
     ports:
-      # Loopback only: this database has a password everyone knows.
+      # Loopback only: this database has a password everyone knows. That
+      # keeps other machines out, not web pages; see the Caddyfile below.
       - "127.0.0.1:4444:4444"
+    configs:
+      - source: neon-proxy-caddyfile
+        target: /app/Caddyfile
     depends_on:
       postgres:
         condition: service_healthy
@@ -84,3 +88,29 @@ services:
 
 volumes:
   db_data:
+
+configs:
+  # ── NO BROWSERS ──
+  # The image's own Caddyfile, plus one rule. Neon's proxy answers every
+  # origin with Access-Control-Allow-Origin: *, so while this stack runs,
+  # any web page open in a browser could send it queries as the superuser
+  # and read the answers (found in review, 2 Dec 2026). A browser always
+  # sends an Origin header on those requests and on a WebSocket; the
+  # driver in Node, drizzle-kit and the healthcheck send none. So a request
+  # that carries one is refused before it reaches the proxy.
+  #
+  # Replacing the file pins it to this image's version of it; read the new
+  # one when the digest above changes.
+  neon-proxy-caddyfile:
+    content: |
+      :4444 {
+        @browser header Origin *
+        respond @browser "The local database proxy does not answer web pages." 403
+        reverse_proxy https://localhost:4445 {
+          transport http {
+            tls_trusted_ca_certs server.pem
+            tls_server_name db.localtest.me
+          }
+          header_up Host db.localtest.me:4445
+        }
+      }

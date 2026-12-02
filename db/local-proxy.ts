@@ -81,6 +81,9 @@ type DriverConfig = Pick<
 /**
  * Point `config` (the driver's `neonConfig`) at the local stack when the URL
  * is the local stack's. Returns whether it did. Assigns nothing otherwise.
+ *
+ * Process-wide, like every neonConfig setting: once set, every neon() client
+ * in the process posts to the local proxy. db/index.ts makes the only one.
  */
 export function pointAtLocalProxy(
   config: DriverConfig,

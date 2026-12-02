@@ -179,9 +179,33 @@ describe("db:local:migrate", () => {
 describe("docker-compose.yml", () => {
   const compose = readFileSync(join(root, "docker-compose.yml"), "utf8");
 
-  it("publishes the proxy on loopback only, on the default port", () => {
-    const mappings = [...compose.matchAll(/^\s+- "([\d.]*:?\d+:\d+)"$/gm)].map((m) => m[1]);
-    expect(mappings).toEqual([`127.0.0.1:${LOCAL_PROXY_PORT}:4444`]);
+  it("publishes nothing but the proxy, on loopback, on the default port", () => {
+    // Compose publishes a port only under a ports: key (short, quoted or
+    // not, flow or long syntax), or skips them all with host networking. So
+    // there must be one ports: key, holding one entry, and no network_mode.
+    const keys = [...compose.matchAll(/^( *)ports:(.*)$/gm)];
+    expect(keys).toHaveLength(1);
+    const [whole, indent, rest] = keys[0]!;
+    expect(rest!.trim(), "a flow-form ports list").toBe("");
+
+    const entries: string[] = [];
+    const after = compose.slice(keys[0]!.index! + whole.length).split("\n").slice(1);
+    for (const line of after) {
+      const text = line.trim();
+      if (text === "" || text.startsWith("#")) continue;
+      if (line.length - line.trimStart().length <= indent!.length) break;
+      entries.push(text);
+    }
+    expect(entries).toEqual([`- "127.0.0.1:${LOCAL_PROXY_PORT}:4444"`]);
+    expect(compose).not.toMatch(/network_mode/);
+  });
+
+  it("refuses any request a web page could send", () => {
+    // Neon's proxy answers every origin with Access-Control-Allow-Origin: *.
+    // The Caddyfile it is mounted over refuses anything carrying an Origin.
+    expect(compose).toMatch(/^ +target: \/app\/Caddyfile$/m);
+    expect(compose).toMatch(/^ +@browser header Origin \*$/m);
+    expect(compose).toMatch(/^ +respond @browser ".+" 403$/m);
   });
 
   it("checks its health through the same hostname the app uses", () => {
