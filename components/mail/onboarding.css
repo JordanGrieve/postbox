@@ -328,6 +328,12 @@
   background: var(--surface-3);
 }
 
+/* The global ring sets a 6px radius on every button; keep this one's own,
+   as app/mail.css does for the mail controls. */
+.pbo-arrow:focus-visible {
+  border-radius: 12px;
+}
+
 /* At an end of the strip. Inactive, so 1.4.3 does not apply to it. */
 .pbo-arrow[aria-disabled="true"] {
   opacity: 0.4;
@@ -352,7 +358,7 @@
   margin: 0 -16px;
   padding: 4px 16px 6px;
   display: flex;
-  gap: 10px;
+  gap: 12px;
   overflow-x: auto;
   scroll-snap-type: x mandatory;
   scroll-padding-inline: 16px;
@@ -436,9 +442,12 @@
   color: var(--text);
 }
 
-/* Under the phone card, the dismiss sits at the left edge with the card. */
+/* Under the phone card, the dismiss sits at the left edge with the card.
+   8px, not less: its grown hit area reaches 7px above it, and "See every
+   step" ends right where this margin starts. At 6px a tap on that link's
+   bottom row hid the checklist for good (review of PR 44). */
 .pbo-phone .pbo-dismiss {
-  margin: 6px 0 0;
+  margin: 8px 0 0;
 }
 
 /*

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRef, useState } from "react";
+import LiveRegion from "@/components/LiveRegion";
 import type { OnboardingProgress } from "@/lib/onboarding";
 import { StepAddress } from "./OnboardingChecklist";
 import "./onboarding.css";
@@ -45,6 +46,9 @@ export default function OnboardingNext({
   const trackRef = useRef<HTMLOListElement>(null);
   const [atStart, setAtStart] = useState(true);
   const [atEnd, setAtEnd] = useState(false);
+  // What an arrow brought into view, for a screen reader: the card moves
+  // but focus stays on the arrow, so without this the press says nothing.
+  const [shown, setShown] = useState("");
 
   if (!next) return null;
   const left = steps.filter((s) => !s.done);
@@ -63,9 +67,15 @@ export default function OnboardingNext({
     const card = el?.firstElementChild as HTMLElement | null;
     if (!el || !card) return;
     const gap = parseFloat(getComputedStyle(el).columnGap) || 0;
+    const stride = card.offsetWidth + gap;
+    const to = Math.min(
+      left.length - 1,
+      Math.max(0, Math.round(el.scrollLeft / stride) + direction),
+    );
     // No `behavior`: the track's own scroll-behavior decides, so the blanket
     // reduced-motion rule in globals.css can make it instant.
-    el.scrollBy({ left: direction * (card.offsetWidth + gap) });
+    el.scrollBy({ left: direction * stride });
+    setShown(`${left[to]!.title}, ${to + 1} of ${left.length}`);
   }
 
   return (
@@ -110,10 +120,13 @@ export default function OnboardingNext({
         )}
       </div>
 
+      {/* role="list": WebKit drops the list from the accessibility tree
+          when list-style is none, and this is a phone-only component. */}
       <ol
         ref={trackRef}
         id="pbo-next-steps"
         className="pbo-slides"
+        role="list"
         aria-label="Steps left to do"
         onScroll={several ? onScroll : undefined}
       >
@@ -134,12 +147,22 @@ export default function OnboardingNext({
               className="pbo-go"
               href={step.href}
               aria-label={`Do it: ${step.title}`}
+              /* Tab to a card's button brings the whole card in, lined up
+                 at the start. Left to snapping, a browser may settle on the
+                 card before it, with this button half off the screen. */
+              onFocus={(e) =>
+                e.currentTarget
+                  .closest("li")
+                  ?.scrollIntoView({ block: "nearest", inline: "start" })
+              }
             >
               Do it
             </Link>
           </li>
         ))}
       </ol>
+
+      <LiveRegion className="stg-sr-only">{shown}</LiveRegion>
 
       <Link prefetch={false} className="pbo-all" href="/getting-started">
         See every step

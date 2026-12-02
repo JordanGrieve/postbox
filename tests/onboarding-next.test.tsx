@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import OnboardingNext from "../components/mail/OnboardingNext";
@@ -33,7 +35,10 @@ function strip(cardWidth = 300) {
   const cards = track.children.length;
   Object.defineProperty(track.firstElementChild, "offsetWidth", { value: cardWidth });
   Object.defineProperty(track, "clientWidth", { value: 340 });
-  Object.defineProperty(track, "scrollWidth", { value: cards * cardWidth });
+  Object.defineProperty(track, "scrollWidth", { value: cards * (cardWidth + 12) });
+  // vitest loads no CSS, so the gap is set inline: without it the step
+  // would be the card alone, and a move() that forgot the gap would pass.
+  track.style.columnGap = "12px";
   const scrollBy = vi.spyOn(track, "scrollBy").mockImplementation(() => {});
   return { track, scrollBy };
 }
@@ -76,15 +81,23 @@ describe("the phone's setup strip", () => {
     expect(scrollBy).not.toHaveBeenCalled();
 
     fireEvent.click(forward);
-    expect(scrollBy).toHaveBeenLastCalledWith({ left: 300 });
+    // One card and the gap after it.
+    expect(scrollBy).toHaveBeenLastCalledWith({ left: 312 });
+    // The press says what it brought into view: focus stays on the arrow.
+    expect(screen.getByRole("status").textContent).toBe(
+      "Answer your first enquiry, 2 of 8",
+    );
 
     // Somewhere in the middle, both ways are open.
-    track.scrollLeft = 300;
+    track.scrollLeft = 312;
     fireEvent.scroll(track);
     expect(back.getAttribute("aria-disabled")).toBe("false");
     expect(forward.getAttribute("aria-disabled")).toBe("false");
     fireEvent.click(back);
-    expect(scrollBy).toHaveBeenLastCalledWith({ left: -300 });
+    expect(scrollBy).toHaveBeenLastCalledWith({ left: -312 });
+    expect(screen.getByRole("status").textContent).toBe(
+      "Send yourself a test enquiry, 1 of 8",
+    );
 
     // At the end, forward does nothing.
     track.scrollLeft = track.scrollWidth - track.clientWidth;
@@ -93,6 +106,24 @@ describe("the phone's setup strip", () => {
     scrollBy.mockClear();
     fireEvent.click(forward);
     expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it("keeps 'Don't show this again' clear of 'See every step'", () => {
+    /*
+      The dismiss button grows its hit area upward with a negative inset,
+      and "See every step" ends exactly where the dismiss's top margin
+      begins. With 6px of margin under a 7px reach, a tap on the link's
+      bottom row hid the checklist for good (review of PR 44).
+    */
+    const css = readFileSync(
+      join(process.cwd(), "components/mail/onboarding.css"),
+      "utf8",
+    );
+    const margin = css.match(/\.pbo-phone \.pbo-dismiss \{\s*margin: (\d+)px/);
+    const reach = css.match(/\.pbo-dismiss::after \{[^}]*inset: -(\d+)px/);
+    expect(margin, "no margin rule for the phone's dismiss").not.toBeNull();
+    expect(reach, "no grown hit area on the dismiss").not.toBeNull();
+    expect(Number(margin![1])).toBeGreaterThan(Number(reach![1]));
   });
 
   it("has no arrows when there is one step left", () => {
