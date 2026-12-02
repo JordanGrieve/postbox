@@ -132,8 +132,8 @@ Neon's hosted endpoint and finds nothing. `db:push` fails the same way.
 `db:local:migrate` runs the same drizzle-kit with the same
 `drizzle.config.ts`, so the guard still runs, after a preload
 (`db/local-proxy-preload.mts`) that points drizzle-kit's copy at the proxy.
-`db:migrate` is left alone because every Vercel build runs it against
-production.
+`db:migrate` is left alone because the production and staging builds run it
+(`scripts/vercel-build.mjs`).
 
 ### How it works
 

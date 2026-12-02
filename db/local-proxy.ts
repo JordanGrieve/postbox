@@ -18,7 +18,8 @@
  *
  * Matching the host is safe here in a way it would not be in db/guard.ts.
  * This decides WHERE the driver sends a query, not WHETHER to connect: that
- * is still the guard's call, and it still wants DATABASE_ENV=development. A
+ * is still the guard's call, and on a laptop it still wants
+ * DATABASE_ENV=development. A
  * host this does not recognise fails closed: the driver then tries Neon's
  * https endpoint for that host, which a local container does not answer.
  *

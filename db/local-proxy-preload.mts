@@ -10,8 +10,9 @@
  * never reaches the copy drizzle-kit uses. This file is an ES module
  * imported before drizzle-kit starts, so its `neonConfig` IS that copy.
  *
- * `npm run db:migrate` is untouched: it is what every Vercel build runs
- * against production, and nothing here should be on that path.
+ * `npm run db:migrate` is untouched: it is what the production and staging
+ * builds run (scripts/vercel-build.mjs), and nothing here should be on that
+ * path.
  *
  * ── LOCAL ONLY ──
  * It refuses to go on unless DATABASE_URL is the Docker database, so the
