@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, act } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, act, within } from "@testing-library/react";
 import WelcomeEmailForm from "../app/(dashboard)/newsletters/welcome/WelcomeEmailForm";
 import { DEFAULT_WELCOME } from "../lib/welcome-store";
+import { PREVIEW_SAMPLE_HERO } from "../lib/campaign-templates";
 
 /**
  * The welcome email screen, ACTUALLY CLICKED (19 Nov 2026 redesign).
@@ -96,6 +97,68 @@ describe("the welcome email screen", () => {
     expect(sent.enabled).toBe(true);
     expect(saveButton().disabled).toBe(true);
     expect(screen.getByText("Everything is saved.")).toBeTruthy();
+  });
+
+  it("offers the five looks, and none of the retired two", () => {
+    // Jordan, 2 Dec 2026: Feature "is the only good newsletter example here".
+    show();
+    const looks = within(screen.getByRole("group", { name: "Look" }))
+      .getAllByRole("button")
+      .map((b) => b.querySelector(".nw-look-name")?.textContent);
+    expect(looks).toEqual(["Feature", "Journal", "Spotlight", "Poster", "Postcard"]);
+    expect(screen.queryByRole("button", { name: /^Plain/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Branded/ })).toBeNull();
+  });
+
+  it("starts on the default look and switches the preview when another is pressed", () => {
+    show();
+    const journal = screen.getByRole("button", { name: /^Journal/ });
+    const poster = screen.getByRole("button", { name: /^Poster/ });
+    expect(DEFAULT_WELCOME.templateKey).toBe("journal");
+    expect(journal.getAttribute("aria-pressed")).toBe("true");
+    const before = preview().getAttribute("srcdoc");
+    fireEvent.click(poster);
+    expect(poster.getAttribute("aria-pressed")).toBe("true");
+    expect(journal.getAttribute("aria-pressed")).toBe("false");
+    expect(preview().getAttribute("srcdoc")).not.toBe(before);
+  });
+
+  it("draws every look card with the sample photograph", () => {
+    show();
+    const cards = within(screen.getByRole("group", { name: "Look" })).getAllByRole("button");
+    for (const card of cards) {
+      expect(card.querySelector(".nw-look-pic .nw-look-photo"), card.textContent ?? "").not.toBeNull();
+    }
+  });
+
+  it("previews a sample photograph until one is added, and says it is a sample", () => {
+    show();
+    expect(preview().getAttribute("srcdoc")).toContain(PREVIEW_SAMPLE_HERO.url.replace(/&/g, "&amp;"));
+    expect(screen.getByText(/the email goes without a picture/)).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Picture · optional"), {
+      target: { value: "https://opendoorbakery.co.uk/loaves.jpg" },
+    });
+    const html = preview().getAttribute("srcdoc") ?? "";
+    expect(html).toContain("https://opendoorbakery.co.uk/loaves.jpg");
+    expect(html).not.toContain(PREVIEW_SAMPLE_HERO.url.replace(/&/g, "&amp;"));
+    expect(screen.queryByText(/the email goes without a picture/)).toBeNull();
+  });
+
+  it("never saves the sample photograph", async () => {
+    // It is the preview's. A welcome that sent a stranger's shop counter to a
+    // client's customers would be worse than one with no picture at all.
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    show();
+    fireEvent.click(screen.getByRole("button", { name: /^Spotlight/ }));
+    await act(async () => {
+      fireEvent.click(saveButton());
+    });
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const sent = JSON.parse(String(init.body)) as { templateKey: string; heroImageUrl: string };
+    expect(sent.templateKey).toBe("spotlight");
+    expect(sent.heroImageUrl).toBe("");
   });
 
   it("does not show a refused switch as on", async () => {

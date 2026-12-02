@@ -7,6 +7,7 @@ import {
   DEFAULT_EMAIL_ACCENT,
   NO_BRAND,
   SIGN_OFF_MAX,
+  TEMPLATE_KEYS,
   normalizeSignOff,
   type Brand,
 } from "../lib/newsletter";
@@ -26,7 +27,9 @@ const SENDER = {
   postalAddress: "12 High Street\nHarrogate\nHG1 1AA",
 };
 
-function render(brand: Brand, templateKey = "branded") {
+// Postcard by default: white ground and no headline, so every paragraph —
+// the one with the link included — is body copy in the accent's own setting.
+function render(brand: Brand, templateKey = "postcard") {
   return renderCampaign({
     campaign: {
       subject: "News from {company}",
@@ -121,8 +124,8 @@ describe("what comes out of the renderer", () => {
   });
 
   it("every layout says its language and carries the subject as its title", () => {
-    // 3.1.1 and 2.4.2 (28 Nov 2026): no <html lang>, no <title>, in any of the three.
-    for (const layout of ["plain", "branded", "editorial"] as const) {
+    // 3.1.1 and 2.4.2 (28 Nov 2026): no <html lang>, no <title>, in any look.
+    for (const layout of TEMPLATE_KEYS) {
       const { html, subject } = render({ accentHex: null, signOff: null }, layout);
       expect(html, layout).toMatch(/<html lang="en-GB">/);
       expect(html, layout).toContain(`<title>${subject}</title>`);
@@ -134,11 +137,13 @@ describe("what comes out of the renderer", () => {
     expect(html).not.toContain("#ffe94a");
   });
 
-  it("draws the masthead rule only on the branded template", () => {
-    const branded = render({ accentHex: "#14477a", signOff: null }, "branded");
-    const plain = render({ accentHex: "#14477a", signOff: null }, "plain");
-    expect(branded.html).toContain("background:#14477a");
-    expect(plain.html).not.toContain("background:#14477a");
+  it("paints the brand colour as a block only where the look has one", () => {
+    // Poster's headline block and Journal's bar are the brand colour as a
+    // ground; Postcard has neither, so the colour appears there as ink only.
+    const poster = render({ accentHex: "#14477a", signOff: null }, "poster");
+    const postcard = render({ accentHex: "#14477a", signOff: null }, "postcard");
+    expect(poster.html).toContain("background:#14477a");
+    expect(postcard.html).not.toContain("background:#14477a");
   });
 
   it("puts the sign-off in BOTH parts, above the unsubscribe line", () => {
@@ -206,7 +211,7 @@ describe("branding cannot break the things that are not optional", () => {
         campaign: {
           subject: "s",
           preheader: null,
-          templateKey: "branded",
+          templateKey: "poster",
           body: "b",
         },
         recipient: { email: "a@example.com", name: null },

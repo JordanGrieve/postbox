@@ -337,6 +337,24 @@
   --brand-panel-pill-fg: #e5e5e5;
   --brand-panel-pill-bg: rgba(255, 255, 255, 0.12);
   /*
+    The grounds of the email looks, for the drawings of them on the welcome
+    screen's Look picker (LookPicture). FIXED in both themes for the same
+    reason as the brand panel: they are pictures of an email, and an email
+    is the same colour whatever theme its author's app is in. The values are
+    the canvases and paper in lib/newsletter.ts's palettes. Decorative only:
+    nothing is ever read off them.
+  */
+  --email-journal-canvas: #f1ebdf;
+  --email-journal-paper: #fbf8f2;
+  --email-light-canvas: #efefec;
+  --email-postcard-canvas: #ebe2d4;
+  --email-card: #ffffff;
+  --email-ink: #26221d;
+  /* A client's brand colour, drawn as DEFAULT_EMAIL_ACCENT: the colour an
+     email gets when its sender has not picked one. Not --accent, which turns
+     light green in the dark theme and would draw Poster's block washed out. */
+  --email-accent: #174a33;
+  /*
    * ── INK FOR THE LIGHT NAVIGATION COLUMN ──
    *
    * The nav sets its own ink because it sets its own background. It did not

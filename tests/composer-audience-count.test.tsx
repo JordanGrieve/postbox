@@ -102,7 +102,7 @@ function stubFetch(audience: unknown = AUDIENCE) {
             ...campaign,
             workspaceId: 25,
             preheader: "We are open Saturdays from 8am",
-            templateKey: "plain",
+            templateKey: "journal",
             body: "Hi {first_name},\n\nWe are open on Saturdays now.",
             heroImageUrl: null,
             heroImageAlt: null,

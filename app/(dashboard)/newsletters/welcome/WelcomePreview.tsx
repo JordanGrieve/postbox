@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import type { CampaignProduct } from "@/db/schema";
+import { PREVIEW_SAMPLE_HERO } from "@/lib/campaign-templates";
 import {
   NO_BRAND,
   renderCampaign,
@@ -28,6 +29,16 @@ import {
  * not be the thing that makes that legal requirement look optional, so the
  * placeholder is visibly a placeholder — the client reads it as the gap it is,
  * and the screen says so in words beside this.
+ *
+ * ── THE SAMPLE PHOTOGRAPH ──
+ * The one place this preview shows something the email will not carry, and
+ * on the same terms as the address: said in words, right above it. Every look
+ * is built around a picture (Jordan, 2 Dec 2026: placeholder images "so they
+ * get a better understanding of what it looks like"), and a look previewed
+ * without its picture is a different look. So until the client adds a photo
+ * the preview borrows PREVIEW_SAMPLE_HERO, and the line above the email says
+ * it is a sample and that the email goes without a picture until they add
+ * one. The renderer is still the real one; only its `hero` input is borrowed.
  */
 
 const PREVIEW_ADDRESS_PLACEHOLDER =
@@ -80,8 +91,10 @@ export default function WelcomePreview({
     tag the recipient never sees is a small lie in the one place whose entire
     job is to show what will be sent.
   */
+  // A link that cannot be used counts as none: the form already says why
+  // under the box, and the email would go without it.
+  const ownHero = safeImageUrl(heroImageUrl);
   const rendered = useMemo(() => {
-    const hero = safeImageUrl(heroImageUrl);
     try {
       return renderCampaign({
         campaign: { subject, body, preheader: null, templateKey },
@@ -100,7 +113,7 @@ export default function WelcomePreview({
           postalAddress: postalAddress ?? PREVIEW_ADDRESS_PLACEHOLDER,
         },
         brand: { ...NO_BRAND, accentHex: brandAccentHex, signOff: brandSignOff },
-        hero: hero ? { url: hero, alt: heroImageAlt } : null,
+        hero: ownHero ? { url: ownHero, alt: heroImageAlt } : PREVIEW_SAMPLE_HERO,
         // Written long-hand rather than as shorthand, and deliberately:
         // tests/render-campaign-callers.test.ts requires every call site to
         // NAME what it carries, spelled `products:`. Two call sites have
@@ -125,7 +138,7 @@ export default function WelcomePreview({
     subject,
     body,
     templateKey,
-    heroImageUrl,
+    ownHero,
     heroImageAlt,
     products,
     workspaceName,
@@ -150,6 +163,12 @@ export default function WelcomePreview({
           {rendered.subject || "No subject yet"}
         </p>
       </div>
+      {!ownHero && (
+        <p className="nw-mail-sample">
+          <b>Sample photo.</b> It shows where yours goes. Until you add one
+          under Picture, the email goes without a picture.
+        </p>
+      )}
       {/*
         Sandboxed with no allow-* flags, so the email's own HTML cannot run a
         script, navigate the page or reach the app's storage. The bytes are the

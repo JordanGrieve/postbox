@@ -8,7 +8,7 @@ import {
   renderWelcome,
   WELCOME_TOKEN_PREFIX,
 } from "../lib/welcome";
-import { NO_BRAND } from "../lib/newsletter";
+import { DEFAULT_TEMPLATE_KEY, NO_BRAND, TEMPLATE_KEYS } from "../lib/newsletter";
 
 /**
  * The welcome email's decisions, without a database or a provider.
@@ -272,11 +272,19 @@ describe("the welcome is a newsletter, not a note", () => {
   });
 
   it("honours the layout it is given", () => {
-    // Two layouts, and they have to differ somewhere visible or the control is
-    // a lie. Compared against each other rather than against a fixed string,
-    // so a change to either template does not make this a false alarm.
-    const branded = renderWelcome({ ...base, templateKey: "branded" }).html;
-    const plain = renderWelcome({ ...base, templateKey: "plain" }).html;
-    expect(branded).not.toBe(plain);
+    // Five looks, and every pair has to differ somewhere visible or the
+    // control is a lie. Compared against each other rather than against a
+    // fixed string, so a change to one look does not make this a false alarm.
+    const pages = TEMPLATE_KEYS.map(
+      (templateKey) => renderWelcome({ ...base, templateKey }).html,
+    );
+    expect(new Set(pages).size).toBe(TEMPLATE_KEYS.length);
+  });
+
+  it("uses the default look when none is given", () => {
+    // A workspace that has never opened the screen has no row, and no key.
+    expect(renderWelcome(base).html).toBe(
+      renderWelcome({ ...base, templateKey: DEFAULT_TEMPLATE_KEY }).html,
+    );
   });
 });

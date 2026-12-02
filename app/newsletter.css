@@ -1768,43 +1768,47 @@ body:has(.pbi-banner) .nl-overview {
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 
-/* A drawing of what each layout sends (LookPicture in WelcomeEmailForm).
+/* A drawing of what each look sends (LookPicture in WelcomeEmailForm).
    Decorative, so no contrast floor, but each one is drawn in the colours of
-   its EMAIL, not of the app's theme: Plain and Branded are white in every
-   theme (LIGHT_PALETTE in lib/newsletter.ts), Feature is near-black. So the
-   inks here come from the --brand-panel family, the tokens that do not flip,
-   and the in-between greys are mixed from them. */
+   its EMAIL, not of the app's theme: an email is the same colour whatever
+   theme its author is in. So the grounds are the fixed --email-* tokens and
+   the --brand-panel family, and the in-between greys are mixed from them.
+   Every look draws the photograph, because every look is built around one. */
 .nw-look-pic {
-  --look-paper: var(--brand-panel-fg);
-  --look-ink: var(--brand-panel);
-  --look-line: color-mix(in srgb, var(--brand-panel) 22%, var(--brand-panel-fg));
-  --look-edge: color-mix(in srgb, var(--brand-panel) 12%, var(--brand-panel-fg));
+  --look-ground: var(--email-card);
+  --look-ink: var(--email-ink);
+  --look-line: color-mix(in srgb, var(--email-ink) 22%, var(--email-card));
   display: flex;
   flex-direction: column;
   gap: 5px;
-  height: 84px;
+  height: 104px;
   margin-bottom: 6px;
-  padding: 10px;
   border: 1px solid var(--border-soft);
   border-radius: 8px;
   overflow: hidden;
-  background: var(--look-paper);
-}
-.nw-look-pic[data-look="plain"] {
-  padding-top: 14px;
-}
-/* White canvas and a white bordered card, as the branded shell draws it. */
-.nw-look-pic[data-look="branded"] {
-  gap: 4px;
-}
-.nw-look-pic[data-look="editorial"] {
-  align-items: center;
-  border-color: transparent;
-  /* Dark in both themes, as the email is. --nav is light in the light
-     theme since 18 Nov; the brand panel is the token that never flips. */
-  background: var(--brand-panel);
+  background: var(--look-ground);
 }
 
+/* The sample photograph: the same one the welcome preview shows until the
+   client adds theirs (PREVIEW_SAMPLE_HERO in lib/campaign-templates.ts),
+   cropped small by the image service. The ground under it is what shows
+   while it loads, or if it never does. */
+.nw-look-photo {
+  display: block;
+  flex: 0 0 auto;
+  height: 40px;
+  background: var(--look-line)
+    url("https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?w=320&h=200&fit=crop&crop=faces&fm=jpg&q=70")
+    center / cover no-repeat;
+}
+
+.nw-look-text {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding: 0 10px;
+}
 .nw-look-line {
   display: block;
   width: 100%;
@@ -1816,64 +1820,156 @@ body:has(.pbi-banner) .nl-overview {
 .nw-look-line--short {
   width: 60%;
 }
-/* The greeting: a short, darker first line. */
-.nw-look-line--hi {
-  width: 30%;
-  background: var(--look-ink);
-  opacity: 0.6;
-}
-
-.nw-look-brand {
-  display: block;
-  width: 45%;
-  height: 6px;
-  border-radius: 2px;
-  background: var(--look-ink);
-  flex: 0 0 auto;
-}
-.nw-look-rule {
-  display: block;
-  width: 100%;
-  height: 2px;
-  background: var(--accent);
-  flex: 0 0 auto;
-}
-.nw-look-card {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  margin-top: 3px;
-  padding: 7px;
-  border: 1px solid var(--look-edge);
-  border-radius: 4px;
-  background: var(--look-paper);
-}
-
-.nw-look-hero {
-  display: block;
-  width: 100%;
-  height: 30px;
-  border-radius: 3px;
-  background: var(--brand-panel-pill-fg);
-  opacity: 0.3;
-  flex: 0 0 auto;
-}
 .nw-look-headline {
   display: block;
   width: 70%;
   height: 6px;
-  margin: 2px 0 1px;
+  margin: 1px 0;
   border-radius: 2px;
-  background: var(--brand-panel-fg);
+  background: var(--look-ink);
   flex: 0 0 auto;
 }
+/* The business name, small, above everything else. */
+.nw-look-masthead {
+  display: block;
+  width: 34%;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--look-line);
+  flex: 0 0 auto;
+}
+/* Journal's short bar of brand colour under its headline. */
+.nw-look-bar {
+  display: block;
+  width: 14px;
+  height: 2px;
+  background: var(--email-accent);
+  flex: 0 0 auto;
+}
+/* A white card inside the ground: Spotlight's and Postcard's. */
+.nw-look-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1 1 auto;
+  min-height: 0;
+  border-radius: 4px;
+  background: var(--email-card);
+}
+.nw-look-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+/* Feature: dark in both themes, as the email is. Painted with the
+   --brand-panel family directly rather than through the --look-* variables,
+   so tests/fixed-surface-ink.test.ts can see these are fixed-panel surfaces
+   and check whatever ink is ever put inside them. */
+.nw-look-pic[data-look="editorial"] {
+  border-color: transparent;
+  background: var(--brand-panel);
+}
+.nw-look-pic[data-look="editorial"] .nw-look-photo {
+  height: 48px;
+}
+.nw-look-pic[data-look="editorial"] .nw-look-text {
+  align-items: center;
+  padding-top: 3px;
+}
+.nw-look-pic[data-look="editorial"] .nw-look-headline {
+  background: var(--brand-panel-fg);
+}
 .nw-look-pic[data-look="editorial"] .nw-look-line {
-  width: 85%;
-  background: var(--brand-panel-pill-fg);
-  opacity: 0.5;
+  width: 80%;
+  background: color-mix(in srgb, var(--brand-panel-fg) 40%, var(--brand-panel));
 }
 .nw-look-pic[data-look="editorial"] .nw-look-line--short {
   width: 50%;
+}
+
+/* Journal: cream paper, the name above the photo. */
+.nw-look-pic[data-look="journal"] {
+  --look-ground: var(--email-journal-paper);
+  padding-top: 7px;
+}
+.nw-look-pic[data-look="journal"] .nw-look-masthead {
+  margin: 0 10px;
+}
+.nw-look-pic[data-look="journal"] .nw-look-headline {
+  height: 7px;
+  width: 78%;
+  margin-top: 2px;
+}
+
+/* Spotlight: a white card on light grey, the photo beside the words. */
+.nw-look-pic[data-look="spotlight"] {
+  --look-ground: var(--email-light-canvas);
+  padding: 8px;
+}
+.nw-look-pic[data-look="spotlight"] .nw-look-card {
+  padding: 7px;
+}
+.nw-look-pic[data-look="spotlight"] .nw-look-photo {
+  width: 42%;
+  height: 46px;
+  border-radius: 3px;
+}
+.nw-look-pic[data-look="spotlight"] .nw-look-row .nw-look-text {
+  flex: 1 1 auto;
+  padding: 0;
+}
+.nw-look-pic[data-look="spotlight"] .nw-look-row .nw-look-masthead {
+  width: 45%;
+  background: var(--email-accent);
+}
+.nw-look-pic[data-look="spotlight"] .nw-look-card > .nw-look-text {
+  padding: 2px 0 0;
+}
+
+/* Poster: the colour block with the headline in it, then the photo. */
+.nw-look-pic[data-look="poster"] {
+  gap: 0;
+}
+.nw-look-band {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  padding: 9px 10px 10px;
+  background: var(--email-accent);
+}
+.nw-look-band .nw-look-masthead {
+  width: 28%;
+  background: color-mix(in srgb, var(--email-card) 60%, var(--email-accent));
+}
+.nw-look-band .nw-look-headline {
+  width: 72%;
+  height: 8px;
+  background: var(--email-card);
+}
+.nw-look-pic[data-look="poster"] .nw-look-photo {
+  height: 34px;
+}
+.nw-look-pic[data-look="poster"] > .nw-look-text {
+  padding-top: 7px;
+}
+
+/* Postcard: a white card on sand, the photo framed inside it. */
+.nw-look-pic[data-look="postcard"] {
+  --look-ground: var(--email-postcard-canvas);
+  padding: 8px 16px;
+}
+.nw-look-pic[data-look="postcard"] .nw-look-card {
+  padding: 4px;
+  border-radius: 2px;
+}
+.nw-look-pic[data-look="postcard"] .nw-look-photo {
+  height: 52px;
+}
+.nw-look-pic[data-look="postcard"] .nw-look-text {
+  padding: 3px 4px 0;
 }
 
 .nw-look-name {
@@ -2012,6 +2108,19 @@ body:has(.pbi-banner) .nl-overview {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* The line that says the preview's photograph is a sample (WelcomePreview).
+   Between the header and the email, so it is read before the picture is. */
+.nw-mail-sample {
+  margin: 0;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border-soft);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--text-3);
+}
+.nw-mail-sample b {
+  color: var(--text);
 }
 /* White behind the email in both themes: these are the bytes a recipient
    gets, and a mail client draws them on white. */

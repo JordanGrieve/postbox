@@ -5,6 +5,7 @@ import {
   insertIssuesStatement,
   removeIssuesStatement,
 } from "../lib/newsletter-import-store";
+import { DEFAULT_TEMPLATE_KEY } from "../lib/newsletter";
 
 /**
  * Past newsletters' write, read as SQL (no connection is opened).
@@ -32,7 +33,9 @@ describe("the insert", () => {
   );
 
   it("writes every row as imported: a status no send path acts on", () => {
-    expect(r.text).toContain("'plain', v.body, 'imported'");
+    // In the default look, spelled as a literal in the SQL; this holds the
+    // literal to DEFAULT_TEMPLATE_KEY so the two cannot drift.
+    expect(r.text).toContain(`'${DEFAULT_TEMPLATE_KEY}', v.body, 'imported'`);
     expect(r.text).not.toMatch(/'draft'|'scheduled'/);
   });
 

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import type { CampaignProduct } from "@/db/schema";
 import {
   safeImageUrl,
@@ -504,48 +504,93 @@ export default function WelcomeEmailForm({
 }
 
 /**
- * A small drawing of what each layout actually sends, so the three cards
- * differ the way the emails do (Jordan, 19 Nov 2026: "make them look more
- * like it"):
+ * A small drawing of what each look actually sends, so the cards differ the
+ * way the emails do (Jordan, 19 Nov 2026: "make them look more like it"), with
+ * a real photograph where the client's will go (2 Dec 2026: "placeholder
+ * images so they get a better understanding of what it looks like"):
  *
- *   Plain    — text on white, nothing else.
- *   Branded  — the business name over a rule in its colour, then the
- *              message in a white card on a grey ground.
- *   Feature  — dark and centred: the picture first, the opening line as a
- *              headline, the text under it.
+ *   Feature   — dark: the photo edge to edge, a centred headline, the text.
+ *   Journal   — cream paper: the name, the photo across, a headline ranged
+ *               left with a short bar of colour, the text.
+ *   Spotlight — a white card: the photo on the left, the headline on the
+ *               right, the rest underneath.
+ *   Poster    — a block of colour with the headline in it, the photo, then
+ *               the text.
+ *   Postcard  — a white card on sand: the photo in a frame, a note under it.
  *
- * Decorative: the card's name and description are what a screen reader hears.
+ * The photograph is the same one the preview shows until the client adds
+ * theirs (PREVIEW_SAMPLE_HERO), drawn by the stylesheet. Decorative: the
+ * card's name and description are what a screen reader hears.
  */
 function LookPicture({ look }: { look: TemplateKey }) {
-  if (look === "plain") {
-    return (
-      <span className="nw-look-pic" data-look={look} aria-hidden>
-        <span className="nw-look-line nw-look-line--hi" />
-        <span className="nw-look-line" />
-        <span className="nw-look-line" />
-        <span className="nw-look-line nw-look-line--short" />
-      </span>
-    );
-  }
-  if (look === "branded") {
-    return (
-      <span className="nw-look-pic" data-look={look} aria-hidden>
-        <span className="nw-look-brand" />
-        <span className="nw-look-rule" />
-        <span className="nw-look-card">
-          <span className="nw-look-line" />
-          <span className="nw-look-line" />
-          <span className="nw-look-line nw-look-line--short" />
-        </span>
-      </span>
-    );
-  }
-  return (
-    <span className="nw-look-pic" data-look={look} aria-hidden>
-      <span className="nw-look-hero" />
-      <span className="nw-look-headline" />
+  const photo = <span className="nw-look-photo" />;
+  const text = (
+    <span className="nw-look-text">
       <span className="nw-look-line" />
       <span className="nw-look-line nw-look-line--short" />
     </span>
   );
+  const picture = (children: ReactNode) => (
+    <span className="nw-look-pic" data-look={look} aria-hidden>
+      {children}
+    </span>
+  );
+  switch (look) {
+    case "editorial":
+      return picture(
+        <>
+          {photo}
+          <span className="nw-look-text">
+            <span className="nw-look-headline" />
+            <span className="nw-look-line" />
+            <span className="nw-look-line nw-look-line--short" />
+          </span>
+        </>,
+      );
+    case "journal":
+      return picture(
+        <>
+          <span className="nw-look-masthead" />
+          {photo}
+          <span className="nw-look-text">
+            <span className="nw-look-headline" />
+            <span className="nw-look-bar" />
+            <span className="nw-look-line" />
+          </span>
+        </>,
+      );
+    case "spotlight":
+      return picture(
+        <span className="nw-look-card">
+          <span className="nw-look-row">
+            {photo}
+            <span className="nw-look-text">
+              <span className="nw-look-masthead" />
+              <span className="nw-look-headline" />
+              <span className="nw-look-line" />
+              <span className="nw-look-line nw-look-line--short" />
+            </span>
+          </span>
+          {text}
+        </span>,
+      );
+    case "poster":
+      return picture(
+        <>
+          <span className="nw-look-band">
+            <span className="nw-look-masthead" />
+            <span className="nw-look-headline" />
+          </span>
+          {photo}
+          {text}
+        </>,
+      );
+    case "postcard":
+      return picture(
+        <span className="nw-look-card">
+          {photo}
+          {text}
+        </span>,
+      );
+  }
 }

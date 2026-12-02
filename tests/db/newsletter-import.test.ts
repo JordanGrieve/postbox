@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { campaigns } from "@/db/schema";
 import { importIssueBatch } from "@/lib/newsletter-import-store";
 import { duplicateCampaign, listCampaigns } from "@/lib/campaign-send";
-import { isEditableStatus } from "@/lib/newsletter";
+import { DEFAULT_TEMPLATE_KEY, isEditableStatus } from "@/lib/newsletter";
 import { normaliseIssue } from "@/lib/newsletter-import";
 import { throwawayWorkspace, type ThrowawayWorkspace } from "./throwaway-workspace";
 
@@ -57,7 +57,9 @@ describe("a first import", () => {
     expect(rows[0]!.sentAt?.toISOString()).toBe("2023-01-03T09:05:00.000Z");
     expect(rows[0]!.createdAt.toISOString()).toBe("2023-01-03T09:05:00.000Z");
     expect(rows[1]!.body).toBe("Again.\n\n- One");
-    expect(rows.every((r) => r.recipientCount === 0 && r.templateKey === "plain")).toBe(true);
+    expect(
+      rows.every((r) => r.recipientCount === 0 && r.templateKey === DEFAULT_TEMPLATE_KEY),
+    ).toBe(true);
   });
 
   it("can never be sent: no send path acts on its status", async () => {

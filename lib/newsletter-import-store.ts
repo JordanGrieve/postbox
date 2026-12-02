@@ -60,7 +60,7 @@ export function insertIssuesStatement(input: {
         sent_at, recipient_count, import_source, import_source_id, created_at, updated_at
       )
       SELECT
-        w.id, v.subject, v.subject, v.preheader, 'plain', v.body, 'imported',
+        w.id, v.subject, v.subject, v.preheader, 'journal', v.body, 'imported',
         v.sent_at, 0, ${input.source}::text, v.source_id, coalesce(v.sent_at, now()), now()
       FROM v
       JOIN workspaces w ON w.id = ${input.workspaceId}
