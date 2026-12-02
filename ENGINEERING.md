@@ -35,7 +35,7 @@ GitHub Actions.
 | `lib/` | Domain logic, kebab-case, one concern per file. Pure rules (`outbound-gate.ts`) apart from DB writers (`outbound-gate-store.ts`) |
 | `db/` | `schema.ts`, `migrations/`, `guard.ts` (refuses an undeclared database), seed scripts |
 | `tests/` | Flat `<thing>.test.ts(x)`; real SQL in `tests/db/`; stubs in `tests/stubs/`; browser probes in `audit-probes.js` |
-| `scripts/` | Tooling: `check.mjs`, `generate-icons.mjs` |
+| `scripts/` | Tooling: `check.mjs`, `generate-icons.mjs`, and `vercel-build.mjs`, which every Vercel build runs |
 | `.claude/` | Project skills, the `researcher` and `reviewer` agents, and a hook that blocks shell-authored code |
 
 The `project-structure` skill says where a new file goes. Imports point one
@@ -76,6 +76,12 @@ when the PR merges into it, on production at the release. A non-production
 Vercel deployment must declare `DATABASE_ENV=staging` or `development`, or
 `db/guard.ts` refuses to connect. Until 2 Dec 2026 every pushed branch
 migrated production.
+
+**A branch cut before that still deploys and migrates when pushed.** Vercel
+reads `vercel.json` and `db/guard.ts` from the commit it builds, so a branch
+without this change carries the old build command: its preview runs its
+migrations against the staging database. Merge `origin/staging` into it
+before pushing it.
 
 - **CI** is `.github/workflows/ci.yml`, on every PR whatever its base, and
   every push to `main` or `staging`.

@@ -1,6 +1,7 @@
 # Deployment & environments
 
-Current as of 11 October 2026. The earlier version described an Amazon SES
+Current as of 11 October 2026; the production deploy, CI and Staging
+sections as of 2 December 2026. The earlier version described an Amazon SES
 configuration that was removed on 14 September; none of it applies.
 
 ## How production deploys work

@@ -96,7 +96,9 @@ deploy (`git.deploymentEnabled` in `vercel.json`), and only their builds run
 database at once, where every other merged change runs against it; check it
 there, in the staging preview's build log and on the staging URL, before the
 release takes it to production. Until 2 Dec 2026 every pushed branch
-migrated production (DEPLOYMENT.md, "Staging").
+migrated production (DEPLOYMENT.md, "Staging"). A branch cut before then
+still carries that build command, and its push migrates the staging
+database: merge `origin/staging` into it before pushing.
 
 ## 7. The PR
 
