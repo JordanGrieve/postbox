@@ -70,14 +70,15 @@ jobs:
       # Moving typecheck first without it broke CI on every commit for a day —
       # and it passed locally the whole time, because a running `next dev`
       # regenerates those types continuously.
-      - name: Typecheck
-        run: npm run typecheck
-      - name: Lint
-        run: npm run lint
-      - name: Unit tests
-        run: npm test
-      - name: Production build
-        run: npm run build
+      #
+      # One command since 2 Dec 2026: `npm run check` (scripts/check.mjs) runs
+      # typecheck, lint, the unit tests and the build in that order and stops
+      # at the first failure — the same command ENGINEERING.md tells every
+      # change to run locally, so the two can never disagree about what
+      # "checked" means. The env block above is what its build step uses;
+      # tests/check-script.test.ts keeps the script's own copy in step.
+      - name: Check (typecheck, lint, unit tests, build)
+        run: npm run check
 
   # ── REAL SQL, AGAINST A NEON BRANCH THAT LIVES FOR ONE RUN ──
   #

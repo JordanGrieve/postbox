@@ -30,7 +30,9 @@ closest existing feature and mirror it. Never invent a new top-level directory.
 | Stylesheet | Colocated with its feature (`app/settings.css`, `forms/forms.css`); tokens only — see STYLE-GUIDE.md |
 | Test | `tests/<name>.test.ts(x)` — flat, named after the thing under test; stubs in `tests/stubs/` |
 | Test that runs real SQL | `tests/db/<name>.test.ts` (`npm run test:db`, `vitest.db.config.mts`; the unit run excludes the folder). Make the workspace with `throwawayWorkspace` from `tests/db/throwaway-workspace.ts` and `remove()` it in `afterAll` |
-| CI / workflows | `.github/workflows/` |
+| CI / workflows | `.github/workflows/`. The required `test-and-build` job runs `npm run check` and nothing else (`tests/check-script.test.ts`) |
+| Dev tooling script | `scripts/<name>.mjs`, plain Node ESM (`check.mjs`, `generate-icons.mjs`), wired to an npm script |
+| PR description template | `.github/pull_request_template.md`. Its checklist is ENGINEERING.md §11, kept word for word |
 
 ## Rules
 

@@ -22,17 +22,28 @@ configuration that was removed on 14 September; none of it applies.
   needs **Resend invite** once the new code is live.
 - Functions are pinned to `lhr1` (London) next to the Neon database. Keep the
   region pin; it roughly halves request latency.
-- `npm ci` on Vercel and in CI runs on npm 10. The lockfile has to be one
-  npm 10 accepts; npm 11 writes a different tree for optional peers and npm 10
-  refuses it. The lockfile commits explain the workaround when it bites.
+- The lockfile is written with **npm 11**, and CI installs npm 11 before
+  `npm ci` (Jordan's call, 21 Nov 2026; `.github/workflows/ci.yml` says why).
+  npm 10's `npm ci` rejects an npm 11 lockfile. This line said npm 10 until
+  2 Dec 2026. Which npm Vercel installs with is not recorded; if an install
+  fails there, its build log says.
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every push and PR, in this order and on
-purpose: `npm run typecheck` (which runs `next typegen` first, because route
-types are generated), `npm run lint`, `npm test` (Vitest, 1,697 tests), then
-`npm run build`. Typecheck is first because both build breakages this repo
-has had were parse errors no linter can see; `AGENTS.md` has the story.
+`.github/workflows/ci.yml` runs on every pull request and every push to
+`main`. Its required job, `test-and-build`, runs `npm run check`
+(`scripts/check.mjs`, since 2 Dec 2026), the same command ENGINEERING.md has
+every change run locally. That command runs these steps in this order, on
+purpose, and stops at the first failure:
+
+1. `npm run typecheck`, which runs `next typegen` first because route types
+   are generated.
+2. `npm run lint`, which fails on any warning.
+3. `npm test` (Vitest).
+4. `npm run build`.
+
+Typecheck is first because both build breakages this repo has had were parse
+errors no linter can see; `AGENTS.md` has the story.
 
 The build uses dummy env values declared in the workflow. Every page is
 dynamic, so nothing contacts a real service at build time; a page that runs
