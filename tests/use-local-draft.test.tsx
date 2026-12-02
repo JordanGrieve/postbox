@@ -255,26 +255,51 @@ describe("the connection", () => {
 });
 
 describe("storage that refuses", () => {
+  /*
+    A stand-in store, put on window and taken off again. Not vi.spyOn on
+    happy-dom's localStorage: it is a Proxy whose delete trap refuses method
+    names, so a restored spy stays put and every later test in a shuffled
+    run read a store that threw (seen with --sequence.shuffle, 2 Dec 2026).
+  */
+  const own = Object.getOwnPropertyDescriptor(window, "localStorage");
+  function refuse(method: "getItem" | "setItem") {
+    const real = window.localStorage;
+    const stand: Storage = {
+      get length() {
+        return real.length;
+      },
+      key: (i) => real.key(i),
+      getItem: (k) => real.getItem(k),
+      setItem: (k, v) => real.setItem(k, v),
+      removeItem: (k) => real.removeItem(k),
+      clear: () => real.clear(),
+      [method]: () => {
+        throw new DOMException("refused", "QuotaExceededError");
+      },
+    };
+    Object.defineProperty(window, "localStorage", { configurable: true, value: stand });
+  }
+  function restore() {
+    if (own) Object.defineProperty(window, "localStorage", own);
+    else Reflect.deleteProperty(window, "localStorage");
+  }
+  afterEach(restore);
+
   it("a full or disabled store breaks nothing, and stops promising a copy", () => {
     render(<Editor />);
-    // On the instance: happy-dom binds Storage methods to each instance on
-    // first use, so a spy on the prototype is never reached.
-    const setItem = vi.spyOn(window.localStorage, "setItem").mockImplementation(() => {
-      throw new DOMException("full", "QuotaExceededError");
-    });
+    refuse("setItem");
     type("Thanks");
     expect(box().value).toBe("Thanks");
     expect(screen.getByTestId("keeping").textContent).toBe("false");
     // And when it works again, so does the promise.
-    setItem.mockRestore();
+    restore();
     type("Thanks again");
     expect(screen.getByTestId("keeping").textContent).toBe("true");
   });
 
   it("a store that throws on read offers nothing and still renders", () => {
-    vi.spyOn(window.localStorage, "getItem").mockImplementation(() => {
-      throw new DOMException("denied", "SecurityError");
-    });
+    keep(KEY, {});
+    refuse("getItem");
     render(<Editor />);
     expect(box().value).toBe("");
   });
