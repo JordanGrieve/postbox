@@ -1,8 +1,16 @@
 name: CI
 
+# Every pull request, whatever its base: a feature branch into staging and
+# the release PR from staging into main both run both jobs.
+#
+# Pushes to staging as well as main (2 Dec 2026). Branches merge into
+# staging in parallel, and its protection does not require a branch to be
+# up to date first, so two PRs that were each green can be red together.
+# Running on the merged commit finds that when it lands, on the commit the
+# staging deploy is built from, not at the release PR.
 on:
   push:
-    branches: [main]
+    branches: [main, staging]
   pull_request:
 
 # Read-only token. CI checks out and runs the suite; it never writes to the
