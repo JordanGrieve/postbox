@@ -165,56 +165,44 @@ describe("a brand colour never decides its own legibility", () => {
  * anyone even reaches the accessibility of it.
  *
  * This reads the renderer rather than a list kept by hand, so a literal added
- * later is measured whether or not anybody remembers this test exists.
+ * later is caught whether or not anybody remembers this test exists.
+ *
+ * ── FROM 2 DEC 2026 THERE ARE NONE, AND THAT IS NOW THE RULE ──
+ * This block used to measure every literal against the two grounds the light
+ * layouts had, #ffffff and #faf8f4. The editorial layout moved most of them
+ * into an EmailPalette on 27 Sep 2026 (twelve matches became one, and the
+ * canary below is why that did not pass silently), and the last went with
+ * Plain and Branded's shells. Every ink and ground is now a palette entry,
+ * measured against the ground it is painted on in the block after this one,
+ * or POSTER_BLOCK_INK, measured in tests/email-looks.test.ts.
+ *
+ * With five grounds and a client-coloured block, "every literal against every
+ * ground" would measure pairings that never happen. So a literal is refused
+ * outright: one written into a template string is one nothing measures, and
+ * the fix is to put it in the palette, where it will be.
  */
-describe("the fixed colours in the email clear AA on the grounds they sit on", () => {
+describe("every colour in the email comes from a palette", () => {
   const source = readFileSync(join(process.cwd(), "lib/newsletter.ts"), "utf8");
+  // A hex written straight into a style: `color:#3c372f`, `background:#fff`.
+  const LITERAL = /(?:color|background):\s*#[0-9a-f]{3,8}\b/gi;
 
-  // The email has exactly two backgrounds: the white card, and the page behind
-  // it. Both are literals in the same file, so a change to either shows up
-  // here as a failure rather than as a stale assumption.
-  const GROUNDS = ["#ffffff", "#faf8f4"];
-
-  it("the grounds are still the ones this test assumes", () => {
-    for (const ground of GROUNDS) {
-      expect(source, `${ground} is no longer a background in the renderer`).toContain(
-        `background:${ground}`,
-      );
-    }
-  });
-
-  const literals = [...new Set([...source.matchAll(/color:(#[0-9a-f]{6})/g)].map((m) => m[1]!))];
-
-  it("found the literals at all", () => {
+  it("can see a literal when there is one", () => {
     /*
-      The canary: a regex that matched nothing would make the loop below pass
-      by iterating over an empty list. This repo has been bitten by exactly
-      that — a mangled regex inside a check that reported green.
-
-      It very nearly happened again on 27 Sep 2026, and the canary is the
-      reason it did not. The editorial layout moved almost every one of these
-      literals into an EmailPalette, because ink that is correct on white is
-      invisible on black — and this scan, which had measured them all, went
-      from twelve matches to one without a word. The remaining literals are
-      still measured below; the palettes are measured in the block after it,
-      against their own grounds rather than against white.
+      The canary: a regex that matched nothing would make the assertion below
+      pass on any file at all. This repo has been bitten by exactly that — a
+      mangled regex inside a check that reported green — so the same pattern
+      is run over a line that has two literals in it first.
     */
-    expect(literals.length).toBeGreaterThanOrEqual(1);
+    const probe = 'style="font:12px Arial;color:#3c372f;background: #FAF8F4;"';
+    expect(probe.match(LITERAL)).toHaveLength(2);
   });
 
-  for (const literal of literals) {
-    it(`${literal}`, () => {
-      const fg = parseHex(literal);
-      expect(fg, `could not parse ${literal}`).not.toBeNull();
-      for (const ground of GROUNDS) {
-        const ratio = contrastRatio(fg!, parseHex(ground)!);
-        expect(
-          ratio,
-          `${literal} measures ${ratio.toFixed(2)}:1 on ${ground} — the email's body text is 12-14px, so AAA needs ${AAA_CONTRAST}`,
-        ).toBeGreaterThanOrEqual(AAA_CONTRAST);
-      }
-    });
-  }
+  it("writes no colour literal into the markup", () => {
+    expect(
+      source.match(LITERAL) ?? [],
+      "a colour literal in the renderer is ink nothing measures — move it into the look's EmailPalette",
+    ).toEqual([]);
+  });
 });
 
 /**
@@ -245,9 +233,11 @@ describe("every palette's ink clears its bar on its own ground", () => {
     under 7:1. Retuned deliberately, as that note asked.
   */
   const BARS: Record<keyof typeof PALETTES, number> = {
-    plain: AAA_CONTRAST,
-    branded: AAA_CONTRAST,
     editorial: AAA_CONTRAST,
+    journal: AAA_CONTRAST,
+    spotlight: AAA_CONTRAST,
+    poster: AAA_CONTRAST,
+    postcard: AAA_CONTRAST,
   };
 
   it("there are palettes to measure", () => {

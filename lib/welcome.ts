@@ -1,5 +1,6 @@
 import { b64url, fromB64url, signBody, verifySignedBody } from "./signed-token";
 import {
+  DEFAULT_TEMPLATE_KEY,
   renderCampaign,
   type Brand,
   type HeroImage,
@@ -161,10 +162,10 @@ export function renderWelcome(input: {
   subject: string;
   body: string;
   /**
-   * The layout, from the client. Defaults to "branded" at the column, because
-   * a thank-you that looks nothing like the newsletter it introduces is a
-   * worse first impression than no thank-you — but a client who writes plainly
-   * everywhere else may say so.
+   * The layout, from the client. DEFAULT_TEMPLATE_KEY when they have not
+   * picked one, here and at the column, because a thank-you that looks nothing
+   * like the newsletter it introduces is a worse first impression than no
+   * thank-you.
    */
   templateKey?: TemplateKey;
   /**
@@ -192,7 +193,7 @@ export function renderWelcome(input: {
       // and an empty preview line lets the client see their own opening
       // sentence in the inbox list instead of a second summary of it.
       preheader: null,
-      templateKey: input.templateKey ?? "branded",
+      templateKey: input.templateKey ?? DEFAULT_TEMPLATE_KEY,
     },
     recipient: input.recipient,
     workspaceName: input.workspaceName,

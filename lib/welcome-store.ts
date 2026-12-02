@@ -5,6 +5,7 @@ import { welcomeEmails, workspaces, type WelcomeEmail } from "@/db/schema";
 import { APP_URL, EMAIL_FROM_ADDRESS } from "./config";
 import { sendReplyEmail } from "./email";
 import {
+  DEFAULT_TEMPLATE_KEY,
   isTemplateKey,
   listUnsubscribeHeaders,
   mailableSender,
@@ -56,7 +57,8 @@ export type WelcomeConfig = {
   enabled: boolean;
   subject: string;
   body: string;
-  /** A layout from TEMPLATE_KEYS. "branded" unless the client picks another. */
+  /** A layout from TEMPLATE_KEYS. DEFAULT_TEMPLATE_KEY unless the client
+   *  picks another. */
   templateKey: TemplateKey;
   /** Validated by safeImageUrl before it renders; stored as authored. */
   heroImageUrl: string | null;
@@ -82,7 +84,7 @@ export const DEFAULT_WELCOME: WelcomeConfig = {
   enabled: true,
   subject: DEFAULT_WELCOME_SUBJECT,
   body: DEFAULT_WELCOME_BODY,
-  templateKey: "branded",
+  templateKey: DEFAULT_TEMPLATE_KEY,
   heroImageUrl: null,
   heroImageAlt: null,
   products: [],

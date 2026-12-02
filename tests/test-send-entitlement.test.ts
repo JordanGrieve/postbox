@@ -101,7 +101,7 @@ const campaign = {
   id: 5,
   subject: "November news",
   preheader: null,
-  templateKey: "plain",
+  templateKey: "postcard",
   body: "Hello from the bakery.",
   heroImageUrl: null,
   heroImageAlt: null,

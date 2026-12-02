@@ -25,7 +25,7 @@ const stored: CampaignDraftInput = {
   name: "September specials",
   subject: "This month at the bakery",
   preheader: "Sourdough is back on Thursdays",
-  templateKey: "branded",
+  templateKey: "postcard",
   body: "Hi {first_name},\n\nFresh in.",
   listId: null,
   heroImageUrl: "https://shop.example.com/hero.jpg",

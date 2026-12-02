@@ -26,6 +26,14 @@ import {
  * photograph, a product grid, or both — so the preview changes shape the
  * moment a chip is pressed.
  *
+ * From 2 Dec 2026 each one also has a look of its own, one per look: Next
+ * drop in Journal, Launch in Feature, Offer in Poster, Event in Spotlight,
+ * Thank you in Postcard. Four of those set the first paragraph as the
+ * headline, so those templates open with a headline slot and greet by name
+ * in the line after it; "Hi {first_name}," as a 34px headline in a colour
+ * block is not a greeting anybody wants. Thank you keeps its greeting,
+ * because Postcard has no headline.
+ *
  * ── THE BRACKETS ARE DELIBERATE, HERE TOO ──
  * Every slot names the decision the author has to make rather than sounding
  * like finished prose, so nobody sends it unedited by mistake — and
@@ -109,11 +117,11 @@ export const CAMPAIGN_TEMPLATES: CampaignTemplate[] = [
     name: "Next drop",
     description: "New things have landed: a line or two, then the products in a grid.",
     subject: "[What has landed] — new at {company}",
-    templateKey: "branded",
+    templateKey: "journal",
     body: [
-      "Hi {first_name},",
+      "[What has landed, in a few words]",
       "",
-      "[What has just landed, in one sentence. Name the thing.]",
+      "Hi {first_name} — [what has just landed, in one sentence. Name the thing.]",
       "",
       "[When they can get it, and whether it is likely to sell out.]",
     ].join("\n"),
@@ -169,11 +177,11 @@ export const CAMPAIGN_TEMPLATES: CampaignTemplate[] = [
     name: "Offer",
     description: "A sale or a discount code, with the things it is on.",
     subject: "[The offer, in a few words] — until [end date]",
-    templateKey: "plain",
+    templateKey: "poster",
     body: [
-      "Hi {first_name},",
+      "[The offer, in a few words]",
       "",
-      "[The offer in one sentence: what is cheaper or free, and by how much.]",
+      "Hi {first_name} — [the offer in one sentence: what is cheaper or free, and by how much.]",
       "",
       "Use the code\n[CODE]\nuntil [end date]",
       "",
@@ -190,11 +198,11 @@ export const CAMPAIGN_TEMPLATES: CampaignTemplate[] = [
     name: "Event",
     description: "An evening, a class, a tasting or an open day people can come to.",
     subject: "[Event name] — [date]",
-    templateKey: "plain",
+    templateKey: "spotlight",
     body: [
-      "Hi {first_name},",
+      "[Event name]",
       "",
-      "[What the event is and who it is for, in one sentence.]",
+      "Hi {first_name} — [what the event is and who it is for, in one sentence.]",
       "",
       "[Date]\n[Time]\n[Where]",
       "",
@@ -207,7 +215,7 @@ export const CAMPAIGN_TEMPLATES: CampaignTemplate[] = [
     name: "Thank you",
     description: "Thank your customers, and ask them for a review.",
     subject: "Thank you from {company}",
-    templateKey: "branded",
+    templateKey: "postcard",
     body: [
       "Hi {first_name},",
       "",
@@ -239,3 +247,24 @@ export const SAMPLE_IMAGE_URLS: ReadonlySet<string> = new Set(
 export function isSampleImage(url: string | null | undefined): boolean {
   return SAMPLE_IMAGE_URLS.has((url ?? "").trim());
 }
+
+/**
+ * The photograph the welcome email's preview shows where the client's own
+ * will go, until they add one.
+ *
+ * Jordan, 2 Dec 2026, looking at the Look picker: "can we also get
+ * placeholder images so they get a better understanding of what it looks
+ * like". Every look is built around a picture, and without one the preview
+ * shows a layout that is not the one the client chose — Spotlight without
+ * its photograph is just a page.
+ *
+ * It is the PREVIEW's, never the email's. Nothing saves it and nothing sends
+ * it: the welcome screen says, beside the preview, that it is a sample and
+ * that the email goes without a picture until one is added. A shop counter,
+ * because that is most of who signs up to Postbox; the same photograph the
+ * Thank you template brings, so isSampleImage already knows it.
+ */
+export const PREVIEW_SAMPLE_HERO: HeroImage = {
+  url: heroPhoto("1556742049-0cfed4f6a45d"),
+  alt: "A sample photo of a shop counter",
+};

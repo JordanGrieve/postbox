@@ -15,6 +15,7 @@ import { diagnoseCampaign } from "@/lib/campaign-health";
 import { deliveryModeFromEnv, isLiveDeliveryMode } from "@/lib/deliver";
 import {
   campaignPatchBody,
+  DEFAULT_TEMPLATE_KEY,
   isTemplateKey,
   parseCampaignInput,
   type CampaignDraftInput,
@@ -157,7 +158,7 @@ export async function PATCH(
       preheader: existing.preheader,
       templateKey: isTemplateKey(existing.templateKey)
         ? existing.templateKey
-        : "plain",
+        : DEFAULT_TEMPLATE_KEY,
       body: existing.body,
       listId: existing.listId,
       heroImageUrl: existing.heroImageUrl,

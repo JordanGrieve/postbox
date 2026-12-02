@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   MAX_PRODUCTS,
   NO_BRAND,
+  PALETTES,
   parseProducts,
   renderCampaign,
   safeImageUrl,
@@ -61,7 +62,7 @@ describe("rendering the hero image", () => {
     campaign: {
       subject: "This week",
       preheader: null,
-      templateKey: "branded",
+      templateKey: "postcard",
       body: "Hi {first_name},\n\nSomething new.",
     },
     recipient: { email: "a@b.com", name: "Alex" },
@@ -129,7 +130,7 @@ describe("the products grid", () => {
     campaign: {
       subject: "This week",
       preheader: null,
-      templateKey: "branded",
+      templateKey: "postcard",
       body: "Hi {first_name},\n\nFresh in.",
     },
     recipient: { email: "a@b.com", name: "Alex" },
@@ -197,7 +198,7 @@ describe("the products grid", () => {
     const grid = out.html.slice(gridAt, out.html.indexOf("</table>", gridAt));
     expect(grid).not.toContain("<a ");
     expect(grid, "the card's border is what makes it read as a box").toContain(
-      "border:1px solid #e7e1d6",
+      `border:1px solid ${PALETTES.postcard.rule}`,
     );
   });
 
@@ -500,7 +501,7 @@ describe("the email head", () => {
     // Missing until 11 Sep 2026. Most clients guess UTF-8 correctly; the
     // guess fails on exactly the characters a British bakery writes.
     const out = renderCampaign({
-      campaign: { subject: "x", preheader: null, templateKey: "branded", body: "£5 — we're open" },
+      campaign: { subject: "x", preheader: null, templateKey: "journal", body: "£5 — we're open" },
       recipient: { email: "a@b.com", name: null },
       workspaceName: "W",
       unsubscribeUrl: "https://postbox.help/u/t",
@@ -513,7 +514,7 @@ describe("the email head", () => {
 
   it("carries the rule that stacks the grid on a phone", () => {
     const out = renderCampaign({
-      campaign: { subject: "x", preheader: null, templateKey: "plain", body: "hi" },
+      campaign: { subject: "x", preheader: null, templateKey: "spotlight", body: "hi" },
       recipient: { email: "a@b.com", name: null },
       workspaceName: "W",
       unsubscribeUrl: "https://postbox.help/u/t",

@@ -30,6 +30,7 @@ import {
 import {
   isEditableStatus,
   safeImageUrl,
+  DEFAULT_TEMPLATE_KEY,
   isTemplateKey,
   sanitiseStoredProducts,
   copyCampaignName,
@@ -327,7 +328,9 @@ export async function duplicateCampaign(
     name: copyCampaignName(source.name),
     subject: source.subject,
     preheader: source.preheader,
-    templateKey: isTemplateKey(source.templateKey) ? source.templateKey : "plain",
+    templateKey: isTemplateKey(source.templateKey)
+      ? source.templateKey
+      : DEFAULT_TEMPLATE_KEY,
     body: source.body,
     // Audiences are workspace-wide now; a stored listId is history from when
     // they were not, and carrying it forward would revive a dead concept.

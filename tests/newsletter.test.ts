@@ -4,6 +4,7 @@ import {
   buildCampaignMergeValues,
   firstNameFrom,
   fullNameFrom,
+  DEFAULT_TEMPLATE_KEY,
   isTemplateKey,
   listUnsubscribeHeaders,
   mailableSender,
@@ -146,7 +147,7 @@ const SENDER = {
 const CAMPAIGN = {
   subject: "News from {company}",
   preheader: "This month at the bakery",
-  templateKey: "plain",
+  templateKey: "postcard",
   body: "Hi {first_name},\n\nWe have new sourdough.",
 };
 
@@ -267,7 +268,7 @@ describe("campaign input", () => {
     const r = parseCampaignInput(good);
     expect(r.ok).toBe(true);
     if (r.ok) {
-      expect(r.value.templateKey).toBe("plain");
+      expect(r.value.templateKey).toBe(DEFAULT_TEMPLATE_KEY);
       expect(r.value.listId).toBeNull();
       expect(r.value.preheader).toBeNull();
     }
@@ -287,9 +288,13 @@ describe("campaign input", () => {
   });
 
   it("knows its template keys", () => {
-    expect(isTemplateKey("plain")).toBe(true);
-    expect(isTemplateKey("branded")).toBe(true);
+    expect(isTemplateKey("editorial")).toBe(true);
+    expect(isTemplateKey("postcard")).toBe(true);
     expect(isTemplateKey("nope")).toBe(false);
+    // Retired 2 Dec 2026 (migration 0038). A draft still sending one is
+    // refused like any other unknown key, not quietly given a look.
+    expect(isTemplateKey("plain")).toBe(false);
+    expect(isTemplateKey("branded")).toBe(false);
   });
 
   it("collapses whitespace in single-line fields but keeps the body intact", () => {
