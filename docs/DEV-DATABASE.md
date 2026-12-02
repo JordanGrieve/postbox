@@ -85,8 +85,10 @@ Desktop has to be running.
    npm run db:local:up
    ```
 
-2. Point `.env.local` at it. The password is the same for everyone, which is
-   why the port is published on 127.0.0.1 only.
+2. Point `.env.local` at it. The password is the same for everyone, so the
+   port is published on 127.0.0.1 only, and the proxy refuses any request a
+   web page could send (anything carrying an `Origin` header). Without that,
+   any site open in your browser could query it while it runs.
 
    ```
    DATABASE_URL="postgres://postgres:postgres@db.localtest.me:4444/postbox"
@@ -114,13 +116,20 @@ against it. On 2 Dec 2026 the database suite passed here as it does in CI:
 To go back to the Neon dev branch, put its connection string back in
 `.env.local`.
 
+**There is one of these per machine, not per checkout.** Every worktree uses
+the same port and the same data, so `db:local:reset` in one worktree empties
+it under a `test:db` running in another, and `db:local:down` stops it for all
+of them.
+
 ### Use `db:local:migrate` here, not `db:migrate`
 
 **`npm run db:migrate` against this URL exits 1 with no error message**,
 "applying migrations..." still on the screen, the same silence as the
 schema-only trap above. drizzle-kit connects over a WebSocket using its own
 copy of the driver, which `db/index.ts` cannot configure, so it looks for
-Neon's hosted endpoint and finds nothing. `db:local:migrate` runs the same drizzle-kit with the same
+Neon's hosted endpoint and finds nothing. `db:push` fails the same way.
+
+`db:local:migrate` runs the same drizzle-kit with the same
 `drizzle.config.ts`, so the guard still runs, after a preload
 (`db/local-proxy-preload.mts`) that points drizzle-kit's copy at the proxy.
 `db:migrate` is left alone because every Vercel build runs it against
