@@ -1,0 +1,412 @@
+"use client";
+
+import {
+  useDeferredValue,
+  useEffect,
+  useEffectEvent,
+  useState,
+  useSyncExternalStore,
+} from "react";
+
+/**
+ * Keep what somebody is typing on this device until the server has it.
+ *
+ * ── WHY ──
+ * Jordan, 2 Dec 2026: "If their connection goes down or there's a server
+ * error, or their Wi-Fi drops while they're editing something and they fail
+ * to save — how do we keep their progress?" Before this, every editor in the
+ * product held unsaved text in React state and nowhere else. A failed save
+ * kept it on screen, but a reload, a closed tab, a crashed browser or a phone
+ * that dropped the page from memory lost all of it — a long reply to a
+ * customer, or a whole newsletter.
+ *
+ * ── WHAT IT DOES ──
+ *  - While `unsaved` is true, every change is written to localStorage under
+ *    workspace + user + entity, with the server version it was written
+ *    against (`serverVersion`).
+ *  - On the next mount it is offered back. When the server still holds the
+ *    version the draft was written against, it is put straight back
+ *    (`onRestore`) and the editor says so in its LiveRegion. When the server
+ *    has moved on, it is NOT put back: `conflict` holds it until the person
+ *    chooses (`keepLocal` or `keepServer`). Nothing is ever overwritten
+ *    silently, in either direction.
+ *  - It is removed when `unsaved` goes false — which the editors make happen
+ *    only on a CONFIRMED save, or when the person empties the box themselves —
+ *    and by `clear()` on a deliberate discard.
+ *  - `online` follows the browser's online and offline events, and
+ *    `onReconnect` runs when the connection comes back, so an editor that
+ *    saves to the server can retry.
+ *
+ * ── PRIVACY ──
+ * A draft is customer data (a reply quotes them; a campaign names products
+ * and people), sitting in a browser that may be shared. So: it is keyed to
+ * the signed-in user as well as the workspace, and a different user's drafts
+ * are deleted the first time an editor mounts for somebody else; it expires
+ * after LOCAL_DRAFT_TTL_DAYS; and `clearLocalDrafts()` empties the lot, for
+ * sign-out to call.
+ *
+ * ── DECIDED ONE RENDER AFTER MOUNT, ON PURPOSE ──
+ * `useDeferredValue(…, null)` makes the first render see nothing, and
+ * the stored draft arrive one render later. That is what lets "Restored your
+ * reply" be HEARD: a LiveRegion announces text arriving in a region that was
+ * already there, and one that mounts holding its text is often read by
+ * nobody (components/LiveRegion.tsx). It also keeps the server render and
+ * hydration identical, because the server never has a draft.
+ *
+ * ── useSyncExternalStore AND RENDER-TIME ADJUSTMENT, NOT EFFECTS ──
+ * localStorage is an external store, read the way TrialBannerDismiss and
+ * OnboardingDismiss read it. Putting a draft back is the adjust-during-render
+ * pattern (Thread.tsx's serverStatus), not a setState in an effect: the
+ * React Compiler lint refuses the second, and it would paint the empty box
+ * for a frame first.
+ */
+
+export type DraftScope = {
+  workspaceId: number;
+  /** The Clerk user id. An operator inside a client's workspace is themself. */
+  userId: string;
+};
+
+export const LOCAL_DRAFT_PREFIX = "pb:draft:";
+
+/**
+ * How long an untouched draft is kept. A week covers a weekend away and a
+ * busy Monday; longer, and customer text sits on a shared machine for no
+ * reason anyone would expect.
+ */
+export const LOCAL_DRAFT_TTL_DAYS = 7;
+const TTL_MS = LOCAL_DRAFT_TTL_DAYS * 24 * 60 * 60 * 1000;
+
+/** What is written. `v` lets a later shape be told apart and dropped. */
+type Kept = {
+  v: 1;
+  user: string;
+  base: string | null;
+  savedAt: number;
+  value: unknown;
+};
+
+export function localDraftKey(scope: DraftScope, entity: string): string {
+  return `${LOCAL_DRAFT_PREFIX}${scope.workspaceId}:${scope.userId}:${entity}`;
+}
+
+// ── Storage, every touch of it in a try ─────────────────────────
+// Private browsing, storage switched off, and a full quota all THROW, from
+// getItem as well as setItem in some browsers. Keeping a draft is a safety
+// net: when it cannot be kept, the editor works exactly as it did before.
+
+function readRaw(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function removeKept(key: string): void {
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // Nothing to do: storage that cannot be written to holds nothing of ours.
+  }
+}
+
+/** Whether the last write worked, so an editor does not promise a copy it lacks. */
+let writable = true;
+const writableListeners = new Set<() => void>();
+
+function setWritable(next: boolean): void {
+  if (next === writable) return;
+  writable = next;
+  for (const l of writableListeners) l();
+}
+
+function writeKept(key: string, kept: Kept): void {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(kept));
+    setWritable(true);
+  } catch {
+    setWritable(false);
+  }
+}
+
+/**
+ * The stored draft, if it is one of ours, this user's, and in date. Anything
+ * else — another shape, another user, a hand edit, an expired one — is no
+ * draft at all.
+ */
+function parseKept<T>(
+  raw: string | null,
+  parse: (value: unknown) => T | null,
+  userId: string,
+): { value: T; base: string | null; savedAt: number } | null {
+  if (raw === null) return null;
+  let kept: unknown;
+  try {
+    kept = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!isKept(kept) || kept.user !== userId || isExpired(kept.savedAt)) return null;
+  const value = parse(kept.value);
+  return value === null ? null : { value, base: kept.base, savedAt: kept.savedAt };
+}
+
+function isKept(x: unknown): x is Kept {
+  if (typeof x !== "object" || x === null) return false;
+  const k = x as Record<string, unknown>;
+  return (
+    k.v === 1 &&
+    typeof k.user === "string" &&
+    (typeof k.base === "string" || k.base === null) &&
+    typeof k.savedAt === "number" &&
+    Number.isFinite(k.savedAt) &&
+    "value" in k
+  );
+}
+
+function isExpired(savedAt: number): boolean {
+  return Date.now() - savedAt > TTL_MS;
+}
+
+function draftKeys(): string[] {
+  const keys: string[] = [];
+  try {
+    const store = window.localStorage;
+    for (let i = 0; i < store.length; i++) {
+      const key = store.key(i);
+      if (key?.startsWith(LOCAL_DRAFT_PREFIX)) keys.push(key);
+    }
+  } catch {
+    // No storage, so nothing to list.
+  }
+  return keys;
+}
+
+/**
+ * Delete every draft that is not this user's or is out of date. Runs when an
+ * editor mounts, so a draft never outlives its TTL by more than the time to
+ * the next visit, and somebody signing in after a colleague on the same
+ * browser does not inherit the colleague's half-written replies.
+ */
+function pruneKept(userId: string): void {
+  for (const key of draftKeys()) {
+    const raw = readRaw(key);
+    let kept: unknown = null;
+    try {
+      kept = raw === null ? null : JSON.parse(raw);
+    } catch {
+      kept = null;
+    }
+    if (!isKept(kept) || kept.user !== userId || isExpired(kept.savedAt)) removeKept(key);
+  }
+}
+
+/** Forget every draft on this device. For sign-out. */
+export function clearLocalDrafts(): void {
+  for (const key of draftKeys()) removeKept(key);
+}
+
+/**
+ * "10:42", or "Tuesday at 10:42" for an older one: when the kept copy was
+ * last written, in the words an editor puts in front of the person.
+ */
+export function formatKeptTime(savedAt: number, now: number = Date.now()): string {
+  const when = new Date(savedAt);
+  const time = when.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  if (new Date(now).toDateString() === when.toDateString()) return time;
+  const day = when.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+  return `${day} at ${time}`;
+}
+
+/** The start of a kept text, for the conflict question: enough to recognise. */
+export function draftExcerpt(text: string, max = 160): string {
+  const trimmed = text.trim();
+  return trimmed.length <= max ? trimmed : `${trimmed.slice(0, max - 1).trimEnd()}…`;
+}
+
+// ── The stores React reads ───────────────────────────────────────
+
+type Snapshot = { key: string; raw: string | null };
+
+/**
+ * One cached object per key, replaced only when the stored text changes, so
+ * useSyncExternalStore sees the same snapshot until something real happens.
+ * It carries its key because the deferred value can lag a render behind a
+ * key change (the composer opening another campaign), and a stale "nothing
+ * stored" read against the NEW key would let the writer delete its draft.
+ */
+const snapshots = new Map<string, Snapshot>();
+
+function snapshotFor(key: string): Snapshot {
+  const raw = readRaw(key);
+  const prev = snapshots.get(key);
+  if (prev && prev.raw === raw) return prev;
+  const next = { key, raw };
+  snapshots.set(key, next);
+  return next;
+}
+
+function subscribeStorage(onChange: () => void): () => void {
+  // Another tab writing or clearing a draft. Our own writes do not fire this
+  // here, and do not need to: once a key is settled, the store is not read.
+  window.addEventListener("storage", onChange);
+  return () => window.removeEventListener("storage", onChange);
+}
+
+function subscribeOnline(onChange: () => void): () => void {
+  window.addEventListener("online", onChange);
+  window.addEventListener("offline", onChange);
+  return () => {
+    window.removeEventListener("online", onChange);
+    window.removeEventListener("offline", onChange);
+  };
+}
+
+function subscribeWritable(onChange: () => void): () => void {
+  writableListeners.add(onChange);
+  return () => writableListeners.delete(onChange);
+}
+
+const readOnline = () => navigator.onLine;
+const readWritable = () => writable;
+// The server cannot know; assuming online keeps the first paint quiet.
+const assumeTrue = () => true;
+const unknownYet = () => undefined;
+
+// ── The hook ─────────────────────────────────────────────────────
+
+export type LocalDraftOptions<T> = {
+  /** Null keeps nothing: no signed-in user, or a render with no one to key to. */
+  scope: DraftScope | null;
+  /**
+   * What is being edited, unique within the workspace: "reply:42",
+   * "campaign:7", "campaign:new". Null while it is not known yet (a
+   * campaign still loading), so nothing is read or written for a guess.
+   */
+  entity: string | null;
+  /**
+   * The version the server holds NOW (the newest message's id, a campaign's
+   * status and updated_at), or null when there is no server copy. A draft
+   * written against a different one is a conflict.
+   */
+  serverVersion: string | null;
+  /** What the editor holds. Keep its identity stable between edits. */
+  value: T;
+  /** True while `value` holds work the server has not confirmed. */
+  unsaved: boolean;
+  /**
+   * Reads a stored value back, or null when it is not a T: storage outlives
+   * deploys, so an older shape must be refused, never trusted. Module-level,
+   * so its identity does not change.
+   */
+  parse: (stored: unknown) => T | null;
+  /**
+   * Puts a kept value back into the editor, and is where the editor says so.
+   * Called DURING RENDER for an automatic restore (the adjust-during-render
+   * pattern), so it may only set this component's own state.
+   */
+  onRestore: (value: T, savedAt: number) => void;
+  /** The browser has come back online. */
+  onReconnect?: () => void;
+};
+
+export type LocalDraft<T> = {
+  /** navigator.onLine, kept current by the online and offline events. */
+  online: boolean;
+  /** Whether unsaved work is being kept on this device right now. */
+  keeping: boolean;
+  /** A kept draft written against a version the server no longer holds. */
+  conflict: { value: T; savedAt: number } | null;
+  /** Put the conflicting draft into the editor. */
+  keepLocal: () => void;
+  /** Throw the conflicting draft away and keep what the server has. */
+  keepServer: () => void;
+  /** Forget the kept draft: a deliberate discard, or a confirmed save. */
+  clear: () => void;
+};
+
+export function useLocalDraft<T>(o: LocalDraftOptions<T>): LocalDraft<T> {
+  const userId = o.scope?.userId ?? null;
+  const storageKey =
+    o.scope !== null && o.entity !== null ? localDraftKey(o.scope, o.entity) : null;
+
+  /** The key whose stored draft has been dealt with: none, restored, or chosen. */
+  const [settled, setSettled] = useState<string | null>(null);
+  const watching = storageKey !== null && settled !== storageKey;
+
+  const live = useSyncExternalStore<Snapshot | null | undefined>(
+    subscribeStorage,
+    () => (watching ? snapshotFor(storageKey) : null),
+    unknownYet,
+  );
+  // See "DECIDED ONE RENDER AFTER MOUNT" above. Null, not undefined: React
+  // reads an undefined initial value as no initial value at all, and then
+  // the first render decides — the restore mounts with the region.
+  const stored = useDeferredValue(live, null);
+
+  const online = useSyncExternalStore(subscribeOnline, readOnline, assumeTrue);
+  const canWrite = useSyncExternalStore(subscribeWritable, readWritable, assumeTrue);
+
+  let conflict: LocalDraft<T>["conflict"] = null;
+  if (watching && userId !== null && stored && stored.key === storageKey) {
+    const found = parseKept(stored.raw, o.parse, userId);
+    if (found === null) {
+      setSettled(storageKey);
+    } else if (found.base === o.serverVersion) {
+      setSettled(storageKey);
+      o.onRestore(found.value, found.savedAt);
+    } else {
+      conflict = { value: found.value, savedAt: found.savedAt };
+    }
+  }
+
+  // Mirror the editor into storage — only once this key is settled, so a
+  // draft waiting to be restored or chosen is never overwritten by the empty
+  // box it is about to go into, nor deleted by it.
+  const isSettled = storageKey !== null && settled === storageKey;
+  useEffect(() => {
+    if (!isSettled || storageKey === null || userId === null) return;
+    if (o.unsaved) {
+      writeKept(storageKey, {
+        v: 1,
+        user: userId,
+        base: o.serverVersion,
+        savedAt: Date.now(),
+        value: o.value,
+      });
+    } else {
+      removeKept(storageKey);
+    }
+  }, [isSettled, storageKey, userId, o.unsaved, o.value, o.serverVersion]);
+
+  useEffect(() => {
+    if (userId !== null) pruneKept(userId);
+  }, [userId]);
+
+  const reconnect = useEffectEvent(() => o.onReconnect?.());
+  useEffect(() => {
+    const onOnline = () => reconnect();
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, []);
+
+  return {
+    online,
+    keeping: storageKey !== null && canWrite,
+    conflict,
+    keepLocal: () => {
+      if (conflict === null || storageKey === null) return;
+      setSettled(storageKey);
+      o.onRestore(conflict.value, conflict.savedAt);
+    },
+    keepServer: () => {
+      if (storageKey === null) return;
+      removeKept(storageKey);
+      setSettled(storageKey);
+    },
+    clear: () => {
+      if (storageKey !== null) removeKept(storageKey);
+    },
+  };
+}

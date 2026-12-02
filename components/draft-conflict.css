@@ -1,0 +1,47 @@
+/*
+  ── A KEPT DRAFT ON A RECORD THAT HAS MOVED ON (2 Dec 2026) ──
+
+  components/DraftConflict.tsx, for every editor that keeps unsaved work on
+  the device (lib/use-local-draft.ts). The warning pair rather than the error
+  pair: nothing has failed, there is a choice to make. --warn-fg on
+  --warn-bg is measured in tests/contrast-tokens.test.ts.
+*/
+
+.pb-draft-conflict {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 12px;
+  padding: 12px;
+  border: 1px solid var(--warn-fg);
+  border-radius: 12px;
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+}
+
+.pb-draft-conflict-text {
+  margin: 0;
+  max-width: 46ch;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+/* Their own words, so pre-line: the line breaks they typed are the shape
+   they will recognise. A long unbroken link still wraps at 320px. */
+.pb-draft-conflict-excerpt {
+  margin: 0;
+  max-width: 46ch;
+  padding-left: 12px;
+  border-left: 3px solid var(--warn-fg);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.pb-draft-conflict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
