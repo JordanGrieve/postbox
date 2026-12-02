@@ -61,8 +61,10 @@ export default function WelcomeNewsletterLoading() {
                 &nbsp;
               </span>
               <div className="nw-looks">
-                {[0, 1, 2].map((i) => (
-                  <span key={i} className="pbk-fill" style={{ height: 156, borderRadius: 14 }} />
+                {/* One per look (TEMPLATE_KEYS), each as tall as the card with
+                    its 104px drawing. */}
+                {[0, 1, 2, 3, 4].map((i) => (
+                  <span key={i} className="pbk-fill" style={{ height: 176, borderRadius: 14 }} />
                 ))}
               </div>
             </div>

@@ -1487,11 +1487,12 @@ export default function Composer({
                     The one thing about a layout that changes what the words
                     MEAN rather than how they look, so it is said here beside
                     the words rather than only in the layout's description.
-                    Keyed off the palette, not off the string "editorial": the
-                    next layout that does this gets the sentence for free.
+                    Keyed off the palette, not off a layout's name: four of
+                    the five looks do this, each in its own way, and the
+                    preview beside the box shows which.
                   */}
                   {PALETTES[draft.templateKey].headlineFirstBlock
-                    ? " The first paragraph is set as the headline, in capitals with a rule under it — the preview shows it."
+                    ? ` In ${TEMPLATE_LABELS[draft.templateKey].name}, the first paragraph is set as the headline — the preview shows it.`
                     : ""}
                 </p>
               </div>

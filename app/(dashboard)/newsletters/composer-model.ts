@@ -1,8 +1,9 @@
 import type { CampaignProduct, CampaignStatus } from "@/db/schema";
 import type { SweepSummary } from "@/lib/campaign-cron";
 import {
+  DEFAULT_TEMPLATE_KEY,
   STARTER_CAMPAIGN_BODY,
-  TEMPLATE_KEYS,
+  lookFor,
   type AudienceSkipReason,
   type TemplateKey,
 } from "@/lib/newsletter";
@@ -168,7 +169,7 @@ export function emptyDraft(): Draft {
     name: "",
     subject: "",
     preheader: "",
-    templateKey: "plain",
+    templateKey: DEFAULT_TEMPLATE_KEY,
     heroImageUrl: "",
     heroImageAlt: "",
     products: [],
@@ -189,9 +190,7 @@ export function draftFrom(c: CampaignJson): Draft {
     name: c.name,
     subject: c.subject,
     preheader: c.preheader ?? "",
-    templateKey: (TEMPLATE_KEYS as readonly string[]).includes(c.templateKey)
-      ? (c.templateKey as TemplateKey)
-      : "plain",
+    templateKey: lookFor(c.templateKey),
     body: c.body,
     listId: c.listId,
     heroImageUrl: c.heroImageUrl ?? "",

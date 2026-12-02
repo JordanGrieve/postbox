@@ -66,12 +66,43 @@ export const CAMPAIGN_BODY_MAX = 50_000;
  * HTML: a stored blob freezes a campaign against every future fix to the
  * layout, and makes "why does this render wrong in Outlook" unanswerable.
  */
-export const TEMPLATE_KEYS = ["plain", "branded", "editorial"] as const;
+/*
+  ── FIVE LOOKS, EACH BUILT AROUND A PICTURE, FROM 2 DEC 2026 ──
+  Jordan, looking at the welcome screen's Look picker: "feature is the only
+  good newsletter example here". Plain and Branded were a page of text on
+  white with or without a name over it, and nothing about them showed what a
+  newsletter with a photograph looks like. They are gone — removed, not
+  hidden (Jordan's call) — and every row that named them was moved to
+  DEFAULT_TEMPLATE_KEY by migration 0038.
+
+  Feature keeps its key, "editorial", for the same reason it always did: the
+  key is stored, the name is only shown. Order is the order of the picker.
+*/
+export const TEMPLATE_KEYS = [
+  "editorial",
+  "journal",
+  "spotlight",
+  "poster",
+  "postcard",
+] as const;
 export type TemplateKey = (typeof TEMPLATE_KEYS)[number];
 
 export function isTemplateKey(value: unknown): value is TemplateKey {
   return (TEMPLATE_KEYS as readonly string[]).includes(value as string);
 }
+
+/**
+ * The look anything without a usable one gets: a new campaign, a new welcome
+ * email, an imported newsletter, and a stored row whose key is not in the list
+ * — which after migration 0038 means a row somebody wrote by hand.
+ *
+ * Journal, because it is the quiet one: a light page, the words set like a
+ * letter. The rows 0038 moved here were Plain and Branded, both light and both
+ * text-first, and the closest thing to either in the new set is this.
+ * db/schema.ts repeats it as the welcome column's default; the looks test
+ * holds the two together.
+ */
+export const DEFAULT_TEMPLATE_KEY: TemplateKey = "journal";
 
 /**
  * What each layout is called on a screen, in one place.
@@ -90,17 +121,25 @@ export const TEMPLATE_LABELS: Record<
   // Short, from Jordan's mockup (19 Nov 2026): each is the caption on a
   // picture of the layout, so it says what it is like rather than how it is
   // built. The key stays "editorial"; only the name a client reads changed.
-  plain: {
-    name: "Plain",
-    description: "Like a personal email",
-  },
-  branded: {
-    name: "Branded",
-    description: "Your name and colour on top",
-  },
   editorial: {
     name: "Feature",
     description: "Big picture and headline",
+  },
+  journal: {
+    name: "Journal",
+    description: "Photo on cream, set like a magazine",
+  },
+  spotlight: {
+    name: "Spotlight",
+    description: "Photo beside the headline",
+  },
+  poster: {
+    name: "Poster",
+    description: "Headline in your colour, then the photo",
+  },
+  postcard: {
+    name: "Postcard",
+    description: "Framed photo and a short note",
   },
 };
 
@@ -629,8 +668,8 @@ export function listUnsubscribeHeaders(input: {
  * nobody can read, in a medium where a fix cannot be applied after the fact.
  *
  * So the ink travels with the ground. Adding a layout means adding a palette,
- * tests/campaign-palettes.test.ts measures each one's ink against its own
- * canvas at the AAA bar, and a missing entry does not compile.
+ * tests/email-looks.test.ts measures each one's ink against the ground it is
+ * painted on at the AAA bar, and a missing entry does not compile.
  *
  * `accentOn` is the ground the client's brand colour is resolved against —
  * darkenToContrast handles both directions, so a pale brand yellow is
@@ -649,9 +688,9 @@ export type EmailPalette = {
    *  to be readable. */
   inkMuted: string;
   /** A product's price. Its own entry because it is a FACT, not small print:
-   *  a shade stronger than inkMuted in both palettes. */
+   *  a shade stronger than inkMuted in every palette. */
   priceInk: string;
-  /** Hairlines: card borders, the editorial rule. */
+  /** Hairlines: card borders, Feature's rule, Spotlight's divider. */
   rule: string;
   /** The ground a product card is drawn on. */
   productBg: string;
@@ -667,40 +706,127 @@ export type EmailPalette = {
   accentMin: number;
   /** Centred like a poster, or ranged left like a letter. */
   centred: boolean;
-  /** Whether the body's opening block is set as a headline with a rule under
-   *  it. Separate from `centred` on purpose: a layout can be centred without
-   *  reinterpreting the author's first paragraph, and that reinterpretation is
-   *  the part that needs saying out loud on the screen. */
+  /** Whether the body's opening block is set as the headline; where it goes
+   *  is the shell's business. Separate from `centred` on purpose: a layout
+   *  can be centred without reinterpreting the author's first paragraph, and
+   *  that reinterpretation is the part that needs saying out loud on the
+   *  screen. */
   headlineFirstBlock: boolean;
+  /** The `font` shorthand for the body's paragraphs and the sign-off. The
+   *  small print keeps its own 12px sans in every look. */
+  bodyFont: string;
 };
 
+/** The body type of Feature, Spotlight and Poster — the size every layout
+ *  used before Journal and Postcard brought a serif. */
+const SANS_BODY = "400 14.5px/1.65 Arial,sans-serif";
+/** Journal and Postcard set the words like a letter. Georgia is on every
+ *  desktop and phone a mail client runs on; Times is its stand-in where not.
+ *  A size up from the sans, because a serif at 14.5px reads small. */
+const SERIF_BODY = "400 16px/1.7 Georgia,Times,serif";
+
 /**
- * The light palette, byte for byte what this renderer emitted before palettes
- * existed. Shared by plain and branded: they differ in their shell, not their
- * ink, and the footer grey was measured against BOTH grounds when it was
- * chosen (see unsubscribeFooterHtml).
+ * The inks the four light looks share. They differ in their grounds and
+ * their shells, not in their ink, so the ink is written once.
+ *
+ * These are the inks the retired Plain and Branded layouts used, kept on
+ * purpose: they were measured to AAA on 28 Nov 2026, and every ground below
+ * was chosen so they still clear 7:1 on it. tests/email-looks.test.ts
+ * measures each one against the ground it is actually painted on.
  */
-const LIGHT_PALETTE: EmailPalette = {
-  canvas: "#ffffff",
-  surface: "#ffffff",
+const LIGHT_INKS = {
   ink: "#3c372f",
   inkStrong: "#26221d",
   /*
     AAA since 28 Nov 2026 (1.4.6). The small print was #746d61, 5.12:1 at
     12px: AA, and the one ink in the message under the product's bar. It is
-    now the old price ink, #57503f (8.00:1 on white, 7.54:1 on the branded
-    page), and the price steps up again to stay a shade stronger.
+    now the old price ink, #57503f (8.00:1 on white, 7.55:1 on Journal's
+    paper), and the price steps up again to stay a shade stronger.
   */
   inkMuted: "#57503f",
   priceInk: "#48423a",
-  rule: "#e7e1d6",
+} as const;
+
+/**
+ * Journal: a warm paper column on a slightly deeper cream, the photograph
+ * across the top of it, a serif headline ranged left with a short bar of the
+ * brand colour under it.
+ *
+ * The accent is resolved against the PAPER, not white: links in the body sit
+ * on the paper, and it is the darker of the two grounds (products are on
+ * white cards), so it is the harder one.
+ */
+const JOURNAL_PALETTE: EmailPalette = {
+  canvas: "#f1ebdf",
+  surface: "#fbf8f2",
+  ...LIGHT_INKS,
+  rule: "#e4dccd",
+  productBg: "#ffffff",
+  accentOn: "#fbf8f2",
+  accentMin: AAA_CONTRAST,
+  centred: false,
+  headlineFirstBlock: true,
+  bodyFont: SERIF_BODY,
+};
+
+/**
+ * Spotlight: a white card on a light grey ground, the photograph beside the
+ * headline and the opening sentence. One thing, said once.
+ */
+const SPOTLIGHT_PALETTE: EmailPalette = {
+  canvas: "#efefec",
+  surface: "#ffffff",
+  ...LIGHT_INKS,
+  rule: "#e7e4dd",
   productBg: "#ffffff",
   accentOn: "#ffffff",
-  // AAA, as editorial already was. A client colour that cannot reach it is
-  // darkened (lib/email-colour.ts), so a link is never under 7:1.
+  accentMin: AAA_CONTRAST,
+  centred: false,
+  headlineFirstBlock: true,
+  bodyFont: SANS_BODY,
+};
+
+/**
+ * Poster: the brand colour as a block across the top with the headline in it,
+ * then the photograph, then the words on white.
+ *
+ * The block is the ACCENT, resolved against white like every link in the
+ * message, so white type on it clears 7:1 by the same arithmetic — contrast
+ * is symmetric. A pale brand yellow is darkened to an ochre that white can sit
+ * on, rather than painted as authored under type nobody can read.
+ */
+const POSTER_PALETTE: EmailPalette = {
+  canvas: "#eeeeeb",
+  surface: "#ffffff",
+  ...LIGHT_INKS,
+  rule: "#e7e4dd",
+  productBg: "#ffffff",
+  accentOn: "#ffffff",
+  accentMin: AAA_CONTRAST,
+  centred: false,
+  headlineFirstBlock: true,
+  bodyFont: SANS_BODY,
+};
+
+/**
+ * Postcard: a white card with a framed photograph on a sand ground, and the
+ * message under it like the back of a card. No headline: a postcard opens
+ * with a greeting, so the first paragraph stays a paragraph.
+ *
+ * Every word sits on the white card, the small print included, so the sand is
+ * free to be as soft as it likes.
+ */
+const POSTCARD_PALETTE: EmailPalette = {
+  canvas: "#ebe2d4",
+  surface: "#ffffff",
+  ...LIGHT_INKS,
+  rule: "#e2d8c8",
+  productBg: "#ffffff",
+  accentOn: "#ffffff",
   accentMin: AAA_CONTRAST,
   centred: false,
   headlineFirstBlock: false,
+  bodyFont: SERIF_BODY,
 };
 
 /**
@@ -737,18 +863,31 @@ const EDITORIAL_PALETTE: EmailPalette = {
   accentMin: AAA_CONTRAST,
   centred: true,
   headlineFirstBlock: true,
+  bodyFont: SANS_BODY,
 };
 
 export const PALETTES: Record<TemplateKey, EmailPalette> = {
-  plain: LIGHT_PALETTE,
-  branded: LIGHT_PALETTE,
   editorial: EDITORIAL_PALETTE,
+  journal: JOURNAL_PALETTE,
+  spotlight: SPOTLIGHT_PALETTE,
+  poster: POSTER_PALETTE,
+  postcard: POSTCARD_PALETTE,
 };
 
+/**
+ * The key a stored value renders as: itself when it is one, the default when
+ * it is not. One function, so the palette and the shell can never be chosen
+ * from two different answers — a "plain" row painted in the default's inks
+ * inside some other look's shell is a page nobody measured.
+ */
+export function lookFor(templateKey: string): TemplateKey {
+  return isTemplateKey(templateKey) ? templateKey : DEFAULT_TEMPLATE_KEY;
+}
+
 export function paletteFor(templateKey: string): EmailPalette {
-  // Not isTemplateKey + index: an unknown key in an old row must render as
-  // something legible rather than as undefined.ink.
-  return isTemplateKey(templateKey) ? PALETTES[templateKey] : LIGHT_PALETTE;
+  // Not a bare index: an unknown key in an old row must render as something
+  // legible rather than as undefined.ink.
+  return PALETTES[lookFor(templateKey)];
 }
 
 export function escapeHtml(s: string): string {
@@ -981,13 +1120,12 @@ function signOffHtml(brand: Brand, palette: EmailPalette): string {
   // Escaped like everything else: this is client-authored text reaching a
   // stranger's mail client.
   const safe = escapeHtml(line).replace(/\n/g, "<br />");
-  return `<p style="margin:22px 0 0;font:400 14.5px/1.65 Arial,sans-serif;color:${palette.ink};${align(palette)}">${safe}</p>`;
+  return `<p style="margin:22px 0 0;font:${palette.bodyFont};color:${palette.ink};${align(palette)}">${safe}</p>`;
 }
 
 /** `text-align:center;` where the layout is centred, nothing where it is not.
  *  Nothing, rather than `left`: left is the default, and an extra declaration
- *  in every paragraph would change the bytes of the two light layouts for no
- *  reason. */
+ *  in every paragraph is bytes for no reason. */
 function align(palette: EmailPalette): string {
   return palette.centred ? "text-align:center;" : "";
 }
@@ -1081,46 +1219,62 @@ function senderBlockText(sender: SenderIdentity): string {
  * AFTER escaping, so the href can only ever contain characters that survived
  * the escape.
  */
-function textToHtmlParagraphs(
-  text: string,
+function paragraphsHtml(
+  blocks: string[],
   accent: string,
   palette: EmailPalette,
 ): string {
-  const blocks = text.split(/\n{2,}/);
-  const paragraphs = blocks.map((block) => {
-    const escaped = escapeHtml(block).replace(/\n/g, "<br />");
-    const linked = escaped.replace(
-      /(https?:\/\/[^\s<]+)/g,
-      (url) => `<a href="${url}" style="color:${accent};">${url}</a>`,
-    );
-    return `<p style="margin:0 0 16px;font:400 14.5px/1.65 Arial,sans-serif;color:${palette.ink};${align(palette)}">${linked}</p>`;
-  });
+  return blocks
+    .map((block) => {
+      const linked = textHtml(block).replace(
+        /(https?:\/\/[^\s<]+)/g,
+        (url) => `<a href="${url}" style="color:${accent};">${url}</a>`,
+      );
+      return `<p style="margin:0 0 16px;font:${palette.bodyFont};color:${palette.ink};${align(palette)}">${linked}</p>`;
+    })
+    .join("\n");
+}
 
-  if (!palette.headlineFirstBlock || blocks.length === 0) {
-    return paragraphs.join("\n");
-  }
+/** Authored text as HTML: escaped completely, its single line breaks kept. */
+function textHtml(block: string): string {
+  return escapeHtml(block).replace(/\n/g, "<br />");
+}
 
-  /*
-    ── THE OPENING LINE IS THE HEADLINE ──
-    In the editorial layout only, and it is the one convention in this file
-    that a reader of the body text alone would not predict. Three things make
-    it discoverable rather than surprising: the layout's own description says
-    so, the composer repeats it under the body box while that layout is
-    selected, and the live preview beside the box shows it happening as you
-    type. It costs no schema — the alternative was a `headline` column, and a
-    nullable column that only one of three layouts reads is a field every
-    write path has to remember for the benefit of a third of the product.
+/**
+ * The body's blocks. A blank line between two runs of text makes two; a
+ * single newline stays inside its block, which is how a date, a time and a
+ * place stay one stack.
+ */
+function bodyBlocks(text: string): string[] {
+  return text.split(/\n{2,}/);
+}
 
-    text-transform is not relied on: Outlook's Word renderer ignores it, so a
-    client who wants capitals types capitals. What it always gets is the size,
-    the letter-spacing and the rule under it.
-  */
-  const first = blocks[0];
-  const headline = `<p style="margin:0 0 14px;font:400 17px/1.45 Arial,sans-serif;letter-spacing:2px;text-transform:uppercase;color:${palette.inkStrong};text-align:center;">${escapeHtml(
-    first!,
-  ).replace(/\n/g, "<br />")}</p>
+/*
+  ── THE OPENING LINE IS THE HEADLINE ──
+  In every look but Postcard (`headlineFirstBlock`), and it is the one
+  convention in this file that a reader of the body text alone would not
+  predict. Three things make it discoverable rather than surprising: the
+  composer says so under the body box while such a look is selected, the
+  live preview beside the box shows it happening as you type, and the
+  starter templates written for these looks open with a headline rather than
+  a greeting. It costs no schema — the alternative was a `headline` column,
+  a field every write path has to remember for the benefit of some layouts.
+
+  WHERE it goes is the shell's business: centred over a rule in Feature,
+  set in serif in Journal, beside the photograph in Spotlight, inside the
+  colour block in Poster. renderCampaign splits it off and hands it over.
+*/
+
+/**
+ * Feature's headline: letter-spaced and centred, over a hairline.
+ *
+ * text-transform is not relied on: Outlook's Word renderer ignores it, so a
+ * client who wants capitals types capitals. What it always gets is the size,
+ * the letter-spacing and the rule under it.
+ */
+function editorialHeadlineHtml(block: string, palette: EmailPalette): string {
+  return `<p style="margin:0 0 14px;font:400 17px/1.45 Arial,sans-serif;letter-spacing:2px;text-transform:uppercase;color:${palette.inkStrong};text-align:center;">${textHtml(block)}</p>
 ${hairline(palette)}`;
-  return [headline, ...paragraphs.slice(1)].join("\n");
 }
 
 /**
@@ -1128,11 +1282,34 @@ ${hairline(palette)}`;
  *
  * A table cell with a background, not a border-top and not an <hr>: borders
  * on empty elements collapse in Outlook and an <hr> is styled differently by
- * every client. The same trick the branded masthead uses, at 1px and 200px
- * wide rather than full bleed.
+ * every client. accentBar below is the same trick, in the brand colour.
  */
 function hairline(palette: EmailPalette): string {
   return `<table role="presentation" align="center" cellpadding="0" cellspacing="0" style="margin:0 auto 22px;"><tr><td width="200" height="1" style="width:200px;height:1px;line-height:1px;font-size:0;background:${palette.rule};">&nbsp;</td></tr></table>`;
+}
+
+/**
+ * A short bar of the brand colour under a headline that is ranged left.
+ * Decoration, so it carries no meaning a reader could miss: the headline above
+ * it is the content.
+ */
+function accentBar(accent: string): string {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 24px;"><tr><td width="48" height="3" style="width:48px;height:3px;line-height:3px;font-size:0;background:${accent};">&nbsp;</td></tr></table>`;
+}
+
+/**
+ * A headline as a real heading, for the looks that have one.
+ *
+ * <h1>, not a styled <p>: a screen reader in a mail client lists the headings
+ * of a message the same way it does a web page's (1.3.1), and an email has
+ * exactly one headline. `style` must state margin, font and colour — the
+ * properties a client's own h1 styles touch, margin above all, which Outlook
+ * otherwise sets to a full line. Feature keeps the <p> it shipped with;
+ * tests/campaign-editorial.test.ts pins that markup, and changing it is a
+ * separate decision.
+ */
+function headingHtml(block: string, style: string): string {
+  return `<h1 style="${style}">${textHtml(block)}</h1>`;
 }
 
 // ── Images ───────────────────────────────────────────────────────
@@ -1194,20 +1371,14 @@ export function safeImageUrl(raw: string | null | undefined): string | null {
  * No link around it by default. A picture that navigates somewhere the reader
  * did not ask to go is a dark pattern, and the body can carry a link.
  */
-function heroImageHtml(hero: HeroImage | null, palette: EmailPalette): string {
-  if (!hero) return "";
-  const url = escapeHtml(hero.url);
-  const alt = escapeHtml(hero.alt);
+function heroImageHtml(hero: HeroImage, width: number, extraStyle = ""): string {
   /*
-    Editorial runs the photograph to the edges of the message and squares its
-    corners — that IS the layout, and a rounded 496px picture floating on
-    black is the thing it exists not to be. 600 matches the shell's width, and
-    the `width` attribute agrees with it for Outlook, as above.
+    The width is the look's: 600 where the photograph runs to the edges of
+    the message (Feature, Journal, Poster), the column's width where it sits
+    inside something (Spotlight's left column, Postcard's frame). The `width`
+    attribute and the max-width always agree, for Outlook, as above.
   */
-  if (palette.centred) {
-    return `<img src="${url}" alt="${alt}" width="600" style="display:block;width:100%;max-width:600px;height:auto;border:0;margin:0 0 26px;" />\n`;
-  }
-  return `<img src="${url}" alt="${alt}" width="496" style="display:block;width:100%;max-width:496px;height:auto;border:0;border-radius:12px;margin:0 0 20px;" />\n`;
+  return `<img src="${escapeHtml(hero.url)}" alt="${escapeHtml(hero.alt)}" width="${width}" style="display:block;width:100%;max-width:${width}px;height:auto;border:0;${extraStyle}" />`;
 }
 
 // ── Products ─────────────────────────────────────────────────────
@@ -1529,17 +1700,17 @@ export function renderCampaign(input: {
     signOffText(input.brand) +
     unsubscribeFooterText(input.unsubscribeUrl, sender);
 
-  const palette = paletteFor(input.campaign.templateKey);
+  // One answer for both the palette and the shell. See lookFor.
+  const look = lookFor(input.campaign.templateKey);
+  const palette = PALETTES[look];
 
   /*
     Resolved against the ground the accent is READ on, which is the palette's
-    job to know. For the two light layouts that is white — the plain one has
-    no card, and the branded one puts its body on a white card inside the
-    #faf8f4 page; the masthead rule is the single element on the darker ground
-    and it is a block rather than text, so a colour cleared for 7:1 on white
-    measures well above 1.4.11's 3:1 there. For editorial it is the black canvas,
-    and darkenToContrast lightens rather than darkens — which is the whole
-    reason that function handles both directions.
+    job to know: the paper in Journal, white in the other light looks, and the
+    product card in Feature, where darkenToContrast lightens rather than
+    darkens — which is the whole reason that function handles both
+    directions. Poster paints its colour block with this same value; see
+    POSTER_PALETTE for why that is safe for the white type on it.
   */
   const accent = emailAccent(
     input.brand.accentHex,
@@ -1550,52 +1721,81 @@ export function renderCampaign(input: {
   const hiddenPreheader = preheader
     ? `<div style="display:none;max-height:0;overflow:hidden;">${escapeHtml(preheader)}</div>\n`
     : "";
-  /*
-    The hero is passed to the shell SEPARATELY from the rest, rather than
-    concatenated in front of it.
-
-    Only editorial needs that: its photograph runs to the edges of the message
-    while its text keeps a 30px gutter, which is two table rows, and a single
-    `inner` string cannot be split in two once it is built. The light shells
-    put the two back together in the order they were always in, so their bytes
-    are unchanged — which tests/newsletter-render.test.ts checks by asserting
-    the strings it always asserted.
-  */
-  const heroHtml = heroImageHtml(input.hero ?? null, palette);
-  const inner =
-    textToHtmlParagraphs(bodyText, accent, palette) +
-    productsHtml(input.products ?? [], accent, palette) +
-    signOffHtml(input.brand, palette) +
-    unsubscribeFooterHtml(input.unsubscribeUrl, sender, accent, palette);
 
   /*
-    A record rather than a chain of ternaries. The chain is how the editorial
-    layout would have silently rendered as `plain` — every unknown key falls
-    through to the same else — and a record typed by TemplateKey does not
-    compile until the new key has a shell of its own.
+    The message in parts rather than as one string, because the looks put
+    them in different places: the photograph runs edge to edge in three of
+    them and sits in a column or a frame in the other two, and the headline
+    goes over a rule, into a colour block or beside the photograph. A single
+    `inner` string cannot be taken apart again once it is built.
   */
-  const shells: Record<
-    TemplateKey,
-    (preheaderHtml: string, hero: string, body: string) => string
-  > = {
-    plain: (p, hero, b) => plainShell(p, hero + b, subject),
-    branded: (p, hero, b) =>
-      brandedShell(p, hero + b, input.workspaceName, accent, subject),
-    editorial: (p, hero, b) => editorialShell(p, hero, b, palette, subject),
+  const blocks = bodyBlocks(bodyText);
+  const parts: MessageParts = {
+    title: subject,
+    preheader: hiddenPreheader,
+    hero: input.hero ?? null,
+    headline: palette.headlineFirstBlock ? (blocks[0] ?? "") : null,
+    blocks: palette.headlineFirstBlock ? blocks.slice(1) : blocks,
+    closing:
+      productsHtml(input.products ?? [], accent, palette) +
+      signOffHtml(input.brand, palette) +
+      unsubscribeFooterHtml(input.unsubscribeUrl, sender, accent, palette),
+    accent,
+    palette,
+    workspaceName: input.workspaceName,
   };
-  const shell = isTemplateKey(input.campaign.templateKey)
-    ? shells[input.campaign.templateKey]
-    : shells.plain;
-  const html = shell(hiddenPreheader, heroHtml, inner);
+
+  /*
+    A record rather than a chain of ternaries. A chain is how a new layout
+    silently renders as the last one in it — every unknown key falls through
+    to the same else — and a record typed by TemplateKey does not compile
+    until the new key has a shell of its own.
+  */
+  const shells: Record<TemplateKey, (m: MessageParts) => string> = {
+    editorial: editorialShell,
+    journal: journalShell,
+    spotlight: spotlightShell,
+    poster: posterShell,
+    postcard: postcardShell,
+  };
+  const html = shells[look](parts);
 
   return { subject, text, html };
 }
 
+/** Everything a shell is built from. Every string in it is already safe HTML
+ *  except `headline` and `blocks`, which are the author's text, unescaped. */
+type MessageParts = {
+  /** The rendered subject, for <title>. */
+  title: string;
+  /** The hidden preheader div, or "". */
+  preheader: string;
+  hero: HeroImage | null;
+  /** The body's opening block, for a look that sets one as its headline. */
+  headline: string | null;
+  /** The rest of the body, one entry per paragraph. */
+  blocks: string[];
+  /** Products, sign-off and the legal footer, in that order. */
+  closing: string;
+  accent: string;
+  palette: EmailPalette;
+  workspaceName: string;
+};
+
+/** The business name as a small letter-spaced line, above a photograph or a
+ *  headline. The one thing in a message the author did not write and the
+ *  reader most needs: who it is from. */
+function mastheadHtml(name: string, color: string, margin = "0"): string {
+  const safe = escapeHtml(name.trim());
+  if (!safe) return "";
+  return `<p style="margin:${margin};font:700 12px/1.4 Arial,sans-serif;letter-spacing:2px;text-transform:uppercase;color:${color};">${safe}</p>`;
+}
+
 /**
- * The <head> both shells share.
+ * The <head> every look shares.
  *
  * ── IT WAS MISSING ENTIRELY UNTIL 11 SEPTEMBER 2026 ──
- * Neither shell had one. PROJECT_STATUS.md listed "no charset, no viewport"
+ * Neither of the two shells there were then had one. PROJECT_STATUS.md listed "no charset, no viewport"
  * as the cheapest fix in the repo and it stayed open for weeks, because
  * nothing visibly broke: most clients guess UTF-8 correctly. Most is not all,
  * and the guess fails on exactly the characters a British bakery writes —
@@ -1638,53 +1838,205 @@ function emailHead(title: string): string {
            hold open, and keeping it would indent every other product by
            10px. */
         .pb-grid td { padding-left: 0 !important; padding-right: 0 !important; }
+        /* Spotlight's photograph column. Beside the words it keeps a 24px
+           gutter on its right; stacked above them the gutter moves underneath,
+           and the photograph takes the whole width instead of its 250px. */
+        .pb-side { padding: 0 0 20px 0 !important; }
+        .pb-side img { width: 100% !important; max-width: 100% !important; height: auto !important; }
       }
     </style>
   </head>`;
 }
 
-function plainShell(preheader: string, inner: string, title: string): string {
+/**
+ * The document every look is drawn inside: the head, the canvas, and one
+ * centred cell for the look's own table. `padding` is the canvas showing
+ * around that table.
+ */
+function emailDocument(m: MessageParts, padding: string, content: string): string {
   return `<!doctype html>
 <html lang="${EMAIL_LANG}">
-${emailHead(title)}
-  <body style="margin:0;padding:0;background:#ffffff;">
-    ${preheader}<div style="max-width:560px;margin:0 auto;padding:28px 18px;">
-${inner}
-    </div>
-  </body>
-</html>`;
-}
-
-function brandedShell(
-  preheader: string,
-  inner: string,
-  workspaceName: string,
-  accent: string,
-  title: string,
-): string {
-  const name = escapeHtml(workspaceName);
-  return `<!doctype html>
-<html lang="${EMAIL_LANG}">
-${emailHead(title)}
-  <body style="margin:0;padding:0;background:#faf8f4;">
-    ${preheader}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#faf8f4;padding:32px 16px;">
-      <tr><td align="center">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;">
-          <tr><td style="padding:0 8px 10px;font:700 17px Arial,sans-serif;color:#26221d;">${name}</td></tr>
-          <!-- The masthead rule, and the only place the accent appears as a
-               block rather than as text. Drawn with a background on a table
-               cell, not a border-top or an image: borders on empty elements
-               collapse in Outlook, and an image would vanish for the majority
-               of readers who have them blocked. -->
-          <tr><td style="padding:0 8px 18px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td height="3" style="height:3px;line-height:3px;font-size:0;background:${accent};border-radius:2px;">&nbsp;</td></tr></table></td></tr>
-          <tr><td style="background:#ffffff;border:1px solid #e7e1d7;border-radius:16px;padding:32px;">
-${inner}
-          </td></tr>
-        </table>
+${emailHead(m.title)}
+  <body style="margin:0;padding:0;background:${m.palette.canvas};">
+    ${m.preheader}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${m.palette.canvas};">
+      <tr><td align="center" style="padding:${padding};">
+${content}
       </td></tr>
     </table>
   </body>
 </html>`;
+}
+
+/**
+ * The photograph in a row of its own. Nothing at all when there is none — an
+ * empty row draws a stripe of canvas in Outlook, which reads as a gap
+ * somebody left.
+ */
+function heroRow(img: string, cellStyle = ""): string {
+  const style = cellStyle ? ` style="${cellStyle}"` : "";
+  return img ? `          <tr><td${style}>\n${img}\n          </td></tr>\n` : "";
+}
+
+/** The headline, or nothing when the opening block is empty. */
+function hasHeadline(m: MessageParts): m is MessageParts & { headline: string } {
+  return (m.headline ?? "").trim() !== "";
+}
+
+/**
+ * Journal: the light twin of Feature.
+ *
+ * A paper column on a cream ground. The business name in small capitals at
+ * the top, the photograph across the column's full width, then the headline
+ * in Georgia ranged left with a short bar of the brand colour under it, and
+ * the words in Georgia beneath. Reads like the first page of a magazine
+ * feature; nothing in it is louder than the photograph.
+ */
+function journalShell(m: MessageParts): string {
+  const { palette } = m;
+  const masthead = mastheadHtml(m.workspaceName, palette.inkMuted);
+  const head = hasHeadline(m)
+    ? headingHtml(
+        m.headline,
+        `margin:0 0 14px;font:700 30px/1.2 Georgia,Times,serif;color:${palette.inkStrong};`,
+      ) +
+      "\n" +
+      accentBar(m.accent) +
+      "\n"
+    : "";
+  const body = paragraphsHtml(m.blocks, m.accent, palette);
+  return emailDocument(
+    m,
+    "28px 12px 40px",
+    `        <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:${palette.surface};">
+${masthead ? `          <tr><td style="padding:24px 36px 20px;">${masthead}</td></tr>\n` : ""}${heroRow(m.hero ? heroImageHtml(m.hero, 600) : "")}          <tr><td style="padding:32px 36px 36px;">
+${head}${body}
+${m.closing}
+          </td></tr>
+        </table>`,
+  );
+}
+
+/**
+ * Spotlight: one thing, said once.
+ *
+ * A white card on a light grey ground. Across the top, the photograph on the
+ * left and the words that matter on the right — the business name in the
+ * brand colour, the headline, and the paragraph after it — so the picture and
+ * the point are read together. A rule, then the rest of the message.
+ *
+ * On a phone the two columns stack (`pb-col`, and `pb-side` for the photo's
+ * gutter), photograph first. Without a photograph the right column is simply
+ * the top of the message.
+ */
+function spotlightShell(m: MessageParts): string {
+  const { palette } = m;
+  const [lede, ...rest] = m.blocks;
+  const lead =
+    mastheadHtml(m.workspaceName, m.accent, "0 0 10px") +
+    (hasHeadline(m)
+      ? headingHtml(
+          m.headline,
+          `margin:0 0 12px;font:700 24px/1.25 Arial,sans-serif;color:${palette.inkStrong};`,
+        )
+      : "") +
+    (lede === undefined ? "" : paragraphsHtml([lede], m.accent, palette));
+  /*
+    250 + a 24px gutter leaves the words 266px of the 540 inside the card's
+    padding: enough for a headline of a few words at 24px, which is what a
+    headline is.
+  */
+  const top = m.hero
+    ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td class="pb-col pb-side" width="250" valign="top" style="width:250px;padding:0 24px 0 0;">${heroImageHtml(
+        m.hero,
+        250,
+        "border-radius:10px;",
+      )}</td><td class="pb-col" valign="middle">${lead}</td></tr></table>`
+    : lead;
+  const rule = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 22px;"><tr><td height="1" style="height:1px;line-height:1px;font-size:0;background:${palette.rule};">&nbsp;</td></tr></table>`;
+  const body = paragraphsHtml(rest, m.accent, palette);
+  return emailDocument(
+    m,
+    "28px 12px 40px",
+    `        <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:${palette.surface};border-radius:14px;">
+          <tr><td style="padding:30px 30px 8px;">
+${top}
+          </td></tr>
+          <tr><td style="padding:14px 30px 32px;">
+${rule}
+${body}
+${m.closing}
+          </td></tr>
+        </table>`,
+  );
+}
+
+/**
+ * The ink on Poster's colour block. White, and safe for any brand colour: the
+ * block is the accent, which emailAccent has already resolved to 7:1 against
+ * white (see POSTER_PALETTE). tests/email-looks.test.ts measures it against
+ * the block a pale yellow brand colour actually produces.
+ */
+export const POSTER_BLOCK_INK = "#ffffff";
+
+/**
+ * Poster: loud on purpose.
+ *
+ * The brand colour as a block across the top of the message with the business
+ * name and the headline in white inside it, the photograph under it edge to
+ * edge, then the words on white. For a sale, a launch, a date — the one
+ * message a customer should get from across the room.
+ */
+function posterShell(m: MessageParts): string {
+  const { palette } = m;
+  const masthead = mastheadHtml(m.workspaceName, POSTER_BLOCK_INK);
+  const head = hasHeadline(m)
+    ? headingHtml(
+        m.headline,
+        `margin:${masthead ? "16px" : "0"} 0 0;font:700 34px/1.15 Arial,sans-serif;color:${POSTER_BLOCK_INK};text-align:center;`,
+      )
+    : "";
+  const body = paragraphsHtml(m.blocks, m.accent, palette);
+  return emailDocument(
+    m,
+    "28px 12px 40px",
+    `        <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:${palette.surface};">
+          <tr><td align="center" style="padding:40px 30px 44px;background:${m.accent};text-align:center;">
+${masthead}${head}
+          </td></tr>
+${heroRow(m.hero ? heroImageHtml(m.hero, 600) : "")}          <tr><td style="padding:32px 30px 36px;">
+${body}
+${m.closing}
+          </td></tr>
+        </table>`,
+  );
+}
+
+/**
+ * Postcard: a thank-you, or a note from a person.
+ *
+ * A white card on a sand ground, the photograph inside a white frame at the
+ * top of it, and the message under the photograph in Georgia like the back of
+ * a card. No headline — a postcard starts with a greeting — so the first
+ * paragraph is a paragraph.
+ *
+ * 540 wide rather than 600, so the sand shows round it on a desktop and it
+ * reads as a card rather than as a page. 506 is the photograph inside the
+ * 16px frame and the card's 1px border.
+ */
+function postcardShell(m: MessageParts): string {
+  const { palette } = m;
+  const masthead = mastheadHtml(m.workspaceName, palette.inkMuted, "0 0 18px");
+  const body = paragraphsHtml(m.blocks, m.accent, palette);
+  return emailDocument(
+    m,
+    "36px 14px 44px",
+    `        <table role="presentation" width="540" cellpadding="0" cellspacing="0" style="width:100%;max-width:540px;background:${palette.surface};border:1px solid ${palette.rule};border-radius:4px;">
+${heroRow(m.hero ? heroImageHtml(m.hero, 506) : "", "padding:16px 16px 0;")}          <tr><td style="padding:28px 34px 34px;">
+${masthead}${body}
+${m.closing}
+          </td></tr>
+        </table>`,
+  );
 }
 
 /**
@@ -1712,32 +2064,25 @@ ${inner}
  * stays `light` in emailHead for every layout — telling a client this is a
  * dark message invites it to re-darken what is already dark.
  */
-function editorialShell(
-  preheader: string,
-  hero: string,
-  inner: string,
-  palette: EmailPalette,
-  title: string,
-): string {
-  // Its own row, with no padding, so the photograph meets the edges of the
-  // message. Nothing is emitted at all when there is no hero — an empty row
-  // draws a stripe of canvas in Outlook, which reads as a gap somebody left.
-  const heroRow = hero ? `          <tr><td>\n${hero}          </td></tr>\n` : "";
-  return `<!doctype html>
-<html lang="${EMAIL_LANG}">
-${emailHead(title)}
-  <body style="margin:0;padding:0;background:${palette.canvas};">
-    ${preheader}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${palette.canvas};">
-      <tr><td align="center" style="padding:0 0 36px;">
-        <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:${palette.surface};">
-${heroRow}          <tr><td style="padding:34px 30px 0;">
-${inner}
+function editorialShell(m: MessageParts): string {
+  const { palette } = m;
+  // The photograph in its own row with no padding, so it meets the edges of
+  // the message — that IS the layout, and squared corners with it. A rounded
+  // picture floating on black is the thing it exists not to be.
+  const hero = m.hero ? heroImageHtml(m.hero, 600, "margin:0 0 26px;") : "";
+  const head = editorialHeadlineHtml(m.headline ?? "", palette);
+  const body = m.blocks.length
+    ? `${head}\n${paragraphsHtml(m.blocks, m.accent, palette)}`
+    : head;
+  return emailDocument(
+    m,
+    "0 0 36px",
+    `        <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:${palette.surface};">
+${heroRow(hero)}          <tr><td style="padding:34px 30px 0;">
+${body}${m.closing}
           </td></tr>
-        </table>
-      </td></tr>
-    </table>
-  </body>
-</html>`;
+        </table>`,
+  );
 }
 
 // ── Input normalisation ──────────────────────────────────────────
@@ -1922,7 +2267,8 @@ export function parseCampaignInput(body: {
 
   const preheader = normaliseLine(body.preheader, CAMPAIGN_PREHEADER_MAX);
 
-  const templateKey = body.templateKey === undefined ? "plain" : body.templateKey;
+  const templateKey =
+    body.templateKey === undefined ? DEFAULT_TEMPLATE_KEY : body.templateKey;
   if (!isTemplateKey(templateKey)) {
     return { ok: false, error: "Unknown template." };
   }

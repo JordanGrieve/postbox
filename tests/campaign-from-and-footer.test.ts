@@ -36,7 +36,7 @@ function footerOf(sender: typeof SENDER): string {
       subject: "Hello",
       body: "Hi {first_name},\n\nSomething new.",
       preheader: null,
-      templateKey: "plain",
+      templateKey: "postcard",
     },
     recipient: { email: "sam@example.com", name: null },
     workspaceName: sender.workspaceName,

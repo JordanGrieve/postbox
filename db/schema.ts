@@ -1422,7 +1422,10 @@ export const welcomeEmails = pgTable(
       `products`, and safeImageUrl still guards the hero. Two shapes for the
       same idea is how one of them stops being validated.
     */
-    templateKey: text("template_key").notNull().default("branded"),
+    // DEFAULT_TEMPLATE_KEY in lib/newsletter.ts, written out because the
+    // schema imports nothing from lib/. tests/email-looks.test.ts holds the
+    // two together. It was "branded" until migration 0038 retired that look.
+    templateKey: text("template_key").notNull().default("journal"),
     heroImageUrl: text("hero_image_url"),
     heroImageAlt: text("hero_image_alt"),
     products: jsonb("products").$type<CampaignProduct[]>(),

@@ -80,7 +80,7 @@ describe("every layout has a shell of its own", () => {
   it("renders, and paints its own canvas", () => {
     /*
       The failure this exists for is a silent one: a chain of ternaries ending
-      in `: plainShell(...)` renders an unknown layout as plain and says
+      in one shell renders every unknown layout as that one and says
       nothing. renderCampaign uses a Record keyed by TemplateKey so a new key
       does not compile without a shell, and this checks the other half — that
       the shell it got is actually that layout's.
@@ -98,19 +98,6 @@ describe("every layout has a shell of its own", () => {
     for (const key of TEMPLATE_KEYS) {
       expect(TEMPLATE_LABELS[key].name.trim(), key).not.toBe("");
       expect(TEMPLATE_LABELS[key].description.trim(), key).not.toBe("");
-    }
-  });
-
-  it("the light layouts are unchanged by the palette refactor", () => {
-    // The literals that were in the renderer before palettes existed, in the
-    // places they were in. Palettes were introduced to add a dark layout, not
-    // to restyle the two that are in front of real recipients today.
-    for (const key of ["plain", "branded"] as const) {
-      const html = render(key).html;
-      expect(html, key).toContain("color:#3c372f");
-      // The small print, AAA since 28 Nov 2026 (it was #746d61, 5.12:1).
-      expect(html, key).toContain("color:#57503f");
-      expect(html, key).toContain("background:#ffffff");
     }
   });
 });

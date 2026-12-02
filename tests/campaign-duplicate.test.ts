@@ -117,7 +117,7 @@ describe("the name a copy gets", () => {
       name,
       subject: "Subject",
       body: "Body",
-      templateKey: "plain",
+      templateKey: "postcard",
     }).ok;
   }
 
