@@ -12,8 +12,18 @@
  * habit; this is a control.
  *
  * ── THE RULE ──
- * On Vercel, the production database is exactly what should be connected —
- * allowed unconditionally.
+ * On a Vercel PRODUCTION deployment, the production database is exactly what
+ * should be connected — allowed unconditionally.
+ *
+ * On any other Vercel deployment (a preview, the staging branch), the
+ * database must be declared `DATABASE_ENV=staging` or `development`. Until
+ * 2 Dec 2026 Production and Preview shared one DATABASE_URL and every
+ * preview build migrated production. A preview now has to say which
+ * database it is on, so a Preview environment set up like that again is
+ * refused instead of trusted. The
+ * `ALLOW_PRODUCTION_DB` override does not apply there: it is a deliberate
+ * act for one command on a laptop, and set in a Vercel environment it would
+ * be ambient instead.
  *
  * Anywhere else, the connection must be declared: either it is a development
  * database (`DATABASE_ENV=development`) or the developer has deliberately
@@ -41,9 +51,19 @@ export type GuardEnv = {
    * Two independent Vercel signals means one of them being absent or renamed
    * cannot take the site down. Neither is ever set on a laptop, so accepting
    * either costs nothing locally.
+   *
+   * It is also what tells production from a preview. When it is set and is
+   * anything but "production", the database must be declared. When only
+   * `vercel` is set, the deployment is treated as production, as it always
+   * was: Vercel exposes the two together, and scripts/vercel-build.mjs
+   * refuses to build at all without VERCEL_ENV, so no migration runs in that
+   * state.
    */
   vercelEnv?: string;
-  /** Set to "development" in a dev .env.local. */
+  /**
+   * "development" in a dev .env.local; "staging" or "development" in Vercel's
+   * Preview environment.
+   */
   databaseEnv?: string;
   /** Explicit, deliberate opt-in for one command. */
   allowProduction?: string;
@@ -51,17 +71,42 @@ export type GuardEnv = {
   databaseUrl?: string;
 };
 
+/**
+ * `vercel-preview` is any non-production Vercel deployment that declared its
+ * database. It is not `declared-dev` even when the declaration says
+ * development, because tests/db/setup.ts lets the real-SQL suite run only on
+ * `declared-dev`, and promises that is never on Vercel.
+ */
 export type GuardResult =
-  | { ok: true; reason: "vercel" | "declared-dev" | "explicit-override" }
+  | {
+      ok: true;
+      reason: "vercel" | "vercel-preview" | "declared-dev" | "explicit-override";
+    }
   | { ok: false; message: string };
 
+/** What a non-production Vercel deployment may declare. */
+const PREVIEW_DATABASES = ["staging", "development"];
+
 export function checkDatabaseSafety(env: GuardEnv): GuardResult {
-  // Deployed. This is the production app; connecting to production is correct.
-  if (env.vercel === "1" || (env.vercelEnv ?? "").trim() !== "") {
+  const vercelEnv = (env.vercelEnv ?? "").trim().toLowerCase();
+  const declared = (env.databaseEnv ?? "").trim().toLowerCase();
+
+  if (vercelEnv !== "") {
+    // Deployed. This is the production app; connecting to production is correct.
+    if (vercelEnv === "production") return { ok: true, reason: "vercel" };
+    // A preview, staging included: only a declared non-production database.
+    if (PREVIEW_DATABASES.includes(declared)) {
+      return { ok: true, reason: "vercel-preview" };
+    }
+    return { ok: false, message: refuseUndeclaredPreview(vercelEnv, env) };
+  }
+
+  // VERCEL=1 with no VERCEL_ENV: production, as before (see GuardEnv).
+  if (env.vercel === "1") {
     return { ok: true, reason: "vercel" };
   }
 
-  if ((env.databaseEnv ?? "").trim().toLowerCase() === "development") {
+  if (declared === "development") {
     return { ok: true, reason: "declared-dev" };
   }
 
@@ -94,6 +139,28 @@ export function checkDatabaseSafety(env: GuardEnv): GuardResult {
       "See docs/DEV-DATABASE.md.",
     ].join("\n"),
   };
+}
+
+/** Why a non-production Vercel deployment was refused, and the fix. */
+function refuseUndeclaredPreview(vercelEnv: string, env: GuardEnv): string {
+  const declared = (env.databaseEnv ?? "").trim();
+  return [
+    `Refusing to connect: this is a Vercel ${vercelEnv} deployment, and only`,
+    "production may use a database that is not declared.",
+    "",
+    `  DATABASE_URL  ${describe(env.databaseUrl)}`,
+    `  DATABASE_ENV  ${declared ? declared : "(not set)"}`,
+    "",
+    "Until 2 Dec 2026 Preview shared Production's DATABASE_URL, so every",
+    "preview build migrated the PRODUCTION database. A preview must say which",
+    "non-production database it uses.",
+    "",
+    "Vercel → Settings → Environment Variables, scoped to Preview:",
+    "    DATABASE_URL=<the Neon staging branch's connection string>",
+    "    DATABASE_ENV=staging",
+    "",
+    "ALLOW_PRODUCTION_DB does not apply on Vercel. See DEPLOYMENT.md, \"Staging\".",
+  ].join("\n");
 }
 
 /**

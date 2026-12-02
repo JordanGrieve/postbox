@@ -93,6 +93,89 @@ describe("allowing deliberately", () => {
   });
 });
 
+describe("a Vercel deployment that is not production", () => {
+  // Until 2 Dec 2026 Preview shared Production's DATABASE_URL and every
+  // preview build ran db:migrate, so every pushed branch migrated production.
+  // Preview has its own database now; this makes it say so.
+  const preview = (over: Partial<GuardEnv> = {}) =>
+    env({ vercel: "1", vercelEnv: "preview", ...over });
+
+  it("refuses a preview that declares nothing", () => {
+    const r = checkDatabaseSafety(preview());
+    expect(r.ok).toBe(false);
+    expect(r.ok ? "" : r.message).toMatch(/Vercel preview deployment/);
+  });
+
+  it.each([
+    ["production", "production"],
+    ["prod", "prod"],
+    ["empty", ""],
+    ["whitespace", "   "],
+    ["dev-ish but wrong", "stage"],
+  ])("refuses a preview declaring DATABASE_ENV=%s", (_label, databaseEnv) => {
+    expect(checkDatabaseSafety(preview({ databaseEnv })).ok).toBe(false);
+  });
+
+  it("does not take the laptop override", () => {
+    // ALLOW_PRODUCTION_DB=1 is one deliberate command on a laptop. Set in a
+    // Vercel environment it would be on for every build and every request.
+    expect(checkDatabaseSafety(preview({ allowProduction: "1" })).ok).toBe(false);
+  });
+
+  it("treats a Vercel development deployment like a preview", () => {
+    expect(checkDatabaseSafety(env({ vercelEnv: "development" })).ok).toBe(false);
+    expect(
+      checkDatabaseSafety(env({ vercelEnv: "development", databaseEnv: "development" })).ok,
+    ).toBe(true);
+  });
+
+  it.each(["staging", "development", " Staging "])(
+    "allows a preview declaring DATABASE_ENV=%s",
+    (databaseEnv) => {
+      expect(checkDatabaseSafety(preview({ databaseEnv }))).toEqual({
+        ok: true,
+        reason: "vercel-preview",
+      });
+    },
+  );
+
+  it("never reports a preview as declared-dev, which the real-SQL suite requires", () => {
+    // tests/db/setup.ts runs the suite only on "declared-dev" and promises
+    // that is never on Vercel.
+    const r = checkDatabaseSafety(preview({ databaseEnv: "development" }));
+    expect(r.ok && r.reason).toBe("vercel-preview");
+  });
+
+  it("still allows production with nothing declared", () => {
+    expect(checkDatabaseSafety(env({ vercel: "1", vercelEnv: "production" }))).toEqual({
+      ok: true,
+      reason: "vercel",
+    });
+  });
+
+  it("lets the staging build's db:migrate through drizzle.config.ts, and no other preview's", () => {
+    // drizzle.config.ts passes these process.env values to this wrapper
+    // before drizzle-kit connects.
+    const argv = ["node", "drizzle-kit", "migrate"];
+    expect(() =>
+      assertDatabaseIsSafeForCommand(preview({ databaseEnv: "staging" }), argv),
+    ).not.toThrow();
+    expect(() => assertDatabaseIsSafeForCommand(preview(), argv)).toThrow(
+      /Refusing to connect/,
+    );
+  });
+
+  it("names the deployment and the fix, and never prints the password", () => {
+    const r = checkDatabaseSafety(preview({ databaseEnv: "production" }));
+    const m = r.ok ? "" : r.message;
+    expect(m).toContain("ep-cool-glade-12345");
+    expect(m).toMatch(/DATABASE_ENV {2}production/);
+    expect(m).toMatch(/DATABASE_ENV=staging/);
+    expect(m).not.toContain("secret");
+    expect(m).not.toContain(PROD_URL);
+  });
+});
+
 describe("the refusal message", () => {
   const message = () => {
     const r = checkDatabaseSafety(env());
