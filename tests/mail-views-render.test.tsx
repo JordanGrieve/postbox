@@ -422,6 +422,48 @@ describe("every client-facing mail view renders", () => {
     }
   });
 
+  it("the phone's setup card offers every step left, next one first", () => {
+    /*
+      2 Dec 2026: the card showed only `next`, so on a phone there was no
+      way to start on a later step without leaving for /getting-started.
+      It is a strip of every outstanding step now, in checklist order.
+    */
+    const html = renderToStaticMarkup(<OnboardingNext progress={progress} />);
+    const titles = [...html.matchAll(/<p class="pbo-next-step">([^<]+)/g)].map(
+      (m) => m[1],
+    );
+    // `progress` has two steps done and two left; only the two left show.
+    expect(titles).toEqual([
+      "Switch on an out-of-hours reply",
+      "Add your postal address",
+    ]);
+    expect(titles[0]).toBe(progress.next.title);
+    expect(html).not.toContain("Send yourself a test enquiry");
+    // Every card has its own "Do it", named for its step (2.4.9).
+    expect(html).toContain('aria-label="Do it: Switch on an out-of-hours reply"');
+    expect(html).toContain('aria-label="Do it: Add your postal address"');
+    // Arrows for anybody not swiping, at the start: back is inactive.
+    expect(html).toContain('aria-label="Show the previous step"');
+    expect(html).toMatch(/aria-label="Show the next step"[^>]*aria-disabled="false"/);
+    expect(html).toMatch(/aria-label="Show the previous step"[^>]*aria-disabled="true"/);
+
+    // One step left: a single card and nothing to swipe to, so no arrows.
+    const last = { ...steps[3]! } satisfies OnboardingStep;
+    const one = renderToStaticMarkup(
+      <OnboardingNext
+        progress={{
+          steps: [...steps.slice(0, 3).map((s) => ({ ...s, done: true })), last],
+          done: 3,
+          total: 4,
+          complete: false,
+          next: last,
+        } satisfies OnboardingProgress}
+      />,
+    );
+    expect(one.match(/class="pbo-slide"/g)?.length).toBe(1);
+    expect(one).not.toContain("pbo-arrow");
+  });
+
   it("a conversation page has exactly one h1, and it is the conversation's", () => {
     // 22 Nov 2026 journey test: the only h1 was the list's "Inbox", and on a
     // phone the list is hidden beside an open conversation — so the
