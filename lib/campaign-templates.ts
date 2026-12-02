@@ -1,4 +1,9 @@
-import { STARTER_CAMPAIGN_BODY, type TemplateKey } from "./newsletter";
+import {
+  STARTER_CAMPAIGN_BODY,
+  type CampaignProduct,
+  type HeroImage,
+  type TemplateKey,
+} from "./newsletter";
 
 /**
  * What a new campaign can start from.
@@ -12,12 +17,27 @@ import { STARTER_CAMPAIGN_BODY, type TemplateKey } from "./newsletter";
  * time-poor non-expert to do creative work at the moment they have the least
  * context, and a default turns creation into editing.
  *
+ * ── FIVE, AND EACH ONE LOOKS DIFFERENT ──
+ * There were ten from 28 Nov 2026, and Jordan, 30 Nov 2026: "there are too
+ * many and so many look the same". They did: nine of the ten were "Hi
+ * {first_name}," and three bracketed lines in whatever layout was already
+ * selected, so choosing one changed the words and nothing you could see.
+ * Now each template names its layout and brings its own pictures — a
+ * photograph, a product grid, or both — so the preview changes shape the
+ * moment a chip is pressed.
+ *
  * ── THE BRACKETS ARE DELIBERATE, HERE TOO ──
  * Every slot names the decision the author has to make rather than sounding
  * like finished prose, so nobody sends it unedited by mistake — and
  * `unfilledSlots` plus the composer's readiness checklist catch them if they
  * try. That is the opposite of the welcome email, whose default has no
  * brackets at all because it sends unattended.
+ *
+ * The photographs follow the same rule. They are SAMPLES — stock photos from
+ * Unsplash, there so the template looks like what it makes — and a client's
+ * customers must never be sent somebody else's product. `isSampleImage`
+ * lets the readiness checklist count each one still in place as a
+ * placeholder, exactly like a bracket.
  *
  * Pure data. Adding one is an entry in this array and nothing else.
  */
@@ -33,16 +53,42 @@ export type CampaignTemplate = {
   body: string;
   /**
    * The layout this preset is written for, or undefined to leave whatever the
-   * author has selected alone.
-   *
-   * Only "Launch" sets one. Its copy is written for the editorial layout —
-   * an opening line that becomes a headline, a stacked detail block, no
-   * greeting — and handing that body to the plain layout would produce a
-   * letter that starts by shouting. The copy-only presets stay layout
-   * agnostic, because their shape works in any of the three.
+   * author has selected alone. Every template but the blank start names one:
+   * the layout is most of what makes two templates look different.
    */
   templateKey?: TemplateKey;
+  /** A sample photograph above the body. See isSampleImage. */
+  hero?: HeroImage;
+  /** Sample products under the body. Their photographs are samples too. */
+  products?: CampaignProduct[];
 };
+
+/**
+ * An Unsplash photograph, cropped by Unsplash's own image service.
+ *
+ * `fm=jpg` rather than `auto=format`: auto picks WebP or AVIF from the
+ * request's Accept header, and Outlook on Windows renders neither. A fixed
+ * width and height crop every sample to the same shape, so a product grid's
+ * cards line up whatever the original photograph was.
+ *
+ * Heroes crop around faces: a centre crop of the Launch photograph to 3:2
+ * kept the tracksuit and cut off the person wearing it. With no face in
+ * the picture, the service falls back to the centre.
+ */
+function sample(photo: string, w: number, h: number, crop = ""): string {
+  const at = crop ? `&crop=${crop}` : "";
+  return `https://images.unsplash.com/photo-${photo}?w=${w}&h=${h}&fit=crop${at}&fm=jpg&q=80`;
+}
+
+const heroPhoto = (photo: string): string => sample(photo, 1200, 800, "faces");
+const productPhoto = (photo: string): string => sample(photo, 600, 600);
+
+/** One product card, with every field the author has to fill named as a slot. */
+function sampleProduct(photo: string, price = "[Price]"): CampaignProduct {
+  return { name: "[Product name]", imageUrl: productPhoto(photo), price, url: null };
+}
+
+const HERO_ALT = "[What the photo shows, for people with images turned off]";
 
 export const CAMPAIGN_TEMPLATES: CampaignTemplate[] = [
   {
@@ -52,21 +98,31 @@ export const CAMPAIGN_TEMPLATES: CampaignTemplate[] = [
     subject: "",
     body: STARTER_CAMPAIGN_BODY,
   },
+  /**
+   * ── NEXT DROP ──
+   * The one Jordan asked for by name on 11 Sep 2026. A product grid and no
+   * photograph above it: the new things ARE the pictures. It absorbed "Back
+   * in stock", which was the same email about older things.
+   */
   {
     key: "next_drop",
     name: "Next drop",
-    description:
-      "Something new has landed and you want people to come and get it.",
-    subject: "[What has landed] — this week at {company}",
+    description: "New things have landed: a line or two, then the products in a grid.",
+    subject: "[What has landed] — new at {company}",
+    templateKey: "branded",
     body: [
       "Hi {first_name},",
       "",
       "[What has just landed, in one sentence. Name the thing.]",
       "",
-      "[When they can get it and how — a date, an opening time, or a link.]",
-      "",
-      "[Anything they need to know: how long it lasts, how much there is, whether to order ahead.]",
+      "[When they can get it, and whether it is likely to sell out.]",
     ].join("\n"),
+    products: [
+      sampleProduct("1514228742587-6b1558fcca3d"),
+      sampleProduct("1610701596007-11502861dcfa"),
+      sampleProduct("1485955900006-10f4d324d411"),
+      sampleProduct("1544816155-12df9643f363"),
+    ],
   },
   /**
    * ── LAUNCH ──
@@ -74,8 +130,8 @@ export const CAMPAIGN_TEMPLATES: CampaignTemplate[] = [
    * would be a preset we would use." The look is the `editorial` layout in
    * lib/newsletter.ts; this is the copy shaped for it.
    *
-   * It reads differently from the other two on purpose, and each difference
-   * is a property of that layout rather than a style preference:
+   * It reads differently from the others on purpose, and each difference is
+   * a property of that layout rather than a style preference:
    *
    *  - No greeting. The first block is set as the headline, so "Hi
    *    {first_name}," would be rendered in capitals across the middle of the
@@ -85,16 +141,12 @@ export const CAMPAIGN_TEMPLATES: CampaignTemplate[] = [
    *    paragraph (single newlines, so they stay one centred stack). That is
    *    the one fact a launch email exists to deliver, and it is the fact the
    *    email this came from had rendered at about 2.5:1 on black.
-   *  - It expects a hero photograph and a pair of products. Neither is
-   *    required — the layout renders without them — but the preset's whole
-   *    subject is imagery, so the copy leaves room for it rather than filling
-   *    the page with prose.
+   *  - A photograph run to the edges, and a pair of products under it.
    */
   {
     key: "launch",
     name: "Launch",
-    description:
-      "A drop or a launch: one photograph, a headline, and the date it goes live.",
+    description: "Something is coming: a big photograph, a headline and the date it goes live.",
     subject: "[What is launching] is coming",
     templateKey: "editorial",
     body: [
@@ -106,58 +158,39 @@ export const CAMPAIGN_TEMPLATES: CampaignTemplate[] = [
       "",
       "[Where to get it — a link, or the shop's opening time.]",
     ].join("\n"),
+    hero: { url: heroPhoto("1515886657613-9f3515b0c78f"), alt: HERO_ALT },
+    products: [
+      sampleProduct("1521572163474-6864f9cf17ab"),
+      sampleProduct("1618354691373-d851c5c3a990"),
+    ],
   },
-  /**
-   * ── THE EVERYDAY SEVEN ──
-   * Added 28 Nov 2026 for the January beta, when the question was "do we
-   * have enough newsletter templates for them?" and the answer was three.
-   * These are the emails a small shop, café or salon actually sends in a
-   * year, in roughly the order they send them most: something on offer, a
-   * monthly round-up, an event, a change they have to tell people about,
-   * a restock, a seasonal note, and a thank-you that asks for a review.
-   *
-   * Each follows the same rule as the two above it: every slot names the
-   * decision the author has to make, so none of them reads as finished
-   * prose and the readiness checklist catches any slot left in. All are
-   * layout agnostic — their shape works in plain, branded or editorial.
-   */
   {
     key: "offer",
     name: "Offer",
-    description: "A sale, a discount code, or something free for a while.",
+    description: "A sale or a discount code, with the things it is on.",
     subject: "[The offer, in a few words] — until [end date]",
+    templateKey: "plain",
     body: [
       "Hi {first_name},",
       "",
       "[The offer in one sentence: what is cheaper or free, and by how much.]",
       "",
-      "[How to get it — a code to use at the till or checkout, or a link.]",
+      "Use the code\n[CODE]\nuntil [end date]",
       "",
-      "[When it ends, and anything it does not cover.]",
+      "[Where to use it — at the till, or a link to the shop — and anything it does not cover.]",
     ].join("\n"),
-  },
-  {
-    key: "roundup",
-    name: "News roundup",
-    description: "A regular update: a few short pieces of news in one email.",
-    subject: "[Month] at {company}",
-    body: [
-      "Hi {first_name},",
-      "",
-      "[One line to open: what kind of month it has been.]",
-      "",
-      "[First piece of news, in two sentences.]",
-      "",
-      "[Second piece of news, in two sentences.]",
-      "",
-      "[What is coming next month, or one thing you would like them to do.]",
-    ].join("\n"),
+    hero: { url: heroPhoto("1607082348824-0a96f2a4b9da"), alt: HERO_ALT },
+    products: [
+      sampleProduct("1590874103328-eac38a683ce7", "[Now £ — was £]"),
+      sampleProduct("1584917865442-de89df76afd3", "[Now £ — was £]"),
+    ],
   },
   {
     key: "event",
     name: "Event",
     description: "An evening, a class, a tasting or an open day people can come to.",
     subject: "[Event name] — [date]",
+    templateKey: "plain",
     body: [
       "Hi {first_name},",
       "",
@@ -167,57 +200,14 @@ export const CAMPAIGN_TEMPLATES: CampaignTemplate[] = [
       "",
       "[How to book or reply, how many places there are, and whether it costs anything.]",
     ].join("\n"),
-  },
-  {
-    key: "notice",
-    name: "Notice",
-    description: "Something has changed: opening hours, prices, a move, or a closure.",
-    subject: "[What is changing] from [date]",
-    body: [
-      "Hi {first_name},",
-      "",
-      "[What is changing, in one sentence.]",
-      "",
-      "[When it starts, and how long it lasts if it is not for good.]",
-      "",
-      "[What they need to do, if anything — or a line to say nothing else changes.]",
-    ].join("\n"),
-  },
-  {
-    key: "back_in_stock",
-    name: "Back in stock",
-    description: "Something people asked for is available again.",
-    subject: "[The item] is back",
-    body: [
-      "Hi {first_name},",
-      "",
-      "[What is back, in one sentence. Name the thing.]",
-      "",
-      "[How many there are, or how long they are likely to last.]",
-      "",
-      "[Where to get it — a link, or when the shop is open.]",
-    ].join("\n"),
-  },
-  {
-    key: "seasonal",
-    name: "Seasonal",
-    description: "Christmas, summer, a holiday weekend: what the season means here.",
-    subject: "[The season] at {company}",
-    body: [
-      "Hi {first_name},",
-      "",
-      "[One or two sentences on what is special this season.]",
-      "",
-      "[Holiday opening times, or the last date to order in time.]",
-      "",
-      "[One thing you would like them to do, with the link next to it.]",
-    ].join("\n"),
+    hero: { url: heroPhoto("1517248135467-4c7edcad34c4"), alt: HERO_ALT },
   },
   {
     key: "thank_you",
     name: "Thank you",
     description: "Thank your customers, and ask them for a review.",
     subject: "Thank you from {company}",
+    templateKey: "branded",
     body: [
       "Hi {first_name},",
       "",
@@ -227,5 +217,25 @@ export const CAMPAIGN_TEMPLATES: CampaignTemplate[] = [
       "",
       "[A last line, signed by a real person if you can.]",
     ].join("\n"),
+    hero: { url: heroPhoto("1556742049-0cfed4f6a45d"), alt: HERO_ALT },
   },
 ];
+
+/** Every photograph a template brings, exactly as the template spells it. */
+export const SAMPLE_IMAGE_URLS: ReadonlySet<string> = new Set(
+  CAMPAIGN_TEMPLATES.flatMap((t) => [
+    ...(t.hero ? [t.hero.url] : []),
+    ...(t.products ?? []).flatMap((p) => (p.imageUrl ? [p.imageUrl] : [])),
+  ]),
+);
+
+/**
+ * Is this one of the templates' sample photographs, still in place?
+ *
+ * Exact match, not "anything on images.unsplash.com": a client is free to
+ * use an Unsplash photo of their own choosing, and that is a decision they
+ * made rather than a placeholder they forgot.
+ */
+export function isSampleImage(url: string | null | undefined): boolean {
+  return SAMPLE_IMAGE_URLS.has((url ?? "").trim());
+}
