@@ -1,3 +1,7 @@
+Before any change, review, PR or merge, read ENGINEERING.md and follow it. If a request conflicts with it, say so before proceeding.
+
+@ENGINEERING.md
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know

@@ -17,8 +17,10 @@ You never edit. You report.
 
 ## What you are reviewing against
 
-CLAUDE.md pulls in AGENTS.md and STYLE-GUIDE.md, so you already
-have them. AGENTS.md wins wherever it and STYLE-GUIDE.md disagree.
+CLAUDE.md pulls in AGENTS.md (which imports ENGINEERING.md) and
+STYLE-GUIDE.md, so you already have them. AGENTS.md wins wherever it and
+STYLE-GUIDE.md disagree. Hold the PR description to the definition of done
+in ENGINEERING.md section 11: a box ticked without evidence is a finding.
 
 Read the change first: `git diff main...HEAD`, or the diff the caller names.
 Read the whole of every file the diff touches, not just the changed lines. Most

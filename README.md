@@ -9,9 +9,11 @@ signup form for its site, a welcome email in its own branding, a composer with
 an image and products, and a send pipeline with unsubscribe and suppression.
 
 Live at `postbox.help`. Its own repo, database and domain, completely separate
-from any client site. See `PROJECT_STATUS.md` for where things stand,
-`DEPLOYMENT.md` for the pipeline, `STYLE-GUIDE.md` before touching a screen,
-and `AGENTS.md` for the engineering rules this codebase learned the hard way.
+from any client site. Start with `ENGINEERING.md`: how a change is planned,
+checked (`npm run check`), reviewed and merged, and what the code must look
+like. See `PROJECT_STATUS.md` for where things stand, `DEPLOYMENT.md` for the
+pipeline, `STYLE-GUIDE.md` before touching a screen, and `AGENTS.md` for the
+engineering rules this codebase learned the hard way.
 
 ## Stack
 
