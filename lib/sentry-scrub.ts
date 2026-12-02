@@ -30,7 +30,9 @@
  * scrubEvent applies it to the parts of an event that carry URLs: the
  * request, the transaction name, breadcrumbs, spans, contexts, tags, extra
  * and exception messages. NOT stack frames, whose file paths
- * (app/u/[token]/route.ts) are code, not data.
+ * (app/u/[token]/route.ts) are code, not data. Every one of those strings
+ * also loses its email addresses and a failed query's values (scrubText,
+ * below).
  *
  * Pure, with no Sentry import, so it runs in the browser, Node and edge
  * configs alike and is unit-tested in tests/sentry-scrub.test.ts.
@@ -66,9 +68,32 @@ export function scrubUrl(value: string): string {
     .replace(SECRET_PARAMS, `$1${FILTERED}`);
 }
 
+/**
+ * ── PERSONAL DATA IN TEXT (2 Dec 2026) ──
+ * console.error reaches Sentry since this date (lib/sentry-console.ts), and
+ * the text of a logged error is not ours to choose. A provider's refusal can
+ * quote the address it refused. Drizzle's DrizzleQueryError reads
+ * "Failed query: <sql>\nparams: <values>", and the values are the row: an
+ * address, a name, a message body. Those values run to the end of the message
+ * or to the first stack frame, and may contain newlines of their own.
+ *
+ * The address pattern's parts are bounded at the RFC's own limits (64 before
+ * the @, 63 a label) so a long run with no @ in it costs a scan, not a scan
+ * from every position in it. No lookbehind: this file runs in the browser too.
+ */
+const EMAIL = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})*\.[A-Za-z]{2,63}/g;
+const QUERY_PARAMS = /(Failed query: [\s\S]*?\nparams: )[\s\S]*?(?=\n\s+at |$)/g;
+
+/** scrubUrl, then a failed query's values and every email address. */
+export function scrubText(value: string): string {
+  return scrubUrl(value)
+    .replace(QUERY_PARAMS, `$1${FILTERED}`)
+    .replace(EMAIL, "[email]");
+}
+
 /** Every string inside a value, scrubbed; objects and arrays walked. */
 function scrubDeep(value: unknown, depth = 0): unknown {
-  if (typeof value === "string") return scrubUrl(value);
+  if (typeof value === "string") return scrubText(value);
   if (depth > 8 || value === null || typeof value !== "object") return value;
   if (Array.isArray(value)) return value.map((v) => scrubDeep(v, depth + 1));
   const out: Record<string, unknown> = {};
@@ -79,6 +104,9 @@ function scrubDeep(value: unknown, depth = 0): unknown {
 /** The shape of the parts of a Sentry event or breadcrumb this touches. */
 type Scrubbable = {
   message?: unknown;
+  // A parameterized message (Sentry.parameterize, the logger) arrives here
+  // instead of in `message`.
+  logentry?: unknown;
   transaction?: unknown;
   request?: unknown;
   breadcrumbs?: unknown;
@@ -111,6 +139,7 @@ export function scrubEvent<T>(event: T): T {
   }
   for (const key of [
     "message",
+    "logentry",
     "transaction",
     "request",
     "breadcrumbs",
@@ -126,7 +155,7 @@ export function scrubEvent<T>(event: T): T {
     if (e[key] !== undefined) e[key] = scrubDeep(e[key]);
   }
   for (const v of e.exception?.values ?? []) {
-    if (typeof v.value === "string") v.value = scrubUrl(v.value);
+    if (typeof v.value === "string") v.value = scrubText(v.value);
   }
   return event;
 }

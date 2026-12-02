@@ -1,6 +1,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { scrubEvent } from "./lib/sentry-scrub";
 import { SENTRY_DATA_COLLECTION } from "./lib/sentry-data-collection";
+import { consoleIntegrations } from "./lib/sentry-console";
 
 /**
  * Edge runtime (proxy.ts runs here). Loaded from instrumentation.ts's
@@ -16,6 +17,9 @@ Sentry.init({
 
   environment: process.env.VERCEL_ENV ?? process.env.NODE_ENV,
   release: process.env.VERCEL_GIT_COMMIT_SHA,
+
+  // console.error as events; see sentry.server.config.ts.
+  integrations: consoleIntegrations(process.env.NODE_ENV),
 
   // See sentry.server.config.ts and lib/sentry-scrub.ts.
   beforeSend: (event) => scrubEvent(event),
