@@ -43,7 +43,9 @@ export default function DraftConflict({
   const open = question !== null;
   return (
     <div
-      className={open ? "pb-draft-conflict" : undefined}
+      // The same element either way, so the region inside it is never
+      // remounted: a region that mounts with its text is often not read.
+      className={open ? "pb-draft-conflict" : "pb-draft-conflict-idle"}
       role={open ? "group" : undefined}
       aria-labelledby={open ? id : undefined}
     >
