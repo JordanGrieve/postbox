@@ -72,6 +72,109 @@ database you are free to break.
 
 ---
 
+## Or: a throwaway database in Docker
+
+Added 2 December 2026. A Postgres on your own machine that you can delete and
+recreate in seconds, offline, with no Neon account and no Neon branch. Docker
+Desktop has to be running.
+
+1. Start it. The first run pulls two images, about 1.5 GB on disk; after
+   that it takes about 6 seconds.
+
+   ```bash
+   npm run db:local:up
+   ```
+
+2. Point `.env.local` at it. The password is the same for everyone, which is
+   why the port is published on 127.0.0.1 only.
+
+   ```
+   DATABASE_URL="postgres://postgres:postgres@db.localtest.me:4444/postbox"
+   DATABASE_ENV=development
+   ```
+
+3. Build the schema and put some data in it:
+
+   ```bash
+   npm run db:local:migrate
+   npm run db:seed-dev
+   ```
+
+`npm run dev`, every `tsx db/*.ts` script and `npm run test:db` now run
+against it. On 2 Dec 2026 the database suite passed here as it does in CI:
+6 files, 53 tests, about 30 seconds.
+
+| Command | What it does |
+|---|---|
+| `npm run db:local:up` | Starts Postgres and the proxy. Returns once a query has gone through the proxy and back |
+| `npm run db:local:migrate` | Applies `db/migrations` to it. Refuses any other database |
+| `npm run db:local:down` | Stops both containers. The data is kept |
+| `npm run db:local:reset` | Deletes the data and starts again empty. Run `db:local:migrate` after it |
+
+To go back to the Neon dev branch, put its connection string back in
+`.env.local`.
+
+### Use `db:local:migrate` here, not `db:migrate`
+
+**`npm run db:migrate` against this URL exits 1 with no error message**,
+"applying migrations..." still on the screen, the same silence as the
+schema-only trap above. drizzle-kit connects over a WebSocket using its own
+copy of the driver, which `db/index.ts` cannot configure, so it looks for
+Neon's hosted endpoint and finds nothing. `db:local:migrate` runs the same drizzle-kit with the same
+`drizzle.config.ts`, so the guard still runs, after a preload
+(`db/local-proxy-preload.mts`) that points drizzle-kit's copy at the proxy.
+`db:migrate` is left alone because every Vercel build runs it against
+production.
+
+### How it works
+
+The app never speaks the Postgres wire protocol. It sends each query as an
+HTTP request (`@neondatabase/serverless` with `drizzle-orm/neon-http`), so a
+bare Postgres container would not answer it. `docker-compose.yml` runs two
+containers:
+
+- **`postgres`**: Postgres 17, with no port on your machine. For `psql`, use
+  `docker compose exec postgres psql -U postgres postbox`.
+- **`neon-proxy`**: Neon's own proxy, built from Neon's source, in front of
+  that Postgres ([local-neon-http-proxy](https://github.com/TimoWilhelm/local-neon-http-proxy),
+  the image Neon's [local development guide](https://neon.com/guides/local-development-with-neon)
+  uses). The driver sends it the same request it sends to Neon. It keeps one
+  small table of its own, `neon_control_plane.endpoints`, in the `postgres`
+  database, not in `postbox`.
+
+`db/local-proxy.ts` tells the driver where the proxy is. It changes the
+driver's settings **only** when the connection string's host is exactly
+`db.localtest.me`; for every other URL, production's included, it assigns
+nothing. `tests/local-proxy.test.ts` holds it to that.
+
+`db.localtest.me` is a label, not an address. The proxy reads it from the
+connection string to find the database, but the driver is sent straight to
+`127.0.0.1`. The name is public DNS for 127.0.0.1, but home routers with
+DNS-rebinding protection refuse to resolve it (Jordan's did), so nothing
+depends on looking it up.
+
+Both images are pinned by digest. The proxy publishes no version tags, only a
+moving `main`, so to update it, pull `main`, read the new digest
+(`docker image inspect ghcr.io/timowilhelm/local-neon-http-proxy:main`) and
+change it in `docker-compose.yml`.
+
+### What it does not test that a Neon branch does
+
+- **Hosted Neon.** The proxy image is a build of Neon's proxy from 27 March
+  2026. Neon's hosted proxy, its TLS, its connection pooler and its compute
+  (scale-to-zero, cold starts) are newer or absent here.
+- **Production's Postgres version.** 17 was chosen without reading
+  production's. Check the Neon project's settings before trusting a
+  version-specific result.
+- **Permissions.** The app connects as the superuser `postgres`, not as
+  `neondb_owner`. A permission error that Neon would raise will not appear
+  here.
+- **Data.** Migrations run against empty tables. A migration that only fails
+  when rows exist, such as a `NOT NULL` column with no default, passes here and
+  fails on production. The dev branch, with seeded rows, catches more of these.
+
+---
+
 ## When you genuinely need production
 
 Reading a real row to diagnose something is legitimate. Do it per command, so
@@ -96,6 +199,7 @@ into a default and puts you back exactly where this started.
 | `next dev`, any app query | ✅ | `db/index.ts` — the single chokepoint every query passes through |
 | `npm run db:seed`, `db:seed-dev`, `db:bootstrap` | ✅ | They import `db/index.ts` |
 | `npm run db:migrate`, `db:push`, `db:studio` | ✅ | `drizzle.config.ts` repeats the check — drizzle-kit doesn't import `db/index.ts` and connects on its own |
+| `npm run db:local:migrate` | ✅ | The same `drizzle.config.ts` check, after a preload that refuses any database but the Docker one |
 | `npm run db:generate` | — not guarded | It diffs schema files and writes SQL without ever opening a connection. Guarding it would be a false positive, and a false positive teaches you to type the production override for harmless commands until it stops meaning anything |
 | Production on Vercel | ✅ allowed | `VERCEL=1` or `VERCEL_ENV` is set; production is the correct database there |
 | `psql`, the Neon SQL editor, a GUI client | ❌ | Nothing in this repo can guard a tool that doesn't run this code |
