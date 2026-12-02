@@ -8,6 +8,7 @@ import {
   emptyDraft,
   type AuthoredFields,
   type CampaignJson,
+  type CampaignRowDTO,
 } from "../app/(dashboard)/newsletters/composer-model";
 import { DEFAULT_TEMPLATE_KEY } from "../lib/newsletter";
 import { localDraftKey, type DraftScope } from "../lib/use-local-draft";
@@ -81,12 +82,27 @@ function serve(routes: Record<string, Handler>) {
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
-function show(initialOpenId: number | null = null) {
+const row = {
+  id: 7,
+  name: server.name,
+  subject: server.subject,
+  status: "draft",
+  listId: null,
+  listName: null,
+  recipientCount: 0,
+  updatedAtIso: server.updatedAt,
+  sentAtIso: null,
+} satisfies CampaignRowDTO;
+
+function show(
+  initialOpenId: number | null = null,
+  { rail = false, campaigns = [] as CampaignRowDTO[] } = {},
+) {
   render(
     <Composer
-      initialCampaigns={[]}
+      initialCampaigns={campaigns}
       initialOpenId={initialOpenId}
-      showRail={false}
+      showRail={rail}
       workspaceName="Open Door Bakery"
       legalName={null}
       postalAddress={null}
@@ -161,6 +177,7 @@ describe("a new campaign", () => {
     await vi.waitFor(() => expect(said("status", /^Saved$/)).toBeTruthy());
     expect(draftKeys()).toEqual([]);
   });
+
 
   it("is kept through a server error, which is called a server error", async () => {
     serve({ "POST /api/campaigns": () => new Response("<html>Bad gateway</html>", { status: 502 }) });
@@ -275,6 +292,21 @@ describe("an opened campaign", () => {
     fireEvent.click(screen.getByRole("button", { name: "Discard my unsaved changes" }));
     expect(field("Campaign name").value).toBe("Christmas orders are open");
     expect(field("Campaign name").disabled).toBe(false);
+    expect(kept(KEY_7)).toBeNull();
+  });
+
+  it("Discard changes on leaving it forgets the kept copy, so it does not come back", async () => {
+    serveCampaign(server);
+    show(null, { rail: true, campaigns: [row] });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Christmas orders are open/ }));
+    });
+    await vi.waitFor(() => expect(field("Campaign name").value).toBe("Christmas orders are open"));
+    fireEvent.change(field("Campaign name"), { target: { value: "Christmas orders (my edit)" } });
+    expect(kept(KEY_7)?.value.name).toBe("Christmas orders (my edit)");
+    fireEvent.click(screen.getByRole("button", { name: "New" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(field("Campaign name").value).toBe("");
     expect(kept(KEY_7)).toBeNull();
   });
 
