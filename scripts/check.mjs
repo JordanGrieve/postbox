@@ -18,9 +18,19 @@
  * `next build` evaluates route modules while collecting page data, so
  * db/index.ts runs and db/guard.ts asks what database this is. Nothing
  * connects. CI declares throwaway values for that; BUILD_ENV below is the
- * same set, and fills only what the environment does not already have, so
- * a fresh worktree with no .env.local still gets a real build.
+ * same set, so a fresh worktree with no .env.local builds exactly as CI does.
  * tests/check-script.test.ts fails if this list and ci.yml's drift apart.
+ *
+ * All or nothing, decided by DATABASE_URL. A shell that exports its own
+ * DATABASE_URL is in charge of the whole build env, as CI's env block is.
+ * Filling keys one at a time would pair somebody's real URL with this
+ * file's DATABASE_ENV=development, declaring an unknown database a dev one
+ * to db/guard.ts.
+ *
+ * These values DO win over .env.local: Next never overwrites a key that is
+ * already in the environment. So the .next folder `check` leaves behind has
+ * CI's dummy Clerk key baked in; run `npm run build` again before
+ * `npm start`.
  *
  * The real-SQL suite (`npm run test:db`) is not here: it needs a Neon
  * branch, and CI runs it as its own job (db-tests).
@@ -44,9 +54,13 @@ export const BUILD_ENV = {
   INBOUND_EMAIL_DOMAIN: "ci.invalid",
 };
 
+/** The environment the build step runs with (see the header). */
+export function buildEnv(shell) {
+  return shell.DATABASE_URL ? { ...shell } : { ...BUILD_ENV, ...shell };
+}
+
 function run(step) {
-  const env =
-    step === "build" ? { ...BUILD_ENV, ...process.env } : process.env;
+  const env = step === "build" ? buildEnv(process.env) : process.env;
   const started = Date.now();
   console.log(`\n── check: ${step} ──`);
   // shell: npm is npm.cmd on Windows, which spawn cannot start directly.
@@ -62,6 +76,9 @@ function run(step) {
   };
 }
 
+// The exit code is the whole contract: CI's required check is green exactly
+// when this process exits 0. tests/check-script.test.ts runs this file
+// against stub steps that fail, to prove a failure is never swallowed.
 function main() {
   const results = [];
   for (const step of STEPS) {

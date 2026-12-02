@@ -55,8 +55,9 @@ way: `app/` → `components/` → `lib/` → `db/`.
 | Fake data on dev | `npm run db:seed-dev` |
 
 `check` builds with the same throwaway env values CI uses, so it needs no
-`.env.local`. `test:db` is not in `check`: it needs Neon, and CI runs it as
-its own job.
+`.env.local`. Those values win over `.env.local`, so run `npm run build`
+again before `npm start`. `test:db` is not in `check`: it needs Neon, and CI
+runs it as its own job.
 
 ### Branches and where they deploy
 
@@ -65,6 +66,12 @@ its own job.
 | `main` | Vercel deploys **production**. **Vercel does not wait for CI**: a red commit on main is live |
 | any other pushed branch | A Vercel **preview**, plus CI on its PR |
 | every Vercel build, previews too | `vercel.json` runs `npm run db:migrate && npm run build`. Migrations apply **before** the new code serves, so they must be additive |
+
+**Pushing a branch that contains a migration may apply it to production.**
+The preview build migrates whatever database Preview points at, and no
+separate Preview database is set up yet (DEPLOYMENT.md, "Staging"). Until
+that is confirmed otherwise, push a migration only once it has been checked
+additive with the `schema-change` skill.
 
 - **CI** is `.github/workflows/ci.yml`, on every PR and every push to `main`.
   - `test-and-build` runs `npm run check`. It is the **required** check;
@@ -157,8 +164,10 @@ done is stated in the PR. The checklist is §11.
 
 1. Merge `origin/main` into the branch if it has moved, then run
    `npm run check`.
-2. Get the `reviewer` agent's independent pass on `git diff main...HEAD`.
-   Give it the diff, not your reasoning.
+2. Get the `reviewer` agent's independent pass on `git fetch origin` then
+   `git diff origin/main...HEAD`. Never use a bare `main`: in a worktree the
+   local `main` can be weeks old, and the diff then includes merged PRs. Give
+   the reviewer the diff, not your reasoning.
 3. Wide change: add `pr-review-toolkit:review-pr` or `code-review`.
 4. Auth, input or data: add `security-review`.
 
@@ -171,7 +180,9 @@ and the branch contains current `main` (protection does not enforce that).
 **After deploy:** the Vercel production deployment for the merge commit is
 Ready and CI on `main` is green; a migration shows as applied in the build
 log; the changed feature is used once on postbox.help, at phone width too;
-Sentry is watched for an hour; a cron change has its monitor checked.
+Sentry shows no new issues since the deploy (search it if you have Sentry
+access; otherwise say in the hand-back that someone should look); a cron
+change has its monitor checked.
 
 ## 4. Code standards (as practised here)
 
@@ -188,9 +199,12 @@ Sentry is watched for an hour; a cron change has its monitor checked.
   `authorizeCronRequest`), parse, resolve the workspace, call `lib/`, answer
   with `json()` from `lib/http.ts`. The model is
   `app/api/tickets/[id]/status/route.ts`.
-- **Tenancy inside the statement.** Anything keyed on a ticket, contact,
-  subscriber or campaign id also carries `workspace_id = ${workspaceId}` in
-  the same SQL (`tests/tenancy-invariants.test.ts`).
+- **Tenancy is enforced at the call site, inside the statement.** Anything
+  keyed on a ticket, contact, subscriber or campaign id also carries
+  `workspace_id = ${workspaceId}` in the same SQL. A test guards only part of
+  this: `tests/tenancy-invariants.test.ts` checks raw SQL on the six tables
+  with no `workspace_id` column of their own. Everything else is the
+  reviewer's to catch.
 - **Hand-written validation at the boundary**, no zod. A parser takes
   `unknown` and returns `{ ok: true, value } | { ok: false, error }`. Ids go
   through `parseId` (`lib/ids.ts`). Strings are trimmed and length-capped.
@@ -230,7 +244,7 @@ Sentry is watched for an hour; a cron change has its monitor checked.
 - **Forms.** Every input has a **visible** `<label>` (a placeholder is not
   one). Radio and checkbox groups go in a `fieldset` with a `legend`. Errors
   are tied to their field with `aria-invalid` and `aria-describedby`
-  (`useFieldError` in `settings/SettingRow.tsx`).
+  (`useFieldError` in `app/(dashboard)/settings/SettingRow.tsx`).
 - **Dialogs** use `components/Modal.tsx`, a native `<dialog>`. Other overlays
   use `firstFocusable` and `inertOutside` from `lib/modal-focus.ts`.
 
@@ -291,13 +305,15 @@ Jordan's call), so the numbers below are AAA's.
 
 - Every rule in `lib/`: pure, with inputs and outputs.
 - Every bug fix: a regression test that fails without the fix.
-- Every new route: a `loading.tsx` (`tests/skeletons.test.tsx`) and an entry
-  in its render harness (`tests/*-views-render.test.tsx`).
+- Every new route: an entry in its render harness
+  (`tests/*-views-render.test.tsx`), and a `loading.tsx` if it waits
+  (`tests/skeletons.test.tsx`). A prerendered public page gets none and goes
+  in `STATIC_ROUTES` instead (STYLE-GUIDE.md §6).
 - Client behaviour: happy-dom, with the `// @vitest-environment happy-dom`
   docblock on line 1 and `@testing-library/react`
   (`tests/onboarding-next.test.tsx`).
-- SQL behaviour: `tests/db/` with `throwawayWorkspace`. New raw-SQL writers
-  stay workspace-scoped (`tenancy-invariants`).
+- SQL behaviour: `tests/db/` with `throwawayWorkspace`. A new table with no
+  `workspace_id` of its own joins the list in `tests/tenancy-invariants.test.ts`.
 
 **Rules (AGENTS.md has why):** never `if (!x) return` in a test; assert on
 the value. A guard that scans files asserts its discovery found something,
@@ -316,9 +332,12 @@ the probes), then use the change on the dev server or the Vercel preview.
 ## 8. Security and privacy
 
 - **Secrets only in env** (`.env.local` locally, Vercel env in production).
-  `.env.example` lists the names. Never commit or print a value. Server config
-  goes through `lib/config.ts` (`server-only`); `NEXT_PUBLIC_` only for values
-  safe in a browser.
+  `.env.example` lists the names. Never commit or print a value. A secret is
+  read from `process.env` where it is used, and the code refuses to work
+  without it (`app/api/webhooks/stripe/route.ts`,
+  `app/api/cron/campaigns/route.ts`). Non-secret settings
+  with defaults go through `lib/config.ts` (`server-only`). `NEXT_PUBLIC_` is
+  only for values safe in a browser.
 - **Every `route.ts` authenticates before any work** (`proxy.ts` leaves `/api`
   public): `auth()` or `resolveViewer`; for webhooks `verifySvixSignature`
   (`lib/svix.ts`) or Stripe's `constructEvent` on the raw body; for cron
@@ -330,8 +349,8 @@ the probes), then use the change on the dev server or the Vercel preview.
   is the one `dangerouslySetInnerHTML`. Previews are `sandbox=""` iframes.
   URLs go through `safeImageUrl` or `formReturnUrl`.
 - **Laptops never touch production data.** `db/guard.ts` refuses an
-  undeclared database; a production read takes `ALLOW_PRODUCTION_DB=1` on
-  that one command (docs/DEV-DATABASE.md).
+  undeclared database. Only when Jordan asks for a production read, it takes
+  `ALLOW_PRODUCTION_DB=1` on that one command (docs/DEV-DATABASE.md).
 - **Never log personal data** (emails, bodies, names). Sentry collects no PII
   (`lib/sentry-data-collection.ts`) and scrubs events (`lib/sentry-scrub.ts`).
 - **Operator acts inside a client's workspace** are recorded in
@@ -389,7 +408,8 @@ Brief each one with:
 
 - the goal, and what is already ruled out;
 - the exact paths to read;
-- whether it is read-only, and where scratch output goes (never `public/`);
+- whether it is read-only, and where scratch output goes (the scratchpad,
+  or a gitignored `public/_*` folder that it deletes afterwards);
 - "findings with file:line, ranked";
 - "say what you could not verify".
 

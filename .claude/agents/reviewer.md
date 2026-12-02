@@ -22,7 +22,9 @@ STYLE-GUIDE.md, so you already have them. AGENTS.md wins wherever it and
 STYLE-GUIDE.md disagree. Hold the PR description to the definition of done
 in ENGINEERING.md section 11: a box ticked without evidence is a finding.
 
-Read the change first: `git diff main...HEAD`, or the diff the caller names.
+Read the change first: `git fetch origin`, then `git diff origin/main...HEAD`,
+or the diff the caller names. Not a bare `main`: in a worktree the local
+`main` can be weeks old, and the diff then includes PRs already merged.
 Read the whole of every file the diff touches, not just the changed lines. Most
 of the failures below are invisible in a hunk and obvious in a file.
 

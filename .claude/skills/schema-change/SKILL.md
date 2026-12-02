@@ -43,8 +43,11 @@ The old code runs against this schema for the length of a build:
   every existing row.
 - **A rename or drop** takes two deploys. First ship code that stops using the
   old thing, then the migration that removes it.
-- **Moving rows to a new value** (as `0038_five_looks` did) needs the new code
-  to accept both values. Say in the PR that either order is safe.
+- **Moving rows to a new value** (as `0038_five_looks` did) means the OLD
+  code reads the new value while the build runs. So the code that is live
+  now must already tolerate it. 0038 was safe because the old renderer fell
+  back on keys it did not know. If the live code would break, ship code that
+  accepts the new value first, and the migration after it.
 
 ## 4. Make every writer name the new field
 
