@@ -58,8 +58,11 @@ export type GuardEnv = {
    * was: Vercel exposes the two together, and scripts/vercel-build.mjs
    * refuses to build at all without VERCEL_ENV, so no migration runs in that
    * state.
+   *
+   * Required, though it may be undefined: a caller that left it out would
+   * turn every preview into "production" here, so each one has to name it.
    */
-  vercelEnv?: string;
+  vercelEnv: string | undefined;
   /**
    * "development" in a dev .env.local; "staging" or "development" in Vercel's
    * Preview environment.

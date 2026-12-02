@@ -16,7 +16,9 @@ import {
 const PROD_URL =
   "postgresql://user:secret@ep-cool-glade-12345.eu-central-1.aws.neon.tech/neondb?sslmode=require";
 
+/** A laptop by default: no Vercel signal, a production URL, nothing declared. */
 const env = (over: Partial<GuardEnv> = {}): GuardEnv => ({
+  vercelEnv: undefined,
   databaseUrl: PROD_URL,
   ...over,
 });
@@ -32,7 +34,7 @@ describe("refusing by default", () => {
   it("refuses even when DATABASE_URL is unset", () => {
     // A missing URL is not a safe one — db/index.ts has its own error for
     // that, and this guard must not accidentally authorise the empty case.
-    expect(checkDatabaseSafety({ databaseUrl: undefined }).ok).toBe(false);
+    expect(checkDatabaseSafety(env({ databaseUrl: undefined })).ok).toBe(false);
   });
 
   it.each([
@@ -153,9 +155,10 @@ describe("a Vercel deployment that is not production", () => {
     });
   });
 
-  it("lets the staging build's db:migrate through drizzle.config.ts, and no other preview's", () => {
-    // drizzle.config.ts passes these process.env values to this wrapper
-    // before drizzle-kit connects.
+  it("lets the staging build's db:migrate through the check drizzle.config.ts runs, and no other preview's", () => {
+    // drizzle.config.ts passes process.env to this wrapper before
+    // drizzle-kit connects. vercelEnv being a required field is what makes
+    // that file (and db/index.ts) fail to compile if it stops passing it.
     const argv = ["node", "drizzle-kit", "migrate"];
     expect(() =>
       assertDatabaseIsSafeForCommand(preview({ databaseEnv: "staging" }), argv),
@@ -205,7 +208,7 @@ describe("the refusal message", () => {
   });
 
   it("handles an unparseable URL without throwing", () => {
-    const r = checkDatabaseSafety({ databaseUrl: "not a url at all" });
+    const r = checkDatabaseSafety(env({ databaseUrl: "not a url at all" }));
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.message).toContain("unparseable");
   });
@@ -244,14 +247,14 @@ describe("which drizzle-kit commands are guarded", () => {
     // still does not throw for `generate`.
     expect(() =>
       assertDatabaseIsSafeForCommand(
-        { databaseUrl: "postgresql://u:p@prod.neon.tech/db" },
+        env({ databaseUrl: "postgresql://u:p@prod.neon.tech/db" }),
         ["node", "drizzle-kit", "generate"],
       ),
     ).not.toThrow();
 
     expect(() =>
       assertDatabaseIsSafeForCommand(
-        { databaseUrl: "postgresql://u:p@prod.neon.tech/db" },
+        env({ databaseUrl: "postgresql://u:p@prod.neon.tech/db" }),
         ["node", "drizzle-kit", "push"],
       ),
     ).toThrow(/Refusing to connect/);
