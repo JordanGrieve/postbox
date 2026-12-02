@@ -90,7 +90,7 @@ how the send path and the sweep path drift apart.
 | Who a new inbound conversation is with (From, or a form builder's single Reply-To) | `customerForNewConversation` / `isFormNotificationSender` / `parseAddressList` in `lib/inbound-sender.ts` (28 Nov 2026) | reading `data.from` alone for a new ticket, or splitting an address list on commas |
 | Steps to connect a Wix / Squarespace / Shopify / WordPress / Webflow form | `FORM_PLATFORMS` in `lib/form-platforms.ts` (the setup page renders it) | copy typed into `InstallView.tsx` |
 | Send a "once per X" notice durably | a claimed row in `usage_counters` (unique on workspace, metric, period), as `claimTrialReminder` in `lib/trial-reminder-store.ts` does with the trial's end date as the period | a `rate_limits` key: the daily job prunes them after 24 hours |
-| The setup checklist outside the inbox pane | `/getting-started` (always shown, `OnboardingRestore` undoes "Don't show this again"); `OnboardingNext` is the phone card at the top of the list; `StepAddress` for the Postbox address with a copy button | a second checklist component |
+| The setup checklist outside the inbox pane | `/getting-started` (always shown, `OnboardingRestore` undoes "Don't show this again"); `OnboardingNext` is the phone's swipeable strip of the steps left, at the top of the list; `StepAddress` for the Postbox address with a copy button | a second checklist component |
 
 ## If a near-match exists
 

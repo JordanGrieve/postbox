@@ -277,18 +277,22 @@
   }
 }
 
-/* Paints its own ground on the list's --surface-2, so it sets its own ink. */
 .pbo-next {
-  padding: 16px;
-  border-radius: 20px;
-  border: 1px solid var(--border);
-  background: var(--surface);
   color: var(--text);
   text-align: left;
 }
 
+/* The heading, with the two arrows at its right. */
+.pbo-next-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
 .pbo-next-title {
-  margin: 0 0 8px;
+  margin: 0;
   font-size: 0.84375rem;
   font-weight: 800;
   color: var(--text);
@@ -297,6 +301,96 @@
 .pbo-next-count {
   font-weight: 600;
   color: var(--text-4);
+}
+
+.pbo-next-arrows {
+  flex: none;
+  display: flex;
+  gap: 8px;
+}
+
+/* Paints its own ground on the list's --surface-2, so it sets its own ink. */
+.pbo-arrow {
+  width: var(--tap-min, 44px);
+  height: var(--tap-min, 44px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.pbo-arrow:hover:not([aria-disabled="true"]) {
+  background: var(--surface-3);
+}
+
+/* The global ring sets a 6px radius on every button; keep this one's own,
+   as app/mail.css does for the mail controls. */
+.pbo-arrow:focus-visible {
+  border-radius: 12px;
+}
+
+/* At an end of the strip. Inactive, so 1.4.3 does not apply to it. */
+.pbo-arrow[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/*
+  ── THE STRIP (2 Dec 2026) ──
+  One card per step still to do, swiped sideways. Built like the admin's
+  phone strips (app/admin.css): it bleeds out of the list's 16px gutter to
+  both screen edges, snaps card by card with the same inset as scroll
+  padding so a snapped card lines up with the heading, and hides its
+  scrollbar. No touch-action, for the reason given there: the default
+  already scrolls this sideways and the list vertically, and anything
+  narrower takes pinch-zoom away.
+
+  The vertical padding is room for focus rings, which overflow-x: auto
+  would otherwise clip.
+*/
+.pbo-slides {
+  list-style: none;
+  margin: 0 -16px;
+  padding: 4px 16px 6px;
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: 16px;
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+
+.pbo-slides::-webkit-scrollbar {
+  display: none;
+}
+
+/* 32px short of the strip, so the next card shows at the right edge and
+   reads as something to swipe to. Every card takes the tallest one's
+   height, and "Do it" sits at the bottom of each, so the buttons line up. */
+.pbo-slide {
+  flex: 0 0 calc(100% - 32px);
+  min-width: 0;
+  box-sizing: border-box;
+  scroll-snap-align: start;
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+  border-radius: 20px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+/* One step left: nothing to swipe to, so it takes the whole width. */
+.pbo-slide:only-child {
+  flex-basis: 100%;
 }
 
 .pbo-next-step {
@@ -312,23 +406,25 @@
   margin: 0;
 }
 
-.pbo-next-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  margin-top: 12px;
+/* Grows to fill the card, which pushes "Do it" to the bottom of it. */
+.pbo-slide-body {
+  flex: 1;
 }
 
 /* Inside the card the button is a real 44px box, not a grown hit area. */
 .pbo-next .pbo-go {
+  align-self: flex-start;
   width: auto;
-  margin-left: 0;
+  margin: 12px 0 0;
   min-height: var(--tap-min, 44px);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 0 18px;
+}
+
+.pbo-next .pbo-all {
+  margin-top: 4px;
 }
 
 .pbo-all {
@@ -346,9 +442,12 @@
   color: var(--text);
 }
 
-/* Under the phone card, the dismiss sits at the left edge with the card. */
+/* Under the phone card, the dismiss sits at the left edge with the card.
+   8px, not less: its grown hit area reaches 7px above it, and "See every
+   step" ends right where this margin starts. At 6px a tap on that link's
+   bottom row hid the checklist for good (review of PR 44). */
 .pbo-phone .pbo-dismiss {
-  margin: 6px 0 0;
+  margin: 8px 0 0;
 }
 
 /*

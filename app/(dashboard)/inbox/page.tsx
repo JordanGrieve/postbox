@@ -72,9 +72,10 @@ export default async function InboxPage({
         total={total}
         /*
           The checklist on a phone, where the pane below is not drawn: the
-          next step as one card at the top of the list (28 Nov 2026; until
-          then a phone never showed a setup step at all). Same condition and
-          same "Don't show this again" as the pane.
+          steps left as a strip of cards that swipes sideways, at the top of
+          the list (28 Nov 2026; until then a phone never showed a setup step
+          at all, and until 2 Dec it showed only the next one). Same
+          condition and same "Don't show this again" as the pane.
         */
         intro={
           setupOutstanding && onboarding ? (
