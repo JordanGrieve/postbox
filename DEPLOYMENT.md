@@ -8,10 +8,15 @@ configuration that was removed on 14 September; none of it applies.
 - Push to `main` → GitHub Actions CI runs → Vercel builds and deploys. The
   two are independent: Vercel does not wait for CI, so a red CI run with a
   green deploy is possible and has happened. Read the Actions tab.
-- **Migrations run on deploy**: `vercel.json` sets
-  `buildCommand: "npm run db:migrate && npm run build"`, so the schema lands
-  before the code that depends on it. A deploy with no new migrations is a
-  no-op. **Migrations 0034 and 0035 (28 Nov 2026) must be applied to
+- **Only `main` and `staging` deploy.** `git.deploymentEnabled` in
+  `vercel.json` turns automatic deploys off for every other branch. Changes
+  reach `main` through one release PR from `staging` (ENGINEERING.md §3).
+- **Migrations run on deploy**: `vercel.json` runs
+  `scripts/vercel-build.mjs`, which runs `npm run db:migrate` and then
+  `npm run build` for a production build, so the schema lands before the
+  code that depends on it. A failed migration fails the deploy and the
+  previous one keeps serving. A deploy with no new migrations is a no-op.
+  **Migrations 0034 and 0035 (28 Nov 2026) must be applied to
   production before the code from the same day serves**: the invite claim,
   the console and the workspace deletion read their columns and keys. The
   build order above does that; never ship that code by a path that skips
@@ -30,8 +35,8 @@ configuration that was removed on 14 September; none of it applies.
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every pull request and every push to
-`main`. Its required job, `test-and-build`, runs `npm run check`
+`.github/workflows/ci.yml` runs on every pull request, whatever its base,
+and every push to `main` or `staging`. Its required job, `test-and-build`, runs `npm run check`
 (`scripts/check.mjs`, since 2 Dec 2026), the same command ENGINEERING.md has
 every change run locally. That command runs these steps in this order, on
 purpose, and stops at the first failure:
@@ -120,21 +125,86 @@ Things to know:
   `SUPPORTED_DELAYS` is immediate only. The auto-reply sweep drains the
   out-of-hours queue, not arbitrary jobs.
 
-## Staging (recommended, needs dashboard access, still not set up)
+## Staging (since 2 Dec 2026)
 
-Vercel gives every branch a preview deployment. To make previews a safe
-staging environment rather than a copy of production:
+`staging` is a long-lived branch and the integrated test environment. Every
+change is squash-merged into it first; when it is right, one release PR
+takes it into `main` with a merge commit (ENGINEERING.md §3).
 
-1. **Neon**: create a branch of the production database (schema only, see
-   `docs/DEV-DATABASE.md` for why). It gets its own connection string.
-2. **Vercel**: Settings → Environment Variables → add a `DATABASE_URL` scoped
-   to **Preview** only, pointing at that branch, plus `DATABASE_ENV=development`.
-   Leave `RESEND_API_KEY` unset in Preview so no mail leaves, or set it to the
-   placeholder; `lib/email.ts` skips sending either way.
-3. **Clerk**: previews use the production instance, which is domain-locked to
-   postbox.help, so sign-in on a preview fails unless you also add a
-   Preview-scoped `pk_test` / `sk_test` pair from the development instance.
-4. Work on a branch → open a PR → test on the preview URL → merge to `main`.
+Until that day, `DATABASE_URL` was one Vercel variable shared by Production
+and Preview, and the build command was `npm run db:migrate && npm run build`.
+Every preview build of every pushed branch therefore migrated the
+**production** database.
+
+### Where it runs
+
+Vercel builds the `staging` branch as a preview. Its stable address is the
+branch URL,
+`https://ticket-system-git-staging-grievejordan-7631s-projects.vercel.app`;
+each build also gets its own. No other branch deploys.
+
+### Preview's environment variables
+
+Set in Vercel → Settings → Environment Variables, scoped to **Preview**.
+Production's values are unchanged.
+
+| Variable | Preview value | Why |
+| --- | --- | --- |
+| `DATABASE_URL` | The Neon `staging` branch (project Ticket-System, branched from `dev`, fake data) | So nothing a preview does can reach production |
+| `DATABASE_ENV` | `staging` | `db/guard.ts` refuses a non-production Vercel deployment that does not declare `staging` or `development`. A Preview set up as it was before is refused, not trusted |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` | The Clerk **development** instance's `pk_test` / `sk_test` | The production instance is locked to postbox.help, so sign-in on a preview URL fails with it |
+| `RESEND_API_KEY` | `re_placeholder` | `lib/email.ts` reads the placeholder as "not configured" and skips sending. No mail leaves staging |
+| `NEXT_PUBLIC_APP_URL` | The staging branch URL above | Links the app builds point at staging, not postbox.help. A `NEXT_PUBLIC_` value is baked in at build time, so a change needs a redeploy |
+| `CAMPAIGN_DELIVERY_MODE` | Not set (Production only) | Campaign sends use the log deliverer: recorded, never sent |
+| Stripe keys, the Sentry DSN, `CRON_SECRET` | Not set (Production only) | Billing says it is not set up; Sentry sends nothing; the cron routes answer 503, and no scheduled job calls staging anyway |
+
+Shared by both environments: the Clerk sign-in URL variables,
+`INBOUND_WEBHOOK_SECRET`, `INBOUND_EMAIL_DOMAIN` and
+`RESEND_WEBHOOK_SIGNING_SECRET`.
+
+### When migrations run
+
+`scripts/vercel-build.mjs` decides, and `tests/vercel-build-script.test.ts`
+pins it:
+
+| Build | Runs |
+| --- | --- |
+| Production (`VERCEL_ENV=production`) | `db:migrate`, then `build` |
+| The `staging` branch's preview | `db:migrate`, then `build` |
+| Any other build (none deploy automatically) | `build` only |
+| No `VERCEL_ENV` at all | Nothing: it refuses rather than guess, since a guess of "not production" would serve new code on an old schema |
+
+So a migration reaches the staging database when its PR merges into
+`staging`, and production at the release. A failed migration fails that
+deploy, and the previous one keeps serving. A migration still has to be
+additive: the old code serves against the new schema while each build runs
+(the `schema-change` skill).
+
+### Resetting the staging database from dev
+
+When staging's data has become a mess, reset the branch to its parent,
+`dev`. A reset keeps the branch and its connection string, so Vercel's
+`DATABASE_URL` stays right. It throws away everything written on staging
+since. The project id is in Neon → project → Settings (the same value as
+the `NEON_PROJECT_ID` repository variable).
+
+```bash
+npx neonctl auth                       # once; signs in through the browser
+npx neonctl branches list --project-id <project-id>
+npx neonctl branches reset staging --parent --project-id <project-id>
+# Or keep the old state under another name, to look at it first:
+npx neonctl branches reset staging --parent --preserve-under-name staging-before-reset --project-id <project-id>
+```
+
+Then Vercel → Deployments → the latest `staging` deployment → **Redeploy**.
+Its build runs `db:migrate`, which applies anything merged into staging that
+dev had not run yet.
+
+Reset only from a dev that carries **no migration staging lacks**. Dev runs
+a feature branch's migration while it is being built; a reset copies it to
+staging, and Drizzle then skips any merged migration that is older than it,
+silently. If dev is ahead, rebuild dev from migrations first
+(`docs/DEV-DATABASE.md`), from a checkout of `origin/staging`.
 
 ## Environment variables
 

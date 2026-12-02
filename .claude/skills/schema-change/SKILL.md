@@ -5,11 +5,13 @@ description: The safe way to change the database in this repo. Covers editing db
 
 # Change the schema safely
 
-Production migrates itself. `vercel.json` runs
-`npm run db:migrate && npm run build` on every Vercel build, so a migration
-reaches the live database **before** the code that needs it, and the OLD code
-keeps serving against the NEW schema while the build runs. Every rule below
-follows from that.
+Production and staging migrate themselves. `vercel.json` runs
+`scripts/vercel-build.mjs`, which runs `npm run db:migrate` then
+`npm run build` for a production build and for the `staging` branch's
+preview (and only builds anything else). So a migration reaches the staging
+database when its PR merges into `staging`, and the live database at the
+release, each time **before** the code that needs it, while the OLD code
+keeps serving against the NEW schema. Every rule below follows from that.
 
 ## 1. Find every reader and writer first
 
@@ -85,13 +87,16 @@ it").
    with `npm run test:db`.
 4. Run `npm run check` after the last edit.
 
-**Never run `db:push` against production.** Production gets the migration from
-the Vercel build, and from nowhere else.
+**Never run `db:push` against production or staging.** Each gets the
+migration from its own Vercel build, and from nowhere else.
 
-**Pushing the branch starts a Vercel preview build, which also runs
-`db:migrate`.** Until it is confirmed which database Preview uses, treat a
-pushed migration as applied to production. That is one more reason it must be
-additive.
+**Pushing a feature branch migrates nothing.** Only `main` and `staging`
+deploy (`git.deploymentEnabled` in `vercel.json`), and only their builds run
+`db:migrate`. Merging into `staging` applies the migration to the staging
+database at once, where every other merged change runs against it; check it
+there, in the staging preview's build log and on the staging URL, before the
+release takes it to production. Until 2 Dec 2026 every pushed branch
+migrated production (DEPLOYMENT.md, "Staging").
 
 ## 7. The PR
 
