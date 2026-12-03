@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterAll, afterEach } from "vitest";
 import type { Breadcrumb, Event } from "@sentry/nextjs";
 import { DrizzleQueryError } from "drizzle-orm";
 import { NeonDbError } from "@neondatabase/serverless";
@@ -48,6 +48,22 @@ function integrationNames(options: InitOptions): string[] {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+});
+
+/*
+  console.error and console.warn are silenced once for the whole file, here,
+  before any test calls Sentry.init, and no test restores them. The SDK wraps
+  each console level once per process, around whatever is there at its first
+  init, and that wrapper records console breadcrumbs. A spy restored after a
+  test put back the function from before it, and the wrapper went too: the
+  end-to-end test saw breadcrumbs only when it ran first, which shuffled runs
+  showed it did not (CodeRabbit on #56, 3 Dec 2026). Tests read these spies.
+*/
+const quietError = vi.spyOn(console, "error").mockImplementation(() => {});
+const quietWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+afterAll(() => {
+  quietError.mockRestore();
+  quietWarn.mockRestore();
 });
 
 const ADDRESS = "jane.doe+orders@example.co.uk";
@@ -405,11 +421,6 @@ describe("the server config, end to end", () => {
     const options = await optionsOf("server", "production");
     const Sentry = await vi.importActual<typeof import("@sentry/nextjs")>("@sentry/nextjs");
 
-    // Silenced BEFORE the SDK wraps the console, so every wrapper still sees
-    // every call and only the printing is skipped.
-    const quietError = vi.spyOn(console, "error").mockImplementation(() => {});
-    const quietWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
-
     Sentry.init({
       ...options,
       dsn: "https://public@o0.ingest.sentry.io/0",
@@ -467,8 +478,6 @@ describe("the server config, end to end", () => {
       await Sentry.flush(2000);
     } finally {
       await Sentry.close(2000);
-      quietError.mockRestore();
-      quietWarn.mockRestore();
     }
 
     // No warn, no cron refusal, no health-check line, no unreadable line, no
@@ -555,17 +564,12 @@ describe("the server config, end to end", () => {
 /**
  * Runs `log` with the server config's own options live in the real SDK and a
  * transport that sends nothing, and returns every event as beforeSend left it:
- * the payload that would reach Sentry.
- *
- * Keep every caller BELOW "the server config, end to end". The SDK wraps the
- * console once per process, around whatever is there at its first init, and
- * restoring the spy below takes that wrapper away: console breadcrumbs are
- * recorded only by the first init in this file, which that test asserts on.
+ * the payload that would reach Sentry. The console stays as the file left it
+ * (see quietError above).
  */
 async function eventsSentWhile(log: (sentry: typeof import("@sentry/nextjs")) => void): Promise<Event[]> {
   const options = await optionsOf("server", "production");
   const Sentry = await vi.importActual<typeof import("@sentry/nextjs")>("@sentry/nextjs");
-  const quietError = vi.spyOn(console, "error").mockImplementation(() => {});
   // Each init adds process listeners that outlive its client; they are taken
   // off again so the next init does not pile on (Node warns past ten).
   const emitter: NodeJS.EventEmitter = process;
@@ -584,7 +588,6 @@ async function eventsSentWhile(log: (sentry: typeof import("@sentry/nextjs")) =>
     await Sentry.flush(2000);
   } finally {
     await Sentry.close(2000);
-    quietError.mockRestore();
     for (const name of processEvents) {
       const before = listenersBefore.get(name) ?? [];
       const added = emitter
@@ -803,8 +806,8 @@ describe("what a thrown error sends", () => {
   it("takes an unhandled rejection's frames from its code", async () => {
     const { err } = failedInsert();
     // Vitest's own listeners would fail the run on any rejection, so only the
-    // SDK's hear this one. (Its handler prints the rejection to stderr, past
-    // any spy: it writes through the console it saved at its first init.)
+    // SDK's hear this one. Its handler prints the rejection through the
+    // console it saved at its first init: the file's quiet spies.
     const others = process.listeners("unhandledRejection");
     process.removeAllListeners("unhandledRejection");
     let events: Event[] = [];
