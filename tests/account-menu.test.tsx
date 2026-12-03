@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, cleanup, fireEvent, screen, act } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { MailCountsDTO } from "../components/mail/types";
 
 /**
@@ -175,5 +177,77 @@ describe("Report a bug", () => {
     await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Done"));
     const spoken = regions.find((r) => /been sent/.test(r.textContent ?? ""));
     expect(spoken, "the thanks did not come from a region that was already there").toBeTruthy();
+  });
+
+  /*
+    NVDA 2026.3, 2 Dec 2026: Send was `disabled` while empty and while
+    sending. Sending said "unavailable" and dropped focus to the dialog,
+    and an empty form's Tab skipped Send and left the dialog, so a
+    screen-reader user was never told it existed.
+  */
+  function openReport() {
+    show();
+    fireEvent.click(trigger());
+    fireEvent.click(screen.getByRole("button", { name: "Report a bug" }));
+    return {
+      field: screen.getByLabelText("What went wrong?") as HTMLTextAreaElement,
+      send: screen.getByRole("button", { name: "Send report" }) as HTMLButtonElement,
+    };
+  }
+
+  it("Send is in the tab order before anything is written, marked aria-disabled rather than disabled", () => {
+    const { send } = openReport();
+    expect(send.disabled, "a disabled Send is skipped by Tab").toBe(false);
+    expect(send.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("pressing Send with nothing written says why, from a region already there, and puts focus on the field", () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const { field, send } = openReport();
+    const alerts = [...document.querySelectorAll("dialog [role='alert']")];
+    expect(alerts.length, "no alert region in the dialog before the press").toBeGreaterThan(0);
+
+    send.focus();
+    fireEvent.click(send);
+
+    expect(fetchMock, "an empty report went out").not.toHaveBeenCalled();
+    const said = alerts.find((a) => a.textContent === "Write what went wrong first.");
+    expect(said, "the refusal was not said, or not from a region that was already there").toBeTruthy();
+    expect(document.activeElement).toBe(field);
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(field.getAttribute("aria-describedby")).toBe(said!.id);
+
+    // Writing answers it: the refusal goes and Send is live.
+    fireEvent.change(field, { target: { value: "The send button vanished." } });
+    expect(field.hasAttribute("aria-invalid")).toBe(false);
+    expect(send.hasAttribute("aria-disabled")).toBe(false);
+  });
+
+  it("keeps focus on Send while it sends, and a second press sends nothing more", async () => {
+    let release!: (r: Response) => void;
+    const fetchMock = vi.fn(() => new Promise<Response>((r) => (release = r)));
+    vi.stubGlobal("fetch", fetchMock);
+    const { field, send } = openReport();
+    fireEvent.change(field, { target: { value: "The send button vanished." } });
+
+    send.focus();
+    fireEvent.click(send);
+    await vi.waitFor(() => expect(send.textContent).toBe("Sending…"));
+    expect(send.disabled, "a disabled button gives its focus away").toBe(false);
+    expect(send.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(send);
+
+    fireEvent.click(send);
+    expect(fetchMock, "a press mid-send sent the report twice").toHaveBeenCalledTimes(1);
+
+    release(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Done"));
+  });
+
+  it("an aria-disabled .stg-button looks like a disabled one, and does not glow on hover", () => {
+    const css = readFileSync(join(process.cwd(), "app/globals.css"), "utf8");
+    expect(css).toMatch(/\.stg-button:disabled,\s*\.stg-button\[aria-disabled="true"\]\s*\{[^}]*opacity:\s*0\.5/);
+    expect(css).toMatch(/\.stg-button:hover:not\(:disabled, \[aria-disabled="true"\]\)/);
   });
 });

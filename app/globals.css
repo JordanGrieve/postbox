@@ -1237,7 +1237,7 @@ summary:focus-visible,
   color: var(--text);
 }
 
-.stg-button--secondary:hover:not(:disabled) {
+.stg-button--secondary:hover:not(:disabled, [aria-disabled="true"]) {
   /* No glow: the glow is the primary's, and two glowing buttons side by side
      say the choice is between two equally-weighted things. */
   box-shadow: none;
@@ -1265,7 +1265,7 @@ summary:focus-visible,
   color: var(--pdf-fg);
 }
 
-.stg-button--danger:hover:not(:disabled) {
+.stg-button--danger:hover:not(:disabled, [aria-disabled="true"]) {
   box-shadow: none;
   border-color: var(--pdf-fg);
 }
@@ -1279,11 +1279,16 @@ summary:focus-visible,
   font-size: 0.875rem;
 }
 
-.stg-button:hover:not(:disabled) {
+.stg-button:hover:not(:disabled, [aria-disabled="true"]) {
   box-shadow: 0 4px 14px var(--glow);
 }
 
-.stg-button:disabled {
+/* aria-disabled looks the same as disabled. It is how a busy or not-yet
+   button keeps its keyboard focus and its place in the tab order
+   (ENGINEERING §6; Report a bug's Send, 2 Dec 2026), and until then an
+   aria-disabled .stg-button looked pressable. */
+.stg-button:disabled,
+.stg-button[aria-disabled="true"] {
   cursor: default;
   opacity: 0.5;
 }
