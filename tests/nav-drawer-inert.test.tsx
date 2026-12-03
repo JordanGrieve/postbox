@@ -274,7 +274,7 @@ describe("closing the drawer", () => {
     expect(nav().onclick, "the closed nav carries a click handler").toBeNull();
     fireEvent.click(burger());
     expect(nav().onclick, "the open drawer carries a click handler").toBeNull();
-    expect(nav().querySelector(".pbm-brand")!.onclick).toBeNull();
+    expect(nav().querySelector<HTMLElement>(".pbm-brand")!.onclick).toBeNull();
   });
 
   it("leaves an element that was already inert alone", () => {
