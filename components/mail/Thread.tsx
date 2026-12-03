@@ -140,19 +140,21 @@ export default function Thread({
       setNotice(`Your unsent reply from ${formatKeptTime(savedAt)} is back in the box.`);
     },
     onReconnect: () => {
-      // The offline refusal no longer applies; the text is still in the box.
-      // Any other refusal (a paused workspace) still does, and stays.
-      setNotice(
-        failedOffline
-          ? "You’re back online. Check the conversation for your reply before sending it again."
-          : replyText.trim()
-            ? "You’re back online. Your reply is ready to send."
-            : "You’re back online.",
-      );
+      // A send that failed offline may still have gone. Being back online
+      // does not settle that, so it stays an error, which no notice and no
+      // later reconnect replaces, until the person sends again (CodeRabbit
+      // on #56: it was a notice, and the next reconnect said "ready to send").
+      // Any other refusal (a paused workspace) still applies, and stays too.
       if (failedOffline) {
-        setError(null);
         setFailedOffline(false);
+        setError(
+          "You’re back online. We couldn’t tell whether your reply was sent. Check the conversation for it before sending again.",
+        );
+        return;
       }
+      setNotice(
+        replyText.trim() ? "You’re back online. Your reply is ready to send." : "You’re back online.",
+      );
     },
   });
   const deciding = local.conflict !== null;

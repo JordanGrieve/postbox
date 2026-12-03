@@ -268,9 +268,59 @@ describe("offline, then online", () => {
       window.dispatchEvent(new Event("online"));
     });
     expect(said("alert", /offline/)).toBeUndefined();
-    expect(said("status", /back online\. Check the conversation for your reply before sending it again/)).toBeTruthy();
+    expect(
+      said("alert", /back online\. We couldn’t tell whether your reply was sent\. Check the conversation for it before sending again/),
+    ).toBeTruthy();
     // Nothing went out by itself: one attempt, the one that was pressed.
     expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+  });
+
+  /*
+    CodeRabbit on #56: the first reconnect said to check the conversation,
+    and forgot why. A second drop and return then said "Your reply is ready
+    to send" about a reply that may already have reached the customer, and
+    any other notice could replace the warning the same way.
+  */
+  it("keeps saying to check the conversation, across reconnects and notices, until another send", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      throw new TypeError("Failed to fetch");
+    }));
+    const { rerender } = show();
+    fireEvent.change(box(), { target: { value: "Yes, Saturdays." } });
+    online = false;
+    act(() => {
+      window.dispatchEvent(new Event("offline"));
+    });
+    fireEvent.click(send());
+    await vi.waitFor(() => expect(said("alert", /couldn’t tell whether your reply was sent/)).toBeTruthy());
+
+    const reconnect = () => {
+      online = false;
+      act(() => {
+        window.dispatchEvent(new Event("offline"));
+      });
+      online = true;
+      act(() => {
+        window.dispatchEvent(new Event("online"));
+      });
+    };
+    // Either region, either wording: what matters is that it is still said.
+    const check = /Check the conversation for (it|your reply) before sending/;
+    const warned = () => said("alert", check) ?? said("status", check);
+    reconnect();
+    expect(warned()).toBeTruthy();
+    reconnect();
+    expect(warned(), "a second reconnect took the warning away").toBeTruthy();
+    expect(said("status", /ready to send/)).toBeUndefined();
+    // The customer writes again: that is announced elsewhere, never instead.
+    rerender(thread([FIRST, SECOND]));
+    expect(warned(), "a new message took the warning away").toBeTruthy();
+
+    // Another attempt is the person deciding: the warning goes with it.
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ emailSent: true }), { status: 201 })));
+    fireEvent.click(send());
+    await vi.waitFor(() => expect(said("status", /Reply sent/)).toBeTruthy());
+    expect(warned()).toBeUndefined();
   });
 
   it("online, no answer does not claim the reply was not sent", async () => {
