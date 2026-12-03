@@ -15,7 +15,10 @@ if (!connectionString) {
 /**
  * Refuse to connect to an undeclared database from a developer's machine.
  *
- * On Vercel this is a no-op — production is what should be connected there.
+ * On a Vercel production deployment it allows production, which is what
+ * should be connected there. Any other Vercel deployment (staging) must
+ * declare DATABASE_ENV=staging or development, or it is refused (since
+ * 2 Dec 2026, when Preview stopped sharing production's DATABASE_URL).
  * Locally it demands that .env.local say which database it points at, because
  * until now it silently pointed at production and every dev server, seed
  * script and ad-hoc query ran against a live client's customer records.

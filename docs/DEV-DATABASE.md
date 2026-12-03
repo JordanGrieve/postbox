@@ -210,7 +210,8 @@ into a default and puts you back exactly where this started.
 | `npm run db:migrate`, `db:push`, `db:studio` | ✅ | `drizzle.config.ts` repeats the check — drizzle-kit doesn't import `db/index.ts` and connects on its own |
 | `npm run db:local:migrate` | ✅ | The same `drizzle.config.ts` check, after a preload that refuses any database but the Docker one |
 | `npm run db:generate` | — not guarded | It diffs schema files and writes SQL without ever opening a connection. Guarding it would be a false positive, and a false positive teaches you to type the production override for harmless commands until it stops meaning anything |
-| Production on Vercel | ✅ allowed | `VERCEL=1` or `VERCEL_ENV` is set; production is the correct database there |
+| Production on Vercel | ✅ allowed | `VERCEL_ENV=production` (or `VERCEL=1` alone); production is the correct database there |
+| Staging (any non-production Vercel deployment) | ✅ only when declared | `VERCEL_ENV` is set but not `production`: `DATABASE_ENV` must be `staging` or `development`, or it is refused. `ALLOW_PRODUCTION_DB` does not apply on Vercel. Since 2 Dec 2026, when Preview stopped sharing production's `DATABASE_URL` |
 | `psql`, the Neon SQL editor, a GUI client | ❌ | Nothing in this repo can guard a tool that doesn't run this code |
 
 `db:push` is the sharp one. It diffs the schema and applies the difference
