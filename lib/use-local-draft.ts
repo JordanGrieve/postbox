@@ -64,6 +64,12 @@ import {
  * nobody (components/LiveRegion.tsx). It also keeps the server render and
  * hydration identical, because the server never has a draft.
  *
+ * ── TYPING BEFORE THE LOOKUP ──
+ * That one render is a window in which the editor is on screen and the kept
+ * draft has not been looked at. `checking` is true for it, when a draft is
+ * kept for this record, and the editor takes no typing until it is false:
+ * see where `checking` is computed below.
+ *
  * ── useSyncExternalStore AND RENDER-TIME ADJUSTMENT, NOT EFFECTS ──
  * localStorage is an external store, read the way TrialBannerDismiss and
  * OnboardingDismiss read it. Putting a draft back is the adjust-during-render
@@ -450,6 +456,11 @@ export type LocalDraft<T> = {
   online: boolean;
   /** Whether unsaved work is being kept on this device right now. */
   keeping: boolean;
+  /**
+   * True while a draft kept for this record is still to be looked at (see
+   * "TYPING BEFORE THE LOOKUP"). The editor takes no typing meanwhile.
+   */
+  checking: boolean;
   /** A kept draft written against a version the server no longer holds. */
   conflict: { value: T; savedAt: number } | null;
   /** Put the conflicting draft into the editor. */
@@ -514,6 +525,16 @@ export function useLocalDraft<T>(o: LocalDraftOptions<T>): LocalDraft<T> {
       conflict = { value: found.value, savedAt: found.savedAt };
     }
   }
+  // Typing before that decision was lost to it: a restore one render later
+  // put the kept draft over whatever had been typed, without asking
+  // (CodeRabbit on #56, 3 Dec 2026). So the editor takes no typing until it
+  // is made, but only while there IS something to decide, read from the live
+  // store, which is current now: a record with nothing kept is editable at
+  // once, and so is the new key a first save moves an editor to while
+  // somebody is still typing. Unknown (the server and hydration) counts as
+  // something. A conflict asks instead, and the editor is read-only for that.
+  const checking =
+    watching && conflict === null && (live === undefined || (live !== null && live.raw !== null));
 
   // Mirror the editor into storage — only once this key is settled, so a
   // draft waiting to be restored or chosen is never overwritten by the empty
@@ -581,6 +602,7 @@ export function useLocalDraft<T>(o: LocalDraftOptions<T>): LocalDraft<T> {
   return {
     online,
     keeping: storageKey !== null && canWrite && !sealed,
+    checking,
     conflict,
     keepLocal: () => {
       if (conflict === null || storageKey === null) return;

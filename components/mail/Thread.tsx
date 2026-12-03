@@ -559,8 +559,10 @@ export default function Thread({
               value={replyText}
               placeholder="Write your reply…"
               // Until the kept reply is put back or thrown away: typing first
-              // would be the text "Put my reply back" then replaced.
-              readOnly={deciding}
+              // would be the text "Put my reply back" then replaced. And
+              // until it has been looked for, when one is kept: typing first
+              // would be the text it is put back over (lib/use-local-draft.ts).
+              readOnly={deciding || local.checking}
               aria-describedby={error ? `pbm-reply-error-${ticket.id}` : undefined}
               onChange={(e) => {
                 setReplyText(e.target.value);

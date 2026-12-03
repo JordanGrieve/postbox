@@ -73,5 +73,12 @@ describe("pages that render a draft-keeping editor", () => {
         expect(tag, `${file} renders <${name}> without draftScope`).toMatch(/\sdraftScope=\{(?!null\})/);
       }
     });
+
+    // The hook cannot stop typing itself: an editor that never reads
+    // `checking` takes keystrokes a restore then replaces (3 Dec 2026,
+    // tests/local-draft-lookup.test.tsx).
+    it(`<${name}> takes no typing while a kept draft is being looked for`, () => {
+      expect(sources.get(home), `${home} never reads the hook's checking`).toMatch(/\.checking\b/);
+    });
   }
 });

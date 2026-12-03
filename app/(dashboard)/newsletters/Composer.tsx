@@ -472,6 +472,11 @@ export default function Composer({
           : { kind: "error", message: counted.result.message };
 
   function patch(next: Partial<Draft>) {
+    // Every edit comes through here. None is taken while kept changes are
+    // still to be looked for: the restore would put them over it
+    // (lib/use-local-draft.ts). Ignored rather than disabling the fields,
+    // which would take the keyboard focus away for that render.
+    if (local.checking) return;
     setDraft((d) => ({ ...d, ...next }));
     setDirty(true);
     setSaved(false);
