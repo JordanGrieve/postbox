@@ -504,6 +504,8 @@ type Origin =
   | { kind: "data" };
 
 const DATA: Origin = { kind: "data" };
+/** What a value is taken to be once following it has gone MAX_DEPTH hops: work, never data. */
+const TOO_DEEP: Id = "?#too many hops to follow";
 
 interface Root {
   id: ts.Identifier | null;
@@ -573,7 +575,8 @@ function valueLeaves(e: ts.Expression): ts.Expression[] {
 function valueOrigin(ctx: FileCtx, expr: ts.Expression, depth: number): Origin {
   const root = rootOf(expr);
   if (root.dynamic !== undefined) return { kind: "code", id: `${moduleId(root.dynamic, ctx.path)}#import()`, viaCall: true };
-  if (depth > MAX_DEPTH) return DATA;
+  // Fail closed: a chain too long to follow could end anywhere.
+  if (depth > MAX_DEPTH) return { kind: "code", id: TOO_DEEP, viaCall: false, mixed: true };
   if (root.id) {
     const inner = originOf(ctx, root.id, depth + 1);
     return inner.kind === "code" ? { ...inner, viaCall: inner.viaCall || root.viaCall } : inner;
@@ -1730,6 +1733,19 @@ describe("the detector", () => {
         return json({ ok: true });
       }`);
     expect(result.GET).toEqual(["line 8: lib/data#deleteWorkspace runs before any guard has passed"]);
+  });
+
+  it("counts a value it gives up following as work, not as data", () => {
+    const aliases = Array.from({ length: 12 }, (_, i) => `const a${i + 1} = a${i};`).join(" ");
+    const result = check(`${IMPORTS}
+      export async function GET() {
+        const a0 = deleteWorkspace; ${aliases}
+        await a12(1);
+        const { userId } = await auth();
+        if (!userId) return json({}, { status: 401 });
+        return json({ ok: true });
+      }`);
+    expect(result.GET).toEqual([`line 9: ${TOO_DEEP} runs before any guard has passed`]);
   });
 
   it("treats a Stripe client as harmless only until a method on it is called", () => {
