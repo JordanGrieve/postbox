@@ -1,7 +1,8 @@
-import { neon } from "@neondatabase/serverless";
+import { neon, neonConfig } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-http";
 import * as schema from "./schema";
 import { assertDatabaseIsSafe } from "./guard";
+import { pointAtLocalProxy } from "./local-proxy";
 
 const connectionString = process.env.DATABASE_URL;
 
@@ -30,6 +31,15 @@ assertDatabaseIsSafe({
   allowProduction: process.env.ALLOW_PRODUCTION_DB,
   databaseUrl: connectionString,
 });
+
+/**
+ * The Docker database (docker-compose.yml) only: its connection string names
+ * db.localtest.me, and the driver is sent to the proxy on this machine. Any
+ * other URL, production's included, assigns nothing and leaves the driver's
+ * defaults as they were. After the guard, so it only routes a connection
+ * the guard has already allowed. See ./local-proxy.ts.
+ */
+pointAtLocalProxy(neonConfig, connectionString);
 
 const sql = neon(connectionString);
 
