@@ -195,6 +195,26 @@ export default function Thread({
     replyRef.current = replyText;
     keepingRef.current = local.keeping;
   });
+  /**
+   * The reply as it went, while its send waits for an answer, and whether
+   * every edit since only added to its end. Only then is the part that went
+   * taken out of the box once it is sent: "Yes" sent, then "Yesterday works"
+   * pasted over it, left "terday works" (CodeRabbit on #56).
+   */
+  const inFlightRef = useRef<{ sent: string; appendOnly: boolean } | null>(null);
+  /** Where the next edit starts, as the browser said before making it. */
+  const editStartRef = useRef<number | null>(null);
+  useEffect(() => {
+    const box = inputRef.current;
+    if (!box) return;
+    // Before every edit (typing, paste, cut, drop, a phone keyboard's own
+    // input), with the selection it will replace still in place.
+    const note = () => {
+      editStartRef.current = box.selectionStart;
+    };
+    box.addEventListener("beforeinput", note);
+    return () => box.removeEventListener("beforeinput", note);
+  }, []);
   /** The choice's buttons remove themselves; focus goes to the box (2.4.3). */
   function focusBox() {
     requestAnimationFrame(() => inputRef.current?.focus());
@@ -331,6 +351,8 @@ export default function Thread({
     setError(null);
     setNotice(null);
     setFailedOffline(false);
+    const flight = { sent: typed, appendOnly: true };
+    inFlightRef.current = flight;
     /*
       A dropped connection REJECTS. Until 28 Nov 2026 there was no try here,
       so it threw past setSending(false) and the button said "Sending…" for
@@ -362,6 +384,7 @@ export default function Thread({
       data = null;
     } finally {
       setSending(false);
+      inFlightRef.current = null;
     }
     if (!data) {
       /*
@@ -405,13 +428,20 @@ export default function Thread({
     // Sent. The box empties, and that is what removes the kept copy — except
     // for anything typed while it went, which was emptied too until the
     // 2 Dec review. A PS added after the sent text stays, without the part
-    // that went; anything else stays whole and is said to be unsent.
+    // that went. After any other edit the box stays whole, and is said to
+    // be able to hold words that went: a matching start is not enough, since
+    // "Yesterday works" pasted over "Yes" starts with it (CodeRabbit on #56).
     const now = replyRef.current;
-    const rest =
-      now === typed ? "" : now.startsWith(typed) ? now.slice(typed.length).trimStart() : now;
+    const appended = flight.appendOnly && now.startsWith(typed);
+    const rest = now === typed ? "" : appended ? now.slice(typed.length).trimStart() : now;
     setReplyText(rest);
     if (rest === "" && inputRef.current) inputRef.current.style.height = "auto";
-    const unsentNote = rest === "" ? "" : " What’s in the box now was typed while it sent, and hasn’t been sent.";
+    const unsentNote =
+      rest === ""
+        ? ""
+        : appended
+          ? " What’s in the box now was typed while it sent, and hasn’t been sent."
+          : " What’s in the box now was changed while it sent, and may include words that were already sent.";
     // The refresh brings the reply into the transcript; follow it there.
     justSentRef.current = true;
     if (data.emailSent === false) {
@@ -604,7 +634,18 @@ export default function Thread({
               readOnly={deciding || local.checking}
               aria-describedby={alertText ? `pbm-reply-error-${ticket.id}` : undefined}
               onChange={(e) => {
-                setReplyText(e.target.value);
+                const next = e.target.value;
+                const flight = inFlightRef.current;
+                if (flight?.appendOnly) {
+                  // Where this edit began: where the browser said it would,
+                  // or the first character it changed, whichever is earlier.
+                  // Anywhere before the end of what went is not an addition.
+                  let same = 0;
+                  while (same < replyText.length && same < next.length && replyText[same] === next[same]) same += 1;
+                  if (Math.min(same, editStartRef.current ?? same) < flight.sent.length) flight.appendOnly = false;
+                }
+                editStartRef.current = null;
+                setReplyText(next);
                 e.target.style.height = "auto";
                 e.target.style.height = `${Math.min(Math.max(e.target.scrollHeight, 72), 200)}px`;
               }}

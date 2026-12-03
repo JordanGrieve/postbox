@@ -246,6 +246,75 @@ describe("typing while it sends", () => {
     expect(said("status", /typed while it sent, and hasn’t been sent/)).toBeTruthy();
     expect(kept()?.value).toBe("PS the van is blue.");
   });
+
+  /*
+    CodeRabbit on #56: the part that went was taken out whenever the box
+    still started with it. "Yes" sent, then "Yesterday works" pasted over it,
+    left "terday works"; and an edit near the start kept words that went
+    while saying none of it had been sent.
+  */
+  const appendedNote = /^Reply sent\. This conversation is now in Done\. What’s in the box now was typed while it sent, and hasn’t been sent\.$/;
+  const changedNote = /^Reply sent\. This conversation is now in Done\. What’s in the box now was changed while it sent, and may include words that were already sent\.$/;
+
+  /**
+   * Sends `sent`, makes each edit while it goes, and returns what is said
+   * once it has gone. An edit with a selection comes as a browser makes it:
+   * beforeinput with that selection in place, then the change. One with
+   * none comes as from a keyboard that sends no beforeinput.
+   */
+  async function editWhileSending(
+    sent: string,
+    edits: [next: string, selection: [number, number] | null][],
+  ): Promise<string> {
+    let answer!: (r: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((r) => (answer = r))));
+    show();
+    fireEvent.change(box(), { target: { value: sent } });
+    fireEvent.click(send());
+    await vi.waitFor(() => expect(send().textContent).toContain("Sending…"));
+    for (const [next, selection] of edits) {
+      if (selection) {
+        box().setSelectionRange(...selection);
+        fireEvent(box(), new InputEvent("beforeinput", { bubbles: true, cancelable: true }));
+      }
+      fireEvent.change(box(), { target: { value: next } });
+    }
+    await act(async () => {
+      answer(new Response(JSON.stringify(SENT), { status: 201 }));
+    });
+    const notice = await vi.waitFor(() => {
+      const found = said("status", /Reply sent/);
+      expect(found).toBeTruthy();
+      return found;
+    });
+    return notice?.textContent ?? "";
+  }
+
+  it("keeps a reply pasted over the one that went whole, though it starts the same", async () => {
+    expect(await editWhileSending("Yes", [["Yesterday works", [0, 3]]])).toMatch(changedNote);
+    expect(box().value).toBe("Yesterday works");
+    expect(kept()?.value).toBe("Yesterday works");
+  });
+
+  it("keeps it whole when the end of what went was rubbed out and typed over", async () => {
+    // With no beforeinput, the first character each edit changed is what
+    // shows the "s" of "Yes" went before "sterday works" was typed.
+    expect(await editWhileSending("Yes", [["Ye", null], ["Yesterday works", null]])).toMatch(changedNote);
+    expect(box().value).toBe("Yesterday works");
+  });
+
+  it("keeps the box whole after an edit near the start, and does not call it unsent", async () => {
+    expect(await editWhileSending("Yes, Saturdays.", [["Oh, Yes, Saturdays.", [0, 0]]])).toMatch(changedNote);
+    expect(box().value).toBe("Oh, Yes, Saturdays.");
+  });
+
+  it("still takes out the part that went when the edit was typed at its end", async () => {
+    const sent = "Yes, Saturdays.";
+    expect(
+      await editWhileSending(sent, [[`${sent} PS the van is blue.`, [sent.length, sent.length]]]),
+    ).toMatch(appendedNote);
+    expect(box().value).toBe("PS the van is blue.");
+  });
 });
 
 describe("offline, then online", () => {
