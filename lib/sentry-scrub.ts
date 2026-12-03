@@ -103,8 +103,16 @@ export function scrubUrl(value: string): string {
  * start anywhere took 19 s on 200 kB, and one bounded at 64 characters before
  * the @ still took 0.2 s on letters beyond ASCII). Labels stay bounded at the
  * RFC's 63. No lookbehind: this file runs in the browser too.
+ *
+ * Percent-encoded too, since a later review that day: a query built with
+ * URLSearchParams writes the @ as %40, and a URL carried inside another
+ * one's query (a sign-in's redirect) as %2540. "?login_hint=jane%40example.com"
+ * went whole, because no parameter list can name every field an address
+ * travels in. So the @ may be either, and a domain label may hold % for the
+ * encoded letters beyond ASCII ("b%C3%BCcher.de"). The local part already
+ * could. The ending stays letters only, so "%26x%3D1" after it is kept.
  */
-const EMAIL = /(^|[^\p{L}\p{M}\p{N}.!#$%&'*+=^_`{|}~’-])[\p{L}\p{M}\p{N}.!#$%&'*+=^_`{|}~’-]+@[\p{L}\p{M}\p{N}-]{1,63}(?:\.[\p{L}\p{M}\p{N}-]{1,63})*\.[\p{L}\p{M}]{2,63}/gu;
+const EMAIL = /(^|[^\p{L}\p{M}\p{N}.!#$%&'*+=^_`{|}~’-])[\p{L}\p{M}\p{N}.!#$%&'*+=^_`{|}~’-]+(?:@|%(?:25)?40)[\p{L}\p{M}\p{N}%-]{1,63}(?:\.[\p{L}\p{M}\p{N}%-]{1,63})*\.[\p{L}\p{M}]{2,63}/gu;
 const QUERY_PARAMS = /(Failed query: [\s\S]*?\nparams: )[\s\S]*/g;
 
 /** scrubUrl, then a failed query's values and every email address. */

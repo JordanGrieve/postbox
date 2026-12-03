@@ -127,6 +127,22 @@ describe("scrubText", () => {
     expect(scrubText("/newsletters/write?login_hint=jane.doe@example.com")).toBe("/newsletters/write?[email]");
   });
 
+  it("takes out an address percent-encoded in a URL's query, and leaves the path", () => {
+    // URLSearchParams writes the @ as %40; a URL inside another's query
+    // (a sign-in's redirect) carries it as %2540 (CodeRabbit on #56).
+    for (const [raw, want] of [
+      ["/newsletters/write?login_hint=jane.doe%40example.com", "/newsletters/write?[email]"],
+      ["/newsletters/write?login_hint=jane.doe%40example.com&x=1", "/newsletters/write?[email]&x=1"],
+      ["/sign-in?redirect=%2Fs%2Fcheck%3Fe%3Djane.doe%2540example.com", "/sign-in?[email]"],
+      ["/inbox?to=j%C3%BCrgen%40b%C3%BCcher.de", "/inbox?[email]"],
+      ["/inbox?to=jane%2Border%40example.co.uk%26x%3D1", "/inbox?[email]%26x%3D1"],
+    ]) {
+      expect(scrubText(raw), raw).toBe(want);
+    }
+    // Not an address: no ending of letters after the encoded @.
+    for (const keep of ["/api?pkg=next%4016.0.1", "/api?a=%40%40%40"]) expect(scrubText(keep)).toBe(keep);
+  });
+
   it("leaves package versions, scoped paths and ticket routes alone", () => {
     for (const keep of ["next@16.0.1", "node_modules/@sentry/core/build", "/api/tickets/41/reply"]) {
       expect(scrubText(keep)).toBe(keep);
@@ -160,6 +176,12 @@ describe("scrubText", () => {
       "=".repeat(200_000),
       `${"{|}~&!#".repeat(30_000)}@x`,
       "=@".repeat(100_000),
+      // The encoded @, alone, repeated, double-encoded, and before a domain
+      // of labels with % in them and no valid ending.
+      "%40".repeat(70_000),
+      "%2540".repeat(40_000),
+      "%25".repeat(70_000),
+      `jane%40${"b%C3.".repeat(50_000)}1`,
     ];
     for (const run of runs) {
       const started = performance.now();
@@ -768,6 +790,35 @@ describe("what a console line sends", () => {
       Sentry.captureException(err, { mechanism: { type: "auto.function.nextjs.on_request_error", handled: false } });
     });
     expect(events.map((event) => event.tags?.log_area).sort()).toEqual(["tickets", "usage"]);
+  });
+});
+
+describe("what a URL in an event sends", () => {
+  it("has no address in its query, however it was encoded, and keeps the route", async () => {
+    const path = "/newsletters/write";
+    const queries = [
+      "login_hint=jane.doe%40example.com&x=1",
+      "redirect=%2Fs%2Fcheck%3Fe%3Djane.doe%2540example.com",
+      "to=j%C3%BCrgen%40b%C3%BCcher.de",
+    ];
+    const events = await eventsSentWhile((Sentry) => {
+      for (const query of queries) {
+        const url = `https://postbox.help${path}?${query}`;
+        Sentry.captureEvent({ message: `GET ${url} failed`, request: { url, query_string: query } });
+        Sentry.captureException(new Error(`fetch failed: GET ${url}`));
+      }
+    });
+    expect(events).toHaveLength(queries.length * 2);
+    // Everything sent but the source lines the SDK reads around each frame,
+    // which are this file's own literals.
+    const source = new Set(["pre_context", "context_line", "post_context"]);
+    const sent = JSON.stringify(events, (key, field: unknown) => (source.has(key) ? undefined : field));
+    for (const secret of ["jane", "rgen", "cher.de", "example.com"]) expect(sent, secret).not.toContain(secret);
+    const kept = `https://postbox.help${path}?[email]&x=1`;
+    const message = events.find((event) => event.message === `GET ${kept} failed`);
+    expect(message?.request).toMatchObject({ url: kept, query_string: "[email]&x=1" });
+    const values = events.flatMap((event) => event.exception?.values ?? []).map((value) => value.value);
+    expect(values).toContain(`fetch failed: GET ${kept}`);
   });
 });
 
