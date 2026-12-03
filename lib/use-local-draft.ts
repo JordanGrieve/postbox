@@ -44,9 +44,10 @@ import {
  * and people), sitting in a browser that may be shared. So: it is keyed to
  * the signed-in user as well as the workspace, and a different user's drafts
  * are deleted the first time an editor mounts for somebody else; it expires
- * after LOCAL_DRAFT_TTL_DAYS; and `clearLocalDrafts()` empties the lot.
- * components/AuditedSignOutButton.tsx, the only way to sign out, calls it
- * before Clerk's sign-out (3 Dec 2026; tests/sign-out-clears-drafts.test.tsx).
+ * after LOCAL_DRAFT_TTL_DAYS; and `clearLocalDrafts()` empties the lot, and
+ * stops the editors open at the time from writing again (see "Signing out").
+ * components/AuditedSignOutButton.tsx, the only way to sign out, runs Clerk's
+ * sign-out through it (3 Dec 2026; tests/sign-out-clears-drafts.test.tsx).
  * A session that ends WITHOUT that button (expiry, revocation, a closed
  * browser) still leaves them until they expire or somebody else opens an
  * editor on that browser.
@@ -256,9 +257,55 @@ function holds(key: string, value: unknown): boolean {
   }
 }
 
-/** Forget every draft on this device. For sign-out. */
-export function clearLocalDrafts(): void {
+// ── Signing out ──────────────────────────────────────────────────
+// Clearing was not enough on its own (3 Dec 2026 review). An editor still on
+// screen writes again on its next change, and one did: a reply that finished
+// sending after the clear left what was typed while it went (Thread.tsx keeps
+// that) back in storage, for the next person at the machine. So a clear also
+// SEALS: no editor that was open when it ran writes again, and none opened
+// while the sign-out is under way writes at all. Other tabs hear of it
+// through a storage event and seal theirs.
+//
+// Clerk signs out without reloading the page, so this module outlives the
+// session. Hence editors, not users: one opened AFTER the sign-out is over
+// belongs to a new sign-in, the same person's or anybody's, and keeps drafts
+// as usual.
+
+/** Bumped by every clear. An editor born under an older one is sealed. */
+let clearEpoch = 0;
+/** True while a sign-out started by clearLocalDrafts is under way. */
+let signingOut = false;
+/** Born during a sign-out: sealed whatever the epoch. */
+const SEALED = -1;
+/** Not under LOCAL_DRAFT_PREFIX: it is a signal, never a draft. */
+const CLEARED_SIGNAL = "pb:drafts-cleared";
+
+function sealOpenEditors(): void {
+  clearEpoch++;
+}
+
+/**
+ * Forget every draft on this device, and keep none from the editors open
+ * now. For sign-out: given the sign-out itself, no editor that opens while
+ * it runs keeps anything either. Every storage error is swallowed, so it
+ * cannot stop anyone signing out.
+ */
+export async function clearLocalDrafts(whileSigningOut?: () => Promise<unknown>): Promise<void> {
+  sealOpenEditors();
   for (const key of draftKeys()) removeKept(key);
+  try {
+    window.localStorage.setItem(CLEARED_SIGNAL, String(Date.now()));
+    window.localStorage.removeItem(CLEARED_SIGNAL);
+  } catch {
+    // Other tabs go unsealed; this one is not.
+  }
+  if (!whileSigningOut) return;
+  signingOut = true;
+  try {
+    await whileSigningOut();
+  } finally {
+    signingOut = false;
+  }
 }
 
 /**
@@ -447,8 +494,19 @@ export function useLocalDraft<T>(o: LocalDraftOptions<T>): LocalDraft<T> {
   // last one this editor managed to write, and still its to remove.
   const isSettled = storageKey !== null && settled === storageKey;
   const wrote = useRef<{ key: string; raw: string } | null>(null);
+  /** The clear this editor opened under; see "Signing out". Before the mirror. */
+  const born = useRef<number | null>(null);
+  useEffect(() => {
+    born.current = signingOut ? SEALED : clearEpoch;
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === CLEARED_SIGNAL && e.newValue !== null) sealOpenEditors();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
   const mirror = useEffectEvent((key: string, user: string) => {
     if (o.unsaved) {
+      if (signingOut || born.current !== clearEpoch) return;
       const raw = writeKept(key, {
         v: 1,
         user,

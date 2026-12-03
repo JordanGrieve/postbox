@@ -1,7 +1,16 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { LOCAL_DRAFT_PREFIX } from "../lib/use-local-draft";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
+import {
+  LOCAL_DRAFT_PREFIX,
+  localDraftKey,
+  useLocalDraft,
+  type DraftScope,
+} from "../lib/use-local-draft";
+import Thread from "../components/mail/Thread";
+import type { ContactCard } from "../components/mail/types";
+import type { MessageDTO, TicketDTO } from "../lib/serialize";
 
 /**
  * Signing out clears the unsent text kept on this device (3 Dec 2026).
@@ -14,11 +23,48 @@ import { LOCAL_DRAFT_PREFIX } from "../lib/use-local-draft";
 
 const signOut = vi.fn<(opts: { redirectUrl: string }) => Promise<void>>();
 vi.mock("@clerk/nextjs", () => ({ useClerk: () => ({ signOut }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  usePathname: () => "/inbox",
+}));
+vi.mock("@/lib/use-inbox-live", () => ({ useInboxLive: () => undefined }));
 
 const { default: AuditedSignOutButton } = await import("../components/AuditedSignOutButton");
 
 const DRAFT = `${LOCAL_DRAFT_PREFIX}ws1:user1:reply:42`;
 const OTHER = "pb:onboarding-dismissed";
+
+/*
+  A stand-in store with one method that throws, put on window and taken off
+  again. Not vi.spyOn on happy-dom's localStorage: a restored spy stays put
+  (tests/use-local-draft.test.tsx says why), and every later test in this
+  file then ran against a store whose removeItem threw.
+*/
+const ownStorage = Object.getOwnPropertyDescriptor(window, "localStorage");
+function refuse(method: "removeItem" | "key"): { calls: number } {
+  const real = window.localStorage;
+  const seen = { calls: 0 };
+  const stand: Storage = {
+    get length() {
+      return real.length;
+    },
+    key: (i) => real.key(i),
+    getItem: (k) => real.getItem(k),
+    setItem: (k, v) => real.setItem(k, v),
+    removeItem: (k) => real.removeItem(k),
+    clear: () => real.clear(),
+    [method]: () => {
+      seen.calls++;
+      throw new Error("storage disabled");
+    },
+  };
+  Object.defineProperty(window, "localStorage", { configurable: true, value: stand });
+  return seen;
+}
+function restoreStorage() {
+  if (ownStorage) Object.defineProperty(window, "localStorage", ownStorage);
+  else Reflect.deleteProperty(window, "localStorage");
+}
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -29,6 +75,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  restoreStorage();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -61,29 +108,170 @@ describe("signing out", () => {
   */
   it("still signs out when removing a draft throws", async () => {
     window.localStorage.setItem(DRAFT, JSON.stringify({ text: "Dear Margarethe" }));
-    // The instance, not Storage.prototype: happy-dom's localStorage does not
-    // go through the prototype, so a prototype stub is never called.
-    const remove = vi.spyOn(window.localStorage, "removeItem").mockImplementation(() => {
-      throw new Error("storage disabled");
-    });
+    const remove = refuse("removeItem");
 
     render(<AuditedSignOutButton>Log out</AuditedSignOutButton>);
     fireEvent.click(screen.getByRole("button", { name: "Log out" }));
 
     await waitFor(() => expect(signOut).toHaveBeenCalledWith({ redirectUrl: "/" }));
-    expect(remove, "the throwing path was never reached").toHaveBeenCalled();
+    expect(remove.calls, "the throwing path was never reached").toBeGreaterThan(0);
   });
 
   it("still signs out when listing the drafts throws", async () => {
     window.localStorage.setItem(DRAFT, JSON.stringify({ text: "Dear Margarethe" }));
-    const key = vi.spyOn(window.localStorage, "key").mockImplementation(() => {
-      throw new Error("storage disabled");
-    });
+    const key = refuse("key");
 
     render(<AuditedSignOutButton>Log out</AuditedSignOutButton>);
     fireEvent.click(screen.getByRole("button", { name: "Log out" }));
 
     await waitFor(() => expect(signOut).toHaveBeenCalledWith({ redirectUrl: "/" }));
-    expect(key, "the throwing path was never reached").toHaveBeenCalled();
+    expect(key.calls, "the throwing path was never reached").toBeGreaterThan(0);
+  });
+});
+
+/*
+  3 Dec 2026 review: clearing was not enough. A reply still sending when
+  Log out is pressed finishes after the clear, Thread keeps what was typed
+  while it went, and the editor's next write put it back in storage for the
+  next person at the machine. The exact sequence, then the two things the
+  seal must NOT do: Clerk signs out without a reload, so whoever signs in
+  next in the same page — the same person or another — keeps drafts again.
+*/
+describe("a reply that finishes sending after Log out", () => {
+  const scope = { workspaceId: 5, userId: "user_lesleys_agent" } satisfies DraftScope;
+  const ticket = {
+    id: 7,
+    customerName: "Lesley Calder",
+    customerEmail: "lesley@example.com",
+    subject: "Website contact form",
+    status: "open",
+    source: "contact_form",
+    orderId: null,
+  } satisfies Partial<TicketDTO> as TicketDTO;
+  const contact = {
+    name: "Lesley Calder",
+    email: "lesley@example.com",
+    firstSeenIso: null,
+    ticketCount: 3,
+  } satisfies ContactCard;
+  const first = {
+    id: 41,
+    direction: "inbound",
+    body: "Do you deliver on Saturdays?",
+    sentAtIso: "2026-12-02T09:12:00.000Z",
+    deliveryStatus: null,
+  } satisfies MessageDTO;
+  const narrow = {
+    matches: false,
+    media: "(min-width: 1181px)",
+    onchange: null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    dispatchEvent: () => false,
+  } satisfies MediaQueryList;
+  const realMatchMedia = window.matchMedia;
+
+  /** The smallest editor that keeps a draft, for whoever signs in next. */
+  function Box({ who, entity }: { who: DraftScope; entity: string }) {
+    const [text, setText] = useState("");
+    useLocalDraft({
+      scope: who,
+      entity,
+      serverVersion: null,
+      value: text,
+      unsaved: text !== "",
+      parse: (s) => (typeof s === "string" ? s : null),
+      onRestore: setText,
+    });
+    return <textarea aria-label={entity} value={text} onChange={(e) => setText(e.target.value)} />;
+  }
+
+  const drafts = () => Object.keys(window.localStorage).filter((k) => k.startsWith(LOCAL_DRAFT_PREFIX));
+  const typeIn = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+  beforeEach(() => {
+    window.matchMedia = () => narrow;
+  });
+  afterEach(() => {
+    window.matchMedia = realMatchMedia;
+  });
+
+  it("does not write it back, nor keep anything until the sign-out is over — then keeps again", async () => {
+    let answerReply!: (r: Response) => void;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) =>
+        url === "/api/tickets/7/reply"
+          ? new Promise<Response>((r) => (answerReply = r))
+          : Promise.resolve(new Response(null, { status: 204 })),
+      ),
+    );
+    let finishSignOut!: () => void;
+    signOut.mockImplementation(() => new Promise<void>((r) => (finishSignOut = r)));
+
+    render(
+      <>
+        <Thread
+          ticket={ticket}
+          messages={[first]}
+          fromAddress="Open Door Bakery <replies@postbox.help>"
+          contact={contact}
+          notes={[]}
+          addNote={vi.fn()}
+          deleteNote={vi.fn()}
+          backHref="/inbox"
+          draftScope={scope}
+        />
+        <AuditedSignOutButton>Log out</AuditedSignOutButton>
+      </>,
+    );
+    typeIn("Reply to Lesley", "Yes, Saturdays.");
+    fireEvent.click(screen.getByRole("button", { name: /Send/ }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /Send/ }).textContent).toContain("Sending…"));
+    typeIn("Reply to Lesley", "Yes, Saturdays. PS the van is blue.");
+    expect(drafts()).toEqual([localDraftKey(scope, "reply:7")]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+    await waitFor(() => expect(signOut).toHaveBeenCalledWith({ redirectUrl: "/" }));
+    expect(drafts()).toEqual([]);
+
+    // The send succeeds after the clear. Thread keeps the unsent PS in the box…
+    await act(async () => {
+      answerReply(new Response(JSON.stringify({ emailSent: true }), { status: 201 }));
+    });
+    await waitFor(() =>
+      expect((screen.getByLabelText("Reply to Lesley") as HTMLTextAreaElement).value).toBe("PS the van is blue."),
+    );
+    // …and nothing is written back for the person signing out.
+    expect(drafts(), "the editor wrote its draft back after the clear").toEqual([]);
+
+    // Nor by an editor opened while the sign-out is still under way.
+    render(<Box who={scope} entity="reply:8" />);
+    typeIn("reply:8", "Opened mid sign-out");
+    expect(drafts(), "an editor opened during the sign-out kept a draft").toEqual([]);
+
+    await act(async () => {
+      finishSignOut();
+    });
+    // Still nothing from either of those, even now it is over.
+    typeIn("Reply to Lesley", "PS the van is blue and green.");
+    typeIn("reply:8", "Opened mid sign-out, still typing");
+    expect(drafts()).toEqual([]);
+
+    // The next sign-in in this page — the same person, then somebody else —
+    // keeps drafts as usual.
+    cleanup();
+    render(<Box who={scope} entity="reply:9" />);
+    typeIn("reply:9", "Back again");
+    expect(drafts()).toEqual([localDraftKey(scope, "reply:9")]);
+    cleanup();
+    const nextUser = { workspaceId: 5, userId: "user_next_shift" } satisfies DraftScope;
+    render(<Box who={nextUser} entity="reply:10" />);
+    typeIn("reply:10", "Morning all");
+    // (The previous user's draft goes when an editor opens for somebody else.)
+    expect(drafts()).toEqual([localDraftKey(nextUser, "reply:10")]);
   });
 });

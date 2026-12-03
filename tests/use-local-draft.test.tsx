@@ -278,12 +278,38 @@ describe("privacy", () => {
     expect(window.localStorage.getItem(newerTheirs)).toBeNull();
   });
 
-  it("clearLocalDrafts empties every draft and nothing else", () => {
+  it("clearLocalDrafts empties every draft and nothing else", async () => {
     keep(KEY, {});
     keep(localDraftKey({ workspaceId: 4, userId: "user_a" }, "campaign:new"), {});
     window.localStorage.setItem("pb:onboarding-dismissed", "1");
-    clearLocalDrafts();
+    await clearLocalDrafts();
     expect(Object.keys(window.localStorage)).toEqual(["pb:onboarding-dismissed"]);
+  });
+
+  it("an editor open at a clear never writes again, and one opened after it does", async () => {
+    render(<Editor />);
+    await clearLocalDrafts();
+    type("Typed after the clear");
+    expect(stored()).toBeNull();
+    cleanup();
+    render(<Editor />);
+    type("A new sign-in");
+    expect(stored()?.value).toBe("A new sign-in");
+  });
+
+  it("another tab's clear seals the editors open in this one", () => {
+    render(<Editor />);
+    type("Thanks");
+    // What another tab's clearLocalDrafts does to this one: the drafts go,
+    // and the signal arrives as a storage event.
+    window.localStorage.removeItem(KEY);
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: "pb:drafts-cleared", newValue: String(Date.now()) }),
+      );
+    });
+    type("Thanks again");
+    expect(stored()).toBeNull();
   });
 });
 

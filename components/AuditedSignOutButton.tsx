@@ -68,13 +68,13 @@ export default function AuditedSignOutButton({
     // Unsent replies and newsletter text kept on this device
     // (lib/use-local-draft.ts) hold customer data, and the next person at a
     // shared computer is not entitled to them. Cleared before Clerk's
-    // sign-out, which navigates away. clearLocalDrafts swallows every storage
-    // error itself, so it cannot trap anyone here either.
-    clearLocalDrafts();
-
+    // sign-out, which navigates away, and none kept while it runs: a reply
+    // that finishes sending meanwhile must not write itself back. It
+    // swallows every storage error itself, so it cannot trap anyone here.
+    //
     // ClerkProvider sets no afterSignOutUrl, so "/" is stated here rather than
     // left to a default that a later provider change could quietly move.
-    await signOut({ redirectUrl: "/" });
+    await clearLocalDrafts(() => signOut({ redirectUrl: "/" }));
   }
 
   return (
