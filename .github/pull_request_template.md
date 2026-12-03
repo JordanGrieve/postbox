@@ -1,4 +1,6 @@
 <!--
+  The base is `staging`, unless this is the release PR from staging into main.
+
   ENGINEERING.md section 3 says how a PR here is written; section 11 is the
   checklist below. Delete a section that does not apply rather than leaving
   it empty, and never tick a box you did not do: say so under "Not checked".

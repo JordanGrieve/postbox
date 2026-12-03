@@ -1,0 +1,116 @@
+# A disposable Postgres for development and the database suite, reached
+# through the same HTTP driver the product uses on Neon.
+#
+#   npm run db:local:up        start it (returns once a query answers)
+#   npm run db:local:migrate   apply db/migrations to it
+#   npm run db:local:down      stop it; the data is kept
+#   npm run db:local:reset     delete everything and start empty
+#
+# docs/DEV-DATABASE.md says how to point .env.local at it.
+#
+# ── WHY TWO CONTAINERS ──
+# The app never speaks the Postgres wire protocol. It sends each query as an
+# HTTP request (@neondatabase/serverless with drizzle-orm/neon-http), and
+# drizzle-kit opens a WebSocket, so a bare Postgres would answer neither. The
+# second container is Neon's own proxy, built from Neon's source, in front of
+# this Postgres: the request the driver makes here is the request it makes in
+# production. db/local-proxy.ts sends the driver to it, and only when the
+# connection string's host is db.localtest.me.
+#
+# That name is a label, not an address. The proxy reads it from the
+# connection string to find the database; the driver is sent to 127.0.0.1
+# without looking it up, so no DNS or hosts-file entry is needed.
+#
+# ── PINNED ──
+# Both images by digest. The proxy publishes no version tags, only a moving
+# "main", so the digest is the only pin there is. The Postgres major should
+# match the Neon project's (Neon console, project settings); 17 was chosen
+# on 2 Dec 2026 without reading production's, so check it before trusting a
+# version-specific result.
+name: postbox-local-db
+
+services:
+  postgres:
+    image: postgres:17.12-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postbox
+    # No port on the host. Everything goes through the proxy, as it does on
+    # Neon; for psql, use: docker compose exec postgres psql -U postgres postbox
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postbox"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  neon-proxy:
+    # github.com/TimoWilhelm/local-neon-http-proxy at 7c86dc3 (27 Mar 2026):
+    # Neon's proxy, authenticating against the Postgres above, behind a Caddy
+    # that terminates the TLS the proxy insists on.
+    image: ghcr.io/timowilhelm/local-neon-http-proxy:main@sha256:cd2ae14edf2feafbc3330492de5c80506f77274c3bd013154cdef697bdeb768a
+    environment:
+      # Its own bookkeeping table goes in the "postgres" database, so the
+      # app's database holds nothing but the app's schema.
+      PG_CONNECTION_STRING: postgres://postgres:postgres@postgres:5432/postgres
+    ports:
+      # Loopback only: this database has a password everyone knows. That
+      # keeps other machines out, not web pages; see the Caddyfile below.
+      - "127.0.0.1:4444:4444"
+    configs:
+      - source: neon-proxy-caddyfile
+        target: /app/Caddyfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Healthy means a real query came back through the proxy, so
+    # "docker compose up --wait" returns only once the app could connect.
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - --fail
+        - --silent
+        - --output
+        - /dev/null
+        - --header
+        - "Neon-Connection-String: postgres://postgres:postgres@db.localtest.me:4444/postbox"
+        - --header
+        - "Content-Type: application/json"
+        - --data
+        - '{"query":"select 1","params":[]}'
+        - http://localhost:4444/sql
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  db_data:
+
+configs:
+  # ── NO BROWSERS ──
+  # The image's own Caddyfile, plus one rule. Neon's proxy answers every
+  # origin with Access-Control-Allow-Origin: *, so while this stack runs,
+  # any web page open in a browser could send it queries as the superuser
+  # and read the answers (found in review, 2 Dec 2026). A browser always
+  # sends an Origin header on those requests and on a WebSocket; the
+  # driver in Node, drizzle-kit and the healthcheck send none. So a request
+  # that carries one is refused before it reaches the proxy.
+  #
+  # Replacing the file pins it to this image's version of it; read the new
+  # one when the digest above changes.
+  neon-proxy-caddyfile:
+    content: |
+      :4444 {
+        @browser header Origin *
+        respond @browser "The local database proxy does not answer web pages." 403
+        reverse_proxy https://localhost:4445 {
+          transport http {
+            tls_trusted_ca_certs server.pem
+            tls_server_name db.localtest.me
+          }
+          header_up Host db.localtest.me:4445
+        }
+      }

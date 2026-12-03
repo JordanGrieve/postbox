@@ -35,7 +35,7 @@ GitHub Actions.
 | `lib/` | Domain logic, kebab-case, one concern per file. Pure rules (`outbound-gate.ts`) apart from DB writers (`outbound-gate-store.ts`) |
 | `db/` | `schema.ts`, `migrations/`, `guard.ts` (refuses an undeclared database), seed scripts |
 | `tests/` | Flat `<thing>.test.ts(x)`; real SQL in `tests/db/`; stubs in `tests/stubs/`; browser probes in `audit-probes.js` |
-| `scripts/` | Tooling: `check.mjs`, `generate-icons.mjs` |
+| `scripts/` | Tooling: `check.mjs`, `generate-icons.mjs`, and `vercel-build.mjs`, which every Vercel build runs |
 | `.claude/` | Project skills, the `researcher` and `reviewer` agents, and a hook that blocks shell-authored code |
 
 The `project-structure` skill says where a new file goes. Imports point one
@@ -63,17 +63,28 @@ runs it as its own job.
 
 | Branch | On push |
 | --- | --- |
-| `main` | Vercel deploys **production**. **Vercel does not wait for CI**: a red commit on main is live |
-| any other pushed branch | A Vercel **preview**, plus CI on its PR |
-| every Vercel build, previews too | `vercel.json` runs `npm run db:migrate && npm run build`. Migrations apply **before** the new code serves, so they must be additive |
+| `main` | Vercel deploys **production** on the production database, migrating it first. **Vercel does not wait for CI**: a red commit on main is live |
+| `staging` | A Vercel **preview** on the Neon `staging` database (fake data, branched from dev), migrating it first, plus CI. The integrated test environment (DEPLOYMENT.md, "Staging") |
+| any other branch | **No Vercel deploy** (`git.deploymentEnabled` in `vercel.json`). CI on its PR |
 
-**Pushing a branch that contains a migration may apply it to production.**
-The preview build migrates whatever database Preview points at, and no
-separate Preview database is set up yet (DEPLOYMENT.md, "Staging"). Until
-that is confirmed otherwise, push a migration only once it has been checked
-additive with the `schema-change` skill.
+**Only production and staging migrate.** `vercel.json` runs
+`scripts/vercel-build.mjs`: `npm run db:migrate` then `npm run build` for a
+production build and for the `staging` branch's preview, `npm run build`
+alone for anything else. A failed migration fails the deploy. Migrations
+apply **before** the new code serves, so they must be additive: on staging
+when the PR merges into it, on production at the release. A non-production
+Vercel deployment must declare `DATABASE_ENV=staging` or `development`, or
+`db/guard.ts` refuses to connect. Until 2 Dec 2026 every pushed branch
+migrated production.
 
-- **CI** is `.github/workflows/ci.yml`, on every PR and every push to `main`.
+**A branch cut before that still deploys and migrates when pushed.** Vercel
+reads `vercel.json` and `db/guard.ts` from the commit it builds, so a branch
+without this change carries the old build command: its preview runs its
+migrations against the staging database. Merge `origin/staging` into it
+before pushing it.
+
+- **CI** is `.github/workflows/ci.yml`, on every PR whatever its base, and
+  every push to `main` or `staging`.
   - `test-and-build` runs `npm run check`. It is the **required** check;
     never rename it, because branch protection names it.
   - `db-tests` runs the real-SQL suite on a throwaway Neon branch.
@@ -145,12 +156,51 @@ done is stated in the PR. The checklist is §11.
 
 ## 3. Pull requests and merging
 
-- **Never commit to `main`**: it deploys straight to production. Branch from
-  `origin/main` as `claude/<slug>` (agent work), `t3/<slug>` (T3 worktrees)
-  or `chore/<slug>` (tooling and docs).
-- **Check the PR's base is `main`.** A worktree can start from a stale branch,
-  and the PR's base then defaults to it (PR 44 opened against an
-  already-merged branch).
+### The flow (since 2 Dec 2026)
+
+1. **Branch from `origin/staging`** as `claude/<slug>` (agent work),
+   `t3/<slug>` (T3 worktrees) or `chore/<slug>` (tooling and docs).
+2. **PR into `staging`, squash-merged.** Staging then deploys a Vercel
+   preview on the staging database, migrating it first. Test the change
+   there, alongside everything else merged since the last release.
+3. **When Jordan is happy, ONE release PR from `staging` into `main`,**
+   merged with a **merge commit, not a squash**. Main then holds the same
+   commits as staging, so the next release PR shows only what is new.
+   Squashed, main would get a commit staging never has, and every later
+   release PR would carry the earlier changes again. Each merge into main is
+   a production deploy plus about ten minutes of CI, which is why releases
+   are batched.
+4. **The release PR gets two independent reviews before it merges**: two
+   reviewers who did not write the changes, each given only
+   `git diff origin/main...origin/staging` and neither shown the other's
+   findings (the `reviewer` agent plus `code-review` or
+   `pr-review-toolkit:review-pr`; add `security-review` when the release
+   touches auth, input or data).
+
+Nothing else goes into `main`. If a fix ever has to, merge `main` back into
+`staging` straight after, so the next release PR stays clean.
+
+**Branch protection** (GitHub settings, not this repo):
+
+| | `main` | `staging` |
+| --- | --- | --- |
+| Pull request required | yes, 0 approvals | yes, 0 approvals |
+| Required checks | `test-and-build` and `db-tests` | `test-and-build` |
+| Enforced for admins | yes | no |
+| Conversations must be resolved | yes | no |
+| Force-push, deletion | blocked | blocked |
+| Must be up to date before merging | no | no |
+
+"Automatically delete head branches" is on. `staging` survives being the
+head of the release PR because its protection blocks deletion; never lift
+that while auto-delete is on.
+
+- **Never commit to `main` or `staging`.** Main deploys straight to
+  production; staging is what every other change is tested against.
+- **Check the PR's base.** It is `staging`, unless this is the release PR.
+  GitHub offers `main`, the default branch, so pass `--base staging`. A
+  worktree can also start from a stale branch, and the PR's base then
+  defaults to it (PR 44 opened against an already-merged branch).
 - **Commit subjects**: sentence case, no `feat:` prefix, no trailing period,
   about 70 characters at most, saying what changed for the user ("Tablets get
   the burger menu"). The body says why. Agent commits end with their
@@ -162,27 +212,34 @@ done is stated in the PR. The checklist is §11.
 
 **Before opening:**
 
-1. Merge `origin/main` into the branch if it has moved, then run
+1. Merge `origin/staging` into the branch if it has moved, then run
    `npm run check`.
 2. Get the `reviewer` agent's independent pass on `git fetch origin` then
-   `git diff origin/main...HEAD`. Never use a bare `main`: in a worktree the
-   local `main` can be weeks old, and the diff then includes merged PRs. Give
-   the reviewer the diff, not your reasoning.
+   `git diff origin/staging...HEAD`. Never use a bare `staging` or `main`:
+   in a worktree the local copy can be weeks old, and the diff then includes
+   merged PRs. Give the reviewer the diff, not your reasoning.
 3. Wide change: add `pr-review-toolkit:review-pr` or `code-review`.
 4. Auth, input or data: add `security-review`.
 
 **Merging.** Agents merge only when somebody asked for the merge, and only
 when `test-and-build` **and** `db-tests` are green on the current head, every
 review comment (CodeRabbit, reviewer agent, people) is resolved or answered,
-and the branch contains current `main` (protection does not enforce that).
-**Squash-merge**, which gives a ` (#NN)` subject.
+and the branch contains current `staging` (protection does not enforce
+that, and on staging only `test-and-build` is required, so check `db-tests`
+yourself). **Squash-merge** into staging, which gives a ` (#NN)` subject.
+The release PR into main is a **merge commit**, after its two reviews.
 
-**After deploy:** the Vercel production deployment for the merge commit is
-Ready and CI on `main` is green; a migration shows as applied in the build
-log; the changed feature is used once on postbox.help, at phone width too;
-Sentry shows no new issues since the deploy (search it if you have Sentry
-access; otherwise say in the hand-back that someone should look); a cron
-change has its monitor checked.
+**After a merge into staging:** CI on `staging` is green (it runs on every
+push there, and catches two PRs that were green apart and red together);
+the staging preview for the merge commit is Ready, with any migration
+applied in its build log; the change is used once on the staging URL.
+
+**After the release deploys:** the Vercel production deployment for the
+merge commit is Ready and CI on `main` is green; a migration shows as
+applied in the build log; the changed features are used once on
+postbox.help, at phone width too; Sentry shows no new issues since the
+deploy (search it if you have Sentry access; otherwise say in the hand-back
+that someone should look); a cron change has its monitor checked.
 
 ## 4. Code standards (as practised here)
 
