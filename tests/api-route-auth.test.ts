@@ -749,7 +749,8 @@ function fieldRead(node: ts.Node, field: string): ts.PropertyAccessExpression | 
 
 /**
  * The declaration that keeps this call's answer: const x = await guard(),
- * const ok = !!secret && guard(), const userId = (await auth()).userId, or
+ * const ok = !!secret && guard() (a result object only on the right of &&),
+ * const userId = (await auth()).userId, or
  * const limit = opts ? await guard(a, opts) : await guard(a) when BOTH
  * branches are the same guard. `fieldTaken`: the field was read on the way,
  * so the kept value is the answer itself.
@@ -763,6 +764,9 @@ function keptIn(node: ts.Node, guard: Guard, isSameGuard: (e: ts.Expression) => 
     if (isTransparent(parent)) {
       n = parent;
     } else if (ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
+      // A whole result object is always truthy, so on the left it is thrown
+      // away and the right operand is what gets kept: guard() && { ok: true }.
+      if (parent.left === n && guard.field && !fieldTaken) return null;
       n = parent;
     } else if (
       ts.isConditionalExpression(parent) &&
@@ -1309,6 +1313,42 @@ describe("the detector", () => {
       "line 10: lib/data#getTicket runs before any guard has passed",
     ]);
     expect(result.POST).toEqual([]);
+    expect(result.PUT).toEqual([]);
+    expect(result.PATCH).toEqual([]);
+  });
+
+  it("does not keep a whole result object from the left of &&, where the right operand is what is kept", () => {
+    const result = check(`${IMPORTS}
+      import { authorizeCronRequest } from "@/lib/campaign-cron";
+      import { verifySvixSignature } from "@/lib/svix";
+      export async function GET(req: Request) {
+        const cron = authorizeCronRequest(req.headers.get("authorization"), process.env.CRON_SECRET) && { ok: true };
+        if (!cron.ok) return json({}, { status: 401 });
+        return json(await getTicket(1));
+      }
+      export async function POST(req: Request) {
+        const cron = !!process.env.CRON_SECRET && authorizeCronRequest(req.headers.get("authorization"), process.env.CRON_SECRET);
+        if (!cron.ok) return json({}, { status: 401 });
+        return json(await getTicket(1));
+      }
+      export async function PUT(req: Request) {
+        const ok = verifySvixSignature(await req.text(), req.headers, "secret") && req.headers.has("svix-id");
+        if (!ok) return json({}, { status: 401 });
+        return json(await getTicket(1));
+      }
+      export async function PATCH() {
+        const userId = (await auth()).userId && process.env.NODE_ENV !== "test";
+        if (!userId) return json({}, { status: 401 });
+        return json(await getTicket(1));
+      }`);
+    // The cron result is an object, always truthy, so cron holds { ok: true }.
+    expect(result.GET).toEqual([
+      "authorizeCronRequest() at line 10: its ok is neither kept nor tested",
+      "line 12: lib/data#getTicket runs before any guard has passed",
+    ]);
+    // A prerequisite on the left, the guard's result on the right: false.ok refuses.
+    expect(result.POST).toEqual([]);
+    // A yes-or-no answer on the left: truthy only when the guard said yes.
     expect(result.PUT).toEqual([]);
     expect(result.PATCH).toEqual([]);
   });
