@@ -623,6 +623,12 @@ interface Gate {
   ranges: Array<[number, number]>;
   /** What a refused caller gets: the handler returns, throws, or skips the guarded block. */
   refusal: "return" | "throw" | "skip";
+  /**
+   * The guarded code runs on to the end of the function: no branch or loop
+   * around the check, and no catch that carries on from its refusal. Only
+   * then is every normal finish of the function one that passed the guard.
+   */
+  toEnd: boolean;
 }
 
 function enclosingFunction(node: ts.Node): ts.Node | undefined {
@@ -651,9 +657,9 @@ function exits(stmt: ts.Statement): "return" | "throw" | null {
 /**
  * The code after `stmt` in its block, and past an enclosing try only when its
  * catch also leaves: a catch that carries on would run what follows with no
- * guard passed.
+ * guard passed. `toEnd`: the walk reached the function's own body (Gate.toEnd).
  */
-function rangesAfter(stmt: ts.Statement, fn: ts.FunctionLikeDeclaration): Array<[number, number]> {
+function rangesAfter(stmt: ts.Statement, fn: ts.FunctionLikeDeclaration): Pick<Gate, "ranges" | "toEnd"> {
   const ranges: Array<[number, number]> = [];
   let current: ts.Node = stmt;
   for (;;) {
@@ -661,7 +667,7 @@ function rangesAfter(stmt: ts.Statement, fn: ts.FunctionLikeDeclaration): Array<
     if (!ts.isBlock(block)) break;
     const rest = block.statements.slice(block.statements.findIndex((s) => s === current) + 1);
     if (rest.length > 0) ranges.push([rest[0].getStart(), rest[rest.length - 1].end]);
-    if (block === fn.body) break;
+    if (block === fn.body) return { ranges, toEnd: true };
     const holder = block.parent;
     if (ts.isTryStatement(holder) && holder.tryBlock === block && (!holder.catchClause || exits(holder.catchClause.block))) {
       current = holder;
@@ -669,7 +675,7 @@ function rangesAfter(stmt: ts.Statement, fn: ts.FunctionLikeDeclaration): Array<
     }
     break;
   }
-  return ranges;
+  return { ranges, toEnd: false };
 }
 
 /** Is this expression a guard's answer: a guard call, or a name (or name.field) kept from one? */
@@ -725,12 +731,13 @@ function gateFromTest(scope: Scope, guard: Guard, at: number, test: ts.IfStateme
   const polarity = polarityOf(ref, test.expression, scope.isProof);
   if (polarity === "negative") {
     const exit = exits(test.thenStatement);
+    const { ranges, toEnd } = rangesAfter(test, scope.fn);
     // The else branch, if any, runs only once the test has passed, like what follows.
-    const ranges = [...rangesAfter(test, scope.fn), ...(test.elseStatement ? [rangeOf(test.elseStatement)] : [])];
-    return exit ? { guard, at, ranges, refusal: exit } : null;
+    if (test.elseStatement) ranges.push(rangeOf(test.elseStatement));
+    return exit ? { guard, at, ranges, refusal: exit, toEnd } : null;
   }
   if (polarity === "positive") {
-    return { guard, at, ranges: [rangeOf(test.thenStatement)], refusal: "skip" };
+    return { guard, at, ranges: [rangeOf(test.thenStatement)], refusal: "skip", toEnd: false };
   }
   return null;
 }
@@ -851,7 +858,7 @@ function gateOf(scope: Scope, node: ts.CallExpression, line: number, guard: Guar
     if (!stmt || enclosingFunction(stmt) !== fn) {
       return `${where} is not ${guard.awaited ? "awaited as " : ""}a statement of its own, so its throw can be caught or lost`;
     }
-    return { guard, at, ranges: rangesAfter(stmt, fn), refusal: "throw" };
+    return { guard, at, ...rangesAfter(stmt, fn), refusal: "throw" };
   }
 
   const what = guard.field ? `its ${guard.field}` : "its result";
@@ -975,9 +982,14 @@ function verifyDelegate(project: Project, delegate: (typeof DELEGATES)[number], 
   if ("problem" in resolved) return [resolved.problem];
   const a = analyse(resolved.ctx, resolved.fn, guards);
   const out = holes(a);
-  const via = a.gates.filter((g) => g.guard.id === delegate.via && g.refusal === "throw");
-  if (via.length === 0) {
+  const throwing = a.gates.filter((g) => g.guard.id === delegate.via && g.refusal === "throw");
+  // A catch that logs and carries on, or a branch around the check, falls off
+  // the end: the delegate resolves to undefined and the handler awaiting it goes on.
+  const via = throwing.filter((g) => g.toEnd);
+  if (throwing.length === 0) {
     out.push(`does not throw through ${delegate.via} when there is no session, so a handler relying on it would run signed out`);
+  } else if (via.length === 0) {
+    out.push(`can finish without ${delegate.via} having passed, so a handler awaiting it would carry on signed out`);
   } else if (resolved.fn.body) {
     // A return before the check, or inside its refusal, hands a caller an answer with no session.
     for (const r of ownReturns(resolved.fn.body).filter((r) => !inside(via, r))) {
@@ -1529,6 +1541,32 @@ describe("the detector", () => {
     expect(verify(`if (process.env.DEV_VIEWER) return { isAdmin: true }; throw new Error("Not authenticated");`)).toEqual([
       "line 8 returns outside what @clerk/nextjs/server#auth guards",
     ]);
+  });
+
+  it("refuses a delegate that can finish without its check having passed", () => {
+    const viewer = (body: string) => `
+      import { cache } from "react";
+      import { auth } from "@clerk/nextjs/server";
+      import { findAdmin } from "./admin";
+      async function _resolveViewer() {
+        ${body}
+      }
+      export const resolveViewer = cache(_resolveViewer);`;
+    const verify = (body: string) =>
+      verifyDelegate(createProject((path) => (path === "lib/viewer.ts" ? viewer(body) : undefined)), DELEGATES[0], new Map(GUARDS.map((g) => [g.id, g])));
+    const checked = `
+        const { userId } = await auth();
+        if (!userId) throw new Error("Not authenticated");
+        return { isAdmin: false, admin: await findAdmin(userId) };`;
+    const fallsThrough =
+      "can finish without @clerk/nextjs/server#auth having passed, so a handler awaiting it would carry on signed out";
+    // Caught, logged and carried on from: it resolves to undefined with no session.
+    expect(verify(`try { ${checked} } catch (err) { console.error("[viewer]", err); }`)).toEqual([fallsThrough]);
+    // A branch around the check falls off the end the same way.
+    expect(verify(`if (process.env.SKIP_AUTH) { console.warn("[viewer] skipped"); } else { ${checked} }`)).toEqual([fallsThrough]);
+    // A catch that throws again, and a finally that only tidies up, still refuse.
+    expect(verify(`try { ${checked} } catch (err) { console.error("[viewer]", err); throw err; }`)).toEqual([]);
+    expect(verify(`try { ${checked} } finally { console.info("[viewer] done"); }`)).toEqual([]);
   });
 
   /** A PUBLIC entry's verdict on a stand-in for its route file. */
