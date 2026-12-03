@@ -30,13 +30,11 @@
  * scrubEvent applies it to the parts of an event that carry URLs: the
  * request, the transaction name, breadcrumbs, spans, contexts, tags, extra
  * and exception messages. NOT stack frames, whose file paths
- * (app/u/[token]/route.ts) are code, not data. That holds for a logged
- * error, whose text is kept out of its frames before capture
- * (lib/sentry-console.ts, "STACKS"). It does not yet hold for a thrown one:
- * onRequestError hands the SDK the error itself, and the SDK's parser can
- * read lines of a multi-line message as frames. Every one of those strings
- * also loses its email addresses and a failed query's values (scrubText,
- * below).
+ * (app/u/[token]/route.ts) are code, not data. That holds because every
+ * exception's frames, logged or thrown, are read from a copy without its
+ * message, whose lines the SDK's parser would otherwise take for frames
+ * (lib/sentry-stacks.ts, 3 Dec 2026). Every one of those strings also loses
+ * its email addresses and a failed query's values (scrubText, below).
  *
  * Pure, with no Sentry import, so it runs in the browser, Node and edge
  * configs alike and is unit-tested in tests/sentry-scrub.test.ts.
@@ -89,6 +87,14 @@ export function scrubUrl(value: string): string {
  * combining mark. An apostrophe counts before the @, where the RFC allows it
  * and names have one: "o'brien@example.com" used to leave "o'" behind. So
  * does the typographic one (U+2019) a phone keyboard types in its place.
+ * And, since a later review that day, the other characters RFC 5322 lets a
+ * local part hold (! # $ & * = ^ ` { | } ~): an address was split at the
+ * first one the pattern did not know, and what came before it was sent.
+ * "jane.doe=orders@…" kept "jane.doe=", and a forwarded (SRS) address,
+ * "SRS0=…=example.com=jane@relay…", kept the original domain. Except / and
+ * ?, which are what a URL is made of: with them, one address in a query took
+ * the whole URL, and the route, with it. An address that really holds one is
+ * vanishingly rare; a URL with an address in it is not.
  *
  * An address starts only where a run of the characters before an @ starts:
  * the start of the text, or just after a character that cannot be in one,
@@ -98,7 +104,7 @@ export function scrubUrl(value: string): string {
  * the @ still took 0.2 s on letters beyond ASCII). Labels stay bounded at the
  * RFC's 63. No lookbehind: this file runs in the browser too.
  */
-const EMAIL = /(^|[^\p{L}\p{M}\p{N}._%+'’-])[\p{L}\p{M}\p{N}._%+'’-]+@[\p{L}\p{M}\p{N}-]{1,63}(?:\.[\p{L}\p{M}\p{N}-]{1,63})*\.[\p{L}\p{M}]{2,63}/gu;
+const EMAIL = /(^|[^\p{L}\p{M}\p{N}.!#$%&'*+=^_`{|}~’-])[\p{L}\p{M}\p{N}.!#$%&'*+=^_`{|}~’-]+@[\p{L}\p{M}\p{N}-]{1,63}(?:\.[\p{L}\p{M}\p{N}-]{1,63})*\.[\p{L}\p{M}]{2,63}/gu;
 const QUERY_PARAMS = /(Failed query: [\s\S]*?\nparams: )[\s\S]*/g;
 
 /** scrubUrl, then a failed query's values and every email address. */

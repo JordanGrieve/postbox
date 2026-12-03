@@ -106,6 +106,17 @@ export default function Thread({
   const [notice, setNotice] = useState<string | null>(null);
   /** The last send failed because the browser was offline. */
   const [failedOffline, setFailedOffline] = useState(false);
+  /**
+   * "We couldn't tell whether your reply was sent": a send with no answer
+   * may still have reached the customer. Its own state, said in the error
+   * region beside any other error, so nothing but a send that goes clears it
+   * (a reconnect, a notice, a failed Mark as done and a send the route
+   * refused all did; CodeRabbit and the branch's review on #56). Another
+   * send with no answer says it again.
+   */
+  const [unsure, setUnsure] = useState<string | null>(null);
+  /** What the error region says: a failure, then that warning. */
+  const alertText = [error, unsure].filter((part) => part !== null).join(" ") || null;
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const transcriptRef = useRef<HTMLElement>(null);
@@ -140,26 +151,35 @@ export default function Thread({
       setNotice(`Your unsent reply from ${formatKeptTime(savedAt)} is back in the box.`);
     },
     onReconnect: () => {
-      // The offline refusal no longer applies; the text is still in the box.
-      // Any other refusal (a paused workspace) still does, and stays.
-      setNotice(
-        failedOffline
-          ? "You’re back online. Check the conversation for your reply before sending it again."
-          : replyText.trim()
-            ? "You’re back online. Your reply is ready to send."
-            : "You’re back online.",
-      );
+      // A send that failed offline may still have gone. Being back online
+      // does not settle that, so it is still said (`unsure`), in its online
+      // words, until the person sends again (CodeRabbit on #56: it was a
+      // notice, and the next reconnect said "ready to send"). Any other
+      // refusal (a paused workspace) still applies, and stays too.
       if (failedOffline) {
-        setError(null);
         setFailedOffline(false);
+        setUnsure(
+          "You’re back online. We couldn’t tell whether your reply was sent. Check the conversation for it before sending again.",
+        );
+        return;
       }
+      setNotice(
+        replyText.trim() ? "You’re back online. Your reply is ready to send." : "You’re back online.",
+      );
     },
   });
   const deciding = local.conflict !== null;
   /** The box as of the last commit, for sendReply's answer (see there). */
   const replyRef = useRef(replyText);
+  /**
+   * Whether it is kept as of the last commit, for the same answer: another
+   * tab signing out while a reply goes clears the copy and stops this box
+   * keeping one, and the answer must not promise it (CodeRabbit on #56).
+   */
+  const keepingRef = useRef(local.keeping);
   useEffect(() => {
     replyRef.current = replyText;
+    keepingRef.current = local.keeping;
   });
   /** The choice's buttons remove themselves; focus goes to the box (2.4.3). */
   function focusBox() {
@@ -316,9 +336,13 @@ export default function Thread({
       } else {
         // The route's own words when it has some: a paused workspace or a
         // trial's spent day (lib/outbound-gate.ts) says why and what to do,
-        // and "try again" would be wrong for both.
+        // and "try again" would be wrong for both. A server error WITHOUT
+        // them is no answer (below): the route sends the email before it
+        // saves the message, so a crash or a gateway timeout can follow a
+        // reply that went (release review, 3 Dec 2026).
         const body = (await res.json().catch(() => null)) as { error?: string } | null;
-        refusal = body?.error ?? "Couldn't send your reply. Please try again.";
+        refusal =
+          body?.error ?? (res.status >= 500 ? null : "Couldn't send your reply. Please try again.");
       }
     } catch {
       data = null;
@@ -337,19 +361,19 @@ export default function Thread({
       if (refusal === null && !navigator.onLine) {
         // Read at the moment it failed, not from the render that started it.
         setFailedOffline(true);
-        setError(
-          local.keeping
+        setUnsure(
+          keepingRef.current
             ? "You’re offline, so we couldn’t tell whether your reply was sent. It’s kept on this device. When you’re back online, check the conversation for it before sending again."
             : "You’re offline, so we couldn’t tell whether your reply was sent. When you’re back online, check the conversation for it before sending again.",
         );
         return;
       }
-      setError(
-        refusal ??
-          "We couldn’t tell whether your reply was sent. Check the conversation for it before sending again.",
-      );
+      if (refusal !== null) setError(refusal);
+      else setUnsure("We couldn’t tell whether your reply was sent. Check the conversation for it before sending again.");
       return;
     }
+    // A reply went, so the person has settled what the last one did.
+    setUnsure(null);
     // Sent. The box empties, and that is what removes the kept copy — except
     // for anything typed while it went, which was emptied too until the
     // 2 Dec review. A PS added after the sent text stays, without the part
@@ -546,9 +570,11 @@ export default function Thread({
               value={replyText}
               placeholder="Write your reply…"
               // Until the kept reply is put back or thrown away: typing first
-              // would be the text "Put my reply back" then replaced.
-              readOnly={deciding}
-              aria-describedby={error ? `pbm-reply-error-${ticket.id}` : undefined}
+              // would be the text "Put my reply back" then replaced. And
+              // until it has been looked for, when one is kept: typing first
+              // would be the text it is put back over (lib/use-local-draft.ts).
+              readOnly={deciding || local.checking}
+              aria-describedby={alertText ? `pbm-reply-error-${ticket.id}` : undefined}
               onChange={(e) => {
                 setReplyText(e.target.value);
                 e.target.style.height = "auto";
@@ -572,10 +598,10 @@ export default function Thread({
               {/* Both regions are always mounted (components/LiveRegion.tsx),
                   so what they say is a change a screen reader announces. */}
               <LiveRegion kind="alert" id={`pbm-reply-error-${ticket.id}`} className="pbm-composer-foot pbm-error">
-                {error}
+                {alertText}
               </LiveRegion>
-              <LiveRegion className="pbm-composer-foot">{error ? null : (offlineNote ?? notice)}</LiveRegion>
-              {!error && !notice && !offlineNote && (
+              <LiveRegion className="pbm-composer-foot">{alertText ? null : (offlineNote ?? notice)}</LiveRegion>
+              {!alertText && !notice && !offlineNote && (
                 <p className="pbm-composer-foot">
                   Sends as <b>{businessName(fromAddress)}</b> and moves this to
                   Done. If they write back, it comes back to To reply.

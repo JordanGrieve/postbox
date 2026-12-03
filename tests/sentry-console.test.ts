@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterAll, afterEach } from "vitest";
 import type { Breadcrumb, Event } from "@sentry/nextjs";
 import { DrizzleQueryError } from "drizzle-orm";
 import { NeonDbError } from "@neondatabase/serverless";
@@ -6,9 +6,9 @@ import {
   consoleCaptureOf,
   formatConsoleMessage,
   sanitizeConsoleArgument,
-  sentryCopyOf,
   shapeConsoleBreadcrumb,
 } from "../lib/sentry-console";
+import { sentryCopyOf } from "../lib/sentry-stacks";
 import { scrubText } from "../lib/sentry-scrub";
 import { authorizeCronRequest } from "../lib/campaign-cron";
 
@@ -50,6 +50,22 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+/*
+  console.error and console.warn are silenced once for the whole file, here,
+  before any test calls Sentry.init, and no test restores them. The SDK wraps
+  each console level once per process, around whatever is there at its first
+  init, and that wrapper records console breadcrumbs. A spy restored after a
+  test put back the function from before it, and the wrapper went too: the
+  end-to-end test saw breadcrumbs only when it ran first, which shuffled runs
+  showed it did not (CodeRabbit on #56, 3 Dec 2026). Tests read these spies.
+*/
+const quietError = vi.spyOn(console, "error").mockImplementation(() => {});
+const quietWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+afterAll(() => {
+  quietError.mockRestore();
+  quietWarn.mockRestore();
+});
+
 const ADDRESS = "jane.doe+orders@example.co.uk";
 
 describe("scrubText", () => {
@@ -77,6 +93,34 @@ describe("scrubText", () => {
     }
     // What stands before an address stays, and so do neighbours.
     expect(scrubText("<a@b.com>,c@d.org;\ne@f.net")).toBe("<[email]>,[email];\n[email]");
+  });
+
+  it("takes out an address with any character a local part may hold, whole", () => {
+    // RFC 5322's atext. An address split at the first one the pattern did not
+    // know kept everything before it: "jane.doe=orders@…" sent "jane.doe=",
+    // a forwarding (SRS) address sent the original domain, and "{jane}@…"
+    // was not seen as an address at all (CodeRabbit on #56, 3 Dec 2026).
+    for (const address of [
+      "jane.doe=orders@example.com",
+      "SRS0=HHH=TT=example.com=jane@relay.example.net",
+      "jane&doe@example.com",
+      "jane!doe@example.com",
+      "jane#doe@example.com",
+      "{jane}@example.com",
+      "jane~doe@example.com",
+      "j*a$n^e`d|o@example.com",
+    ]) {
+      expect(scrubText(`bounced: ${address}.`), address).toBe("bounced: [email].");
+    }
+  });
+
+  it("takes an address out of a URL and leaves the URL's path", () => {
+    // Not / or ?: the review of the change above found whole URLs going,
+    // and the route with them, for one address in a query.
+    expect(scrubText("GET https://postbox.help/api/campaigns/7/test?to=jane@example.com&x=1")).toBe(
+      "GET https://postbox.help/api/campaigns/7/test?[email]&x=1",
+    );
+    expect(scrubText("/newsletters/write?login_hint=jane.doe@example.com")).toBe("/newsletters/write?[email]");
   });
 
   it("leaves package versions, scoped paths and ticket routes alone", () => {
@@ -108,6 +152,10 @@ describe("scrubText", () => {
       `jane@${"b.".repeat(100_000)}1`,
       `${"o'b".repeat(21)}@${"é.".repeat(100_000)}`,
       "a@b.a".repeat(40_000),
+      // The rest of a local part's characters, with no @ and with one at the end.
+      "=".repeat(200_000),
+      `${"{|}~&!#".repeat(30_000)}@x`,
+      "=@".repeat(100_000),
     ];
     for (const run of runs) {
       const started = performance.now();
@@ -260,6 +308,9 @@ describe("sentryCopyOf", () => {
     expect(frames).toEqual(framesIn(err).slice(2));
     expect(copy.stack).not.toContain("jane.doe");
     expect(copy.stack).not.toContain("cafe");
+    // A copy has no message above its frames to find them by: copied again,
+    // it would lose them all, so it is used as it is.
+    expect(sentryCopyOf(copy)).toBe(copy);
   });
 
   it("keeps the frames when the name changed after the stack was written", () => {
@@ -347,16 +398,22 @@ describe("shapeConsoleBreadcrumb", () => {
 });
 
 describe("each runtime config captures console.error", () => {
+  // The frames copy in every build, and in place of the SDK's LinkedErrors.
+  const frames = ["PostboxErrorFrames", "LinkedErrors"];
   for (const config of ["server", "edge"] as const) {
     it(`${config}: in a production build`, async () => {
       expect(integrationNames(await optionsOf(config, "production"))).toEqual([
+        ...frames,
         "PostboxConsoleErrors",
         "PostboxConsoleBreadcrumbs",
       ]);
     });
 
     it(`${config}: not in development, but still cuts breadcrumbs`, async () => {
-      expect(integrationNames(await optionsOf(config, "development"))).toEqual(["PostboxConsoleBreadcrumbs"]);
+      expect(integrationNames(await optionsOf(config, "development"))).toEqual([
+        ...frames,
+        "PostboxConsoleBreadcrumbs",
+      ]);
     });
   }
 });
@@ -371,11 +428,6 @@ describe("the server config, end to end", () => {
   it("sends [area] console errors, scrubbed and grouped, and nothing else", async () => {
     const options = await optionsOf("server", "production");
     const Sentry = await vi.importActual<typeof import("@sentry/nextjs")>("@sentry/nextjs");
-
-    // Silenced BEFORE the SDK wraps the console, so every wrapper still sees
-    // every call and only the printing is skipped.
-    const quietError = vi.spyOn(console, "error").mockImplementation(() => {});
-    const quietWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     Sentry.init({
       ...options,
@@ -434,8 +486,6 @@ describe("the server config, end to end", () => {
       await Sentry.flush(2000);
     } finally {
       await Sentry.close(2000);
-      quietError.mockRestore();
-      quietWarn.mockRestore();
     }
 
     // No warn, no cron refusal, no health-check line, no unreadable line, no
@@ -522,17 +572,17 @@ describe("the server config, end to end", () => {
 /**
  * Runs `log` with the server config's own options live in the real SDK and a
  * transport that sends nothing, and returns every event as beforeSend left it:
- * the payload that would reach Sentry.
- *
- * Keep every caller BELOW "the server config, end to end". The SDK wraps the
- * console once per process, around whatever is there at its first init, and
- * restoring the spy below takes that wrapper away: console breadcrumbs are
- * recorded only by the first init in this file, which that test asserts on.
+ * the payload that would reach Sentry. The console stays as the file left it
+ * (see quietError above).
  */
 async function eventsSentWhile(log: (sentry: typeof import("@sentry/nextjs")) => void): Promise<Event[]> {
   const options = await optionsOf("server", "production");
   const Sentry = await vi.importActual<typeof import("@sentry/nextjs")>("@sentry/nextjs");
-  const quietError = vi.spyOn(console, "error").mockImplementation(() => {});
+  // Each init adds process listeners that outlive its client; they are taken
+  // off again so the next init does not pile on (Node warns past ten).
+  const emitter: NodeJS.EventEmitter = process;
+  const processEvents = ["beforeExit", "uncaughtException", "unhandledRejection"];
+  const listenersBefore = new Map(processEvents.map((name) => [name, emitter.listeners(name)]));
   Sentry.init({
     ...options,
     dsn: "https://public@o0.ingest.sentry.io/0",
@@ -546,7 +596,13 @@ async function eventsSentWhile(log: (sentry: typeof import("@sentry/nextjs")) =>
     await Sentry.flush(2000);
   } finally {
     await Sentry.close(2000);
-    quietError.mockRestore();
+    for (const name of processEvents) {
+      const before = listenersBefore.get(name) ?? [];
+      const added = emitter
+        .listeners(name)
+        .filter((listener): listener is (...args: unknown[]) => void => !before.includes(listener));
+      for (const listener of added) emitter.removeListener(name, listener);
+    }
   }
   return events;
 }
@@ -588,12 +644,13 @@ describe("what a console line sends", () => {
     }
   });
 
-  it("takes out addresses beyond ASCII, and with an apostrophe, whole", async () => {
+  it("takes out addresses beyond ASCII, with an apostrophe, and forwarded, whole", async () => {
     const events = await eventsSentWhile(() => {
       console.error("[email] bounced: x@bücher.de");
       console.error("[email] bounced: o'brien@example.com");
+      console.error("[email] bounced: SRS0=HHH=TT=example.com=jane.doe@relay.example.net");
     });
-    expect(events).toHaveLength(2);
+    expect(events).toHaveLength(3);
     for (const event of events) {
       expect(event.message).toBe("[email] bounced: [email]");
       expect(event.fingerprint).toEqual(["console", "[email] bounced: [email]"]);
@@ -671,5 +728,150 @@ describe("what a console line sends", () => {
       Sentry.captureException(err, { mechanism: { type: "auto.function.nextjs.on_request_error", handled: false } });
     });
     expect(events.map((event) => event.tags?.log_area).sort()).toEqual(["tickets", "usage"]);
+  });
+});
+
+/*
+  A thrown error never passes through the console. Next hands it to
+  onRequestError (instrumentation.ts), and Node to the SDK's own handlers for
+  an uncaught exception or an unhandled rejection: each gives the SDK the
+  original object, message and all (lib/sentry-stacks.ts).
+*/
+type OnRequestError = typeof import("../instrumentation").onRequestError;
+
+const REQUEST = {
+  path: "/api/tickets/41/reply",
+  method: "POST",
+  headers: {},
+} satisfies Parameters<OnRequestError>[1];
+
+const ROUTE = {
+  routerKind: "App Router",
+  routePath: "/api/tickets/[id]/reply",
+  routeType: "route",
+} satisfies Parameters<OnRequestError>[2];
+
+/** A failed insert of a message, its body and its sender's name in the query's values. */
+function failedInsert(): { err: Error; cause: Error } {
+  const cause = new NeonDbError("insert failed\n    at Jane Doe (row:3:4)");
+  const err = new DrizzleQueryError("insert into messages (body, name) values ($1, $2)", [BODY, "Jane Doe"], cause);
+  return { err, cause };
+}
+
+/** No frame built from a message, and the real frames still there for grouping. */
+function expectFramesFromCode(event: Event): void {
+  const frames = framesOf(event);
+  for (const secret of BODY_SECRETS) {
+    expect(frames.filter((frame) => frame.includes(secret)), secret).toEqual([]);
+  }
+  const values = event.exception?.values ?? [];
+  expect(values.map((value) => value.type)).toEqual(["NeonDbError", "Error"]);
+  for (const value of values) {
+    const files = (value.stacktrace?.frames ?? []).map((frame) => frame.filename ?? "");
+    expect(files.some((file) => file.endsWith("tests/sentry-console.test.ts")), value.type).toBe(true);
+  }
+}
+
+describe("what a thrown error sends", () => {
+  it("takes a request error's frames from its code, and reports it once, unhandled, with its route", async () => {
+    const { onRequestError } = await import("../instrumentation");
+    const { err, cause } = failedInsert();
+    const stack = err.stack;
+    const events = await eventsSentWhile(() => {
+      void onRequestError(err, REQUEST, ROUTE);
+      // Already reported: the SDK's mark on the original holds.
+      void onRequestError(err, REQUEST, ROUTE);
+    });
+
+    expect(events).toHaveLength(1);
+    const [event] = events;
+    expectFramesFromCode(event);
+    expect(event.exception?.values?.at(-1)?.value).toMatch(/params: \[Filtered\]$/);
+    expect(event.exception?.values?.at(-1)?.mechanism).toMatchObject({
+      type: "auto.function.nextjs.on_request_error",
+      handled: false,
+    });
+    expect(event.tags?.log_area).toBeUndefined();
+    expect(event.transaction).toBe("POST /api/tickets/[id]/reply");
+    expect(event.contexts?.nextjs).toMatchObject({ router_path: "/api/tickets/[id]/reply", route_type: "route" });
+    // The error Next holds is untouched.
+    expect(err.stack).toBe(stack);
+    expect(err.cause).toBe(cause);
+  });
+
+  it("does not report a request error the console already reported", async () => {
+    const { onRequestError } = await import("../instrumentation");
+    const err = new Error("route handler failed");
+    const events = await eventsSentWhile(() => {
+      console.error("[tickets] reply failed:", err);
+      // Another event between: the SDK's dedupe only compares with the last.
+      console.error("[usage] could not record a reply");
+      void onRequestError(err, REQUEST, ROUTE);
+    });
+    expect(events.map((event) => event.tags?.log_area).sort()).toEqual(["tickets", "usage"]);
+  });
+
+  it("takes an unhandled rejection's frames from its code", async () => {
+    const { err } = failedInsert();
+    // Vitest's own listeners would fail the run on any rejection, so only the
+    // SDK's hear this one. Its handler prints the rejection through the
+    // console it saved at its first init: the file's quiet spies.
+    const others = process.listeners("unhandledRejection");
+    process.removeAllListeners("unhandledRejection");
+    let events: Event[] = [];
+    try {
+      events = await eventsSentWhile(() => {
+        expect(process.emit("unhandledRejection", err, Promise.resolve())).toBe(true);
+      });
+    } finally {
+      process.removeAllListeners("unhandledRejection");
+      for (const listener of others) process.on("unhandledRejection", listener);
+    }
+
+    expect(events).toHaveLength(1);
+    expectFramesFromCode(events[0]);
+    expect(events[0].exception?.values?.at(-1)?.mechanism).toMatchObject({
+      type: "auto.node.onunhandledrejection",
+      handled: false,
+    });
+  });
+
+  it("takes the frames of an Error inside a thrown object from its code", async () => {
+    // A rejection with { error } rather than an Error: the SDK reports the
+    // Error it finds on the object, and read that one's stack raw (the
+    // branch's review).
+    const { err } = failedInsert();
+    const events = await eventsSentWhile((Sentry) => {
+      Sentry.captureException({ error: err, attempt: 2 });
+    });
+    expect(events).toHaveLength(1);
+    const frames = framesOf(events[0]);
+    for (const secret of BODY_SECRETS) {
+      expect(frames.filter((frame) => frame.includes(secret)), secret).toEqual([]);
+    }
+    expect(frames.some((frame) => frame.includes("tests/sentry-console.test.ts"))).toBe(true);
+  });
+
+  it("takes an uncaught exception's frames from its code", async () => {
+    const { err } = failedInsert();
+    const events = await eventsSentWhile(() => {
+      // The SDK's handler, called directly: emitting the event would reach
+      // Vitest's listener too. It exits the process only when no other
+      // listener would keep it alive, so one must be there.
+      const listeners = process.listeners("uncaughtException");
+      const isSentry = (listener: object) => Reflect.get(listener, "_errorHandler") === true;
+      expect(listeners.some((listener) => !isSentry(listener))).toBe(true);
+      const handler = listeners.findLast(isSentry);
+      expect(handler).toBeDefined();
+      handler?.(err, "uncaughtException");
+    });
+
+    expect(events).toHaveLength(1);
+    expectFramesFromCode(events[0]);
+    expect(events[0].level).toBe("fatal");
+    expect(events[0].exception?.values?.at(-1)?.mechanism).toMatchObject({
+      type: "auto.node.onuncaughtexception",
+      handled: false,
+    });
   });
 });

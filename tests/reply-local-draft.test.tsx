@@ -163,7 +163,8 @@ describe("an unsent reply", () => {
     show();
     fireEvent.change(box(), { target: { value: "Yes, we deliver on Saturdays." } });
     fireEvent.click(send());
-    await vi.waitFor(() => expect(said("alert", /Couldn't send your reply/)).toBeTruthy());
+    // A server error with no reason may have followed a reply that went.
+    await vi.waitFor(() => expect(said("alert", /couldn’t tell whether your reply was sent/)).toBeTruthy());
     expect(kept()?.value).toBe("Yes, we deliver on Saturdays.");
   });
 });
@@ -267,9 +268,111 @@ describe("offline, then online", () => {
       window.dispatchEvent(new Event("online"));
     });
     expect(said("alert", /offline/)).toBeUndefined();
-    expect(said("status", /back online\. Check the conversation for your reply before sending it again/)).toBeTruthy();
+    expect(
+      said("alert", /back online\. We couldn’t tell whether your reply was sent\. Check the conversation for it before sending again/),
+    ).toBeTruthy();
     // Nothing went out by itself: one attempt, the one that was pressed.
     expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+  });
+
+  /*
+    CodeRabbit on #56: the first reconnect said to check the conversation,
+    and forgot why. A second drop and return then said "Your reply is ready
+    to send" about a reply that may already have reached the customer, and
+    any other notice could replace the warning the same way.
+  */
+  it("keeps saying to check the conversation, across reconnects and notices, until another send", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      throw new TypeError("Failed to fetch");
+    }));
+    const { rerender } = show();
+    fireEvent.change(box(), { target: { value: "Yes, Saturdays." } });
+    online = false;
+    act(() => {
+      window.dispatchEvent(new Event("offline"));
+    });
+    fireEvent.click(send());
+    await vi.waitFor(() => expect(said("alert", /couldn’t tell whether your reply was sent/)).toBeTruthy());
+
+    const reconnect = () => {
+      online = false;
+      act(() => {
+        window.dispatchEvent(new Event("offline"));
+      });
+      online = true;
+      act(() => {
+        window.dispatchEvent(new Event("online"));
+      });
+    };
+    // Either region, either wording: what matters is that it is still said.
+    const check = /Check the conversation for (it|your reply) before sending/;
+    const warned = () => said("alert", check) ?? said("status", check);
+    reconnect();
+    expect(warned()).toBeTruthy();
+    reconnect();
+    expect(warned(), "a second reconnect took the warning away").toBeTruthy();
+    expect(said("status", /ready to send/)).toBeUndefined();
+    // The customer writes again: that is announced elsewhere, never instead.
+    rerender(thread([FIRST, SECOND]));
+    expect(warned(), "a new message took the warning away").toBeTruthy();
+
+    // A different failure is said beside it, never instead (the branch's
+    // review: "Couldn't mark this as done." used to replace it).
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>Bad gateway</html>", { status: 502 })));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Mark as done" }));
+    });
+    expect(said("alert", /Couldn't mark this as done\./)).toBeTruthy();
+    expect(warned(), "a failed Mark as done took the warning away").toBeTruthy();
+
+    // A send the route refused, before sending anything, settles nothing
+    // about the first one (the review's second pass).
+    const busy = "Too many replies at once — try again in a minute.";
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: busy }), { status: 429 })));
+    fireEvent.click(send());
+    await vi.waitFor(() => expect(said("alert", /Too many replies at once/)).toBeTruthy());
+    expect(warned(), "a refused retry took the warning away").toBeTruthy();
+
+    // A send that went settles it: the warning goes.
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ emailSent: true }), { status: 201 })));
+    fireEvent.click(send());
+    await vi.waitFor(() => expect(said("status", /Reply sent/)).toBeTruthy());
+    expect(warned()).toBeUndefined();
+  });
+
+  /*
+    CodeRabbit on #56: whether the reply was kept was read when it was SENT.
+    Another tab signing out while it went clears the copy and stops this box
+    keeping one, and the failure still said "It’s kept on this device".
+  */
+  it("does not say the reply is kept when another tab signed out while it went", async () => {
+    let fail!: () => void;
+    vi.stubGlobal("fetch", vi.fn(
+      () =>
+        new Promise<Response>((_, reject) => {
+          fail = () => reject(new TypeError("Failed to fetch"));
+        }),
+    ));
+    show();
+    fireEvent.change(box(), { target: { value: "Yes, Saturdays." } });
+    expect(kept()?.value).toBe("Yes, Saturdays.");
+    fireEvent.click(send());
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: "pb:drafts-cleared", newValue: String(Date.now()) }));
+    });
+    expect(kept()).toBeNull();
+    online = false;
+    act(() => {
+      window.dispatchEvent(new Event("offline"));
+    });
+    await act(async () => fail());
+    const alert = await vi.waitFor(() => {
+      const found = said("alert", /You’re offline, so we couldn’t tell whether your reply was sent/);
+      expect(found).toBeTruthy();
+      return found;
+    });
+    expect(alert?.textContent).not.toMatch(/kept on this device/);
+    expect(box().value).toBe("Yes, Saturdays.");
   });
 
   it("online, no answer does not claim the reply was not sent", async () => {

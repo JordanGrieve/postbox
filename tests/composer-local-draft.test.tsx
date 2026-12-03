@@ -13,6 +13,63 @@ import {
 } from "../app/(dashboard)/newsletters/composer-model";
 import { DEFAULT_TEMPLATE_KEY, TEMPLATE_KEYS, TEMPLATE_LABELS } from "../lib/newsletter";
 import { localDraftKey, type DraftScope } from "../lib/use-local-draft";
+import type { Campaign } from "../db/schema";
+import type {
+  AbortResult,
+  CampaignSummary,
+  MaterialiseResult,
+  RecipientBreakdown,
+  requeueFailedRecipients,
+} from "../lib/campaign-send";
+import type { CampaignHealth } from "../lib/campaign-health";
+import type { SweepSummary } from "../lib/campaign-cron";
+import type { AudienceSelection } from "../lib/newsletter";
+
+/*
+  What each route sends, built from what it passes to json(). The fake
+  fetch's json() takes unknown, so until 3 Dec 2026 a fixture could say
+  anything: a recipients breakdown with two statuses that do not exist, and
+  without three that do, passed for as long as nothing read them. Every body
+  below is checked with `satisfies` against one of these.
+
+  Partial at the top level only: a fixture leaves out what these tests do
+  not read (`health`, `ok`), but whatever it does give is checked whole.
+*/
+
+/** What JSON makes of a value: a Date arrives as its ISO string. */
+type Wire<T> = T extends Date
+  ? string
+  : T extends readonly (infer U)[]
+    ? Wire<U>[]
+    : T extends object
+      ? { [K in keyof T]: Wire<T[K]> }
+      : T;
+
+type CampaignRow = Wire<Campaign>;
+/** GET /api/campaigns/:id */
+type CampaignBody = { campaign: CampaignRow; recipients: RecipientBreakdown; health: CampaignHealth };
+/** POST /api/campaigns, PATCH /api/campaigns/:id, DELETE /api/campaigns/:id/schedule */
+type SavedBody = { ok: true; campaign: CampaignRow };
+/** POST /api/campaigns/:id/schedule */
+type ScheduledBody = SavedBody & { immediate: boolean; sent: Wire<SweepSummary> | null };
+/** GET /api/campaigns */
+type ListBody = { campaigns: Wire<CampaignSummary>[] };
+/** POST /api/campaigns/:id/duplicate */
+type DuplicatedBody = { ok: true; campaign: Pick<CampaignRow, "id" | "name"> };
+/** GET /api/campaigns/:id/audience */
+type PreviewBody = { recipientCount: number } & Pick<AudienceSelection, "candidateCount" | "skipped" | "skippedTotal">;
+/** POST /api/campaigns/:id/audience */
+type QueuedBody = { ok: true } & Pick<MaterialiseResult, "inserted" | "total"> &
+  Pick<AudienceSelection, "skipped" | "skippedTotal">;
+/** POST /api/campaigns/:id/abort */
+type AbortedBody = { ok: true } & Pick<AbortResult, "stopped" | "alreadySent">;
+/** POST /api/campaigns/:id/requeue */
+type RequeuedBody = { ok: true } & Extract<Awaited<ReturnType<typeof requeueFailedRecipients>>, { requeued: number }>;
+/** Every refusal. */
+type ErrorBody = { error: string };
+
+/** A campaign with no recipient rows yet: what the route sends, never null. */
+const none = { queued: 0, sent: 0, delivered: 0, bounced: 0, complained: 0, failed: 0 } satisfies RecipientBreakdown;
 
 /*
   The newsletter composer's unsaved changes, kept on the device (2 Dec 2026).
@@ -33,6 +90,7 @@ const KEY_7 = localDraftKey(scope, "campaign:7");
 
 const server = {
   id: 7,
+  workspaceId: scope.workspaceId,
   name: "Christmas orders are open",
   subject: "Order by the 12th",
   preheader: null,
@@ -45,9 +103,12 @@ const server = {
   status: "draft",
   recipientCount: 0,
   scheduledAt: null,
+  importSource: null,
+  importSourceId: null,
+  createdAt: "2026-12-01T08:00:00.000Z",
   updatedAt: "2026-12-02T08:00:00.000Z",
   sentAt: null,
-} satisfies CampaignJson;
+} satisfies CampaignJson & CampaignRow;
 
 const mine = {
   ...authoredFields(emptyDraft()),
@@ -189,8 +250,8 @@ describe("a new campaign", () => {
 
   it("is removed once the server confirms the save — under its old key and its new one", async () => {
     serve({
-      "POST /api/campaigns": () => json({ campaign: { ...server, id: 9, name: "Spring menu" } }, 201),
-      "GET /api/campaigns": () => json({ campaigns: [] }),
+      "POST /api/campaigns": () => json({ ok: true, campaign: { ...server, id: 9, name: "Spring menu" } } satisfies SavedBody, 201),
+      "GET /api/campaigns": () => json({ campaigns: [] } satisfies ListBody),
     });
     show();
     fill();
@@ -203,17 +264,89 @@ describe("a new campaign", () => {
   });
 
 
-  it("is kept through a server error, which is called a server error", async () => {
-    serve({ "POST /api/campaigns": () => new Response("<html>Bad gateway</html>", { status: 502 }) });
+  /*
+    Release review, 3 Dec 2026. A server error is not a refusal: the create
+    may have happened, with a crash or a gateway timeout after it. "Try
+    saving again" was a second POST, and a second campaign.
+  */
+  it("through a server error, says it cannot tell whether it was created, and keeps it", async () => {
+    const fetchMock = serve({
+      "POST /api/campaigns": () => new Response("<html>Bad gateway</html>", { status: 502 }),
+      "GET /api/campaigns": () => json({ campaigns: [] } satisfies ListBody),
+    });
     show();
     fill();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
     });
-    const alert = said("alert", /Couldn’t save this campaign\. Your changes are kept on this device/);
-    expect(alert, "the refusal did not say the work is safe").toBeTruthy();
-    expect(said("alert", /reach the server/)).toBeUndefined();
+    const alert = said("alert", /We couldn’t tell whether this draft was created\. Check the campaign list for it before you create it again\. Your changes are kept on this device\./);
+    expect(alert, "it did not say to look first, and that the work is safe").toBeTruthy();
+    expect(said("alert", /try saving again|reach the server/)).toBeUndefined();
     expect(kept(NEW_KEY)?.value.body).toBe("Hello all.");
+    // The list is read again, so the one to look at is up to date.
+    const listed = fetchMock.mock.calls.filter(([url, init]) => url === "/api/campaigns" && init?.method === undefined);
+    expect(listed).toHaveLength(1);
+  });
+
+  /*
+    CodeRabbit on #56: the failure said the changes were kept from what was
+    true when the save STARTED. Another tab signing out meanwhile clears them
+    and stops this editor keeping any, so the promise was false.
+  */
+  it("does not say the changes are kept when another tab signed out while it saved", async () => {
+    for (const failure of [
+      () => new Response("<html>Bad gateway</html>", { status: 502 }),
+      () => {
+        throw new TypeError("Failed to fetch");
+      },
+    ]) {
+      let answer!: () => void;
+      serve({
+        "POST /api/campaigns": () =>
+          new Promise<Response>((resolve, reject) => {
+            answer = () => {
+              try {
+                resolve(failure());
+              } catch (err) {
+                reject(err);
+              }
+            };
+          }),
+        "GET /api/campaigns": () => json({ campaigns: [] } satisfies ListBody),
+      });
+      show();
+      fill();
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
+      });
+      act(() => {
+        window.dispatchEvent(
+          new StorageEvent("storage", { key: "pb:drafts-cleared", newValue: String(Date.now()) }),
+        );
+      });
+      expect(kept(NEW_KEY)).toBeNull();
+      await act(async () => answer());
+      const alert = await vi.waitFor(() => {
+        const found = said("alert", /couldn’t tell|reach the server/i);
+        expect(found).toBeTruthy();
+        return found;
+      });
+      expect(alert?.textContent, alert?.textContent ?? "").not.toMatch(/kept on this device/);
+      expect(field("Message").value).toBe("Hello all.");
+      cleanup();
+    }
+  });
+
+  it("through a refusal with a reason, shows the reason", async () => {
+    serve({
+      "POST /api/campaigns": () => json({ error: "That audience list doesn't exist." } satisfies ErrorBody, 404),
+    });
+    show();
+    fill();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
+    });
+    expect(said("alert", /^That audience list doesn't exist\.$/)).toBeTruthy();
   });
 });
 
@@ -230,9 +363,9 @@ describe("offline, then online", () => {
     const fetchMock = serve({
       "POST /api/campaigns": () => {
         if (!up) throw new TypeError("Failed to fetch");
-        return json({ campaign: { ...server, id: 9, name: "Spring menu" } }, 201);
+        return json({ ok: true, campaign: { ...server, id: 9, name: "Spring menu" } } satisfies SavedBody, 201);
       },
-      "GET /api/campaigns": () => json({ campaigns: [] }),
+      "GET /api/campaigns": () => json({ campaigns: [] } satisfies ListBody),
     });
     show();
     fill();
@@ -245,7 +378,12 @@ describe("offline, then online", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
     });
-    expect(said("alert", /You’re offline, so this may not have been saved/)).toBeTruthy();
+    // A first save: the campaign may exist now, so it never says "save
+    // again" (the branch's review; it said so until 3 Dec 2026).
+    expect(
+      said("alert", /You’re offline, so we couldn’t tell whether this draft was created\. When you’re back online, check the campaign list for it before you create it again\. Your changes are kept on this device\./),
+    ).toBeTruthy();
+    expect(said("alert", /save again/)).toBeUndefined();
     expect(kept(NEW_KEY)?.value.name).toBe("Spring menu");
 
     up = true;
@@ -253,7 +391,10 @@ describe("offline, then online", () => {
     await act(async () => {
       window.dispatchEvent(new Event("online"));
     });
-    expect(said("status", /back online\. Save the draft to keep your changes/)).toBeTruthy();
+    expect(
+      said("alert", /back online\. We couldn’t tell whether this draft was created\. Check the campaign list for it before you create it again/),
+    ).toBeTruthy();
+    expect(said("status", /Save the draft/)).toBeUndefined();
     const posts = fetchMock.mock.calls.filter(([url, init]) => url === "/api/campaigns" && init?.method === "POST");
     expect(posts, "the composer saved again by itself").toHaveLength(1);
     expect(kept(NEW_KEY)?.value.name, "the kept copy went before a confirmed save").toBe("Spring menu");
@@ -270,7 +411,9 @@ describe("offline, then online", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
     });
-    expect(said("alert", /Couldn’t reach the server\. Your changes are kept on this device — try saving again/)).toBeTruthy();
+    expect(
+      said("alert", /^We couldn’t tell whether this draft was created\. Check the campaign list for it before you create it again\. Your changes are kept on this device\.$/),
+    ).toBeTruthy();
     online = false;
     act(() => {
       window.dispatchEvent(new Event("offline"));
@@ -301,10 +444,10 @@ describe("offline, then online", () => {
 });
 
 describe("an opened campaign", () => {
-  function serveCampaign(campaign: CampaignJson) {
+  function serveCampaign(campaign: CampaignRow) {
     return serve({
-      "GET /api/campaigns/7": () => json({ campaign, recipients: null }),
-      "GET /api/campaigns/7/audience": () => json({ error: "Not counted in this test" }, 500),
+      "GET /api/campaigns/7": () => json({ campaign, recipients: none } satisfies Partial<CampaignBody>),
+      "GET /api/campaigns/7/audience": () => json({ error: "Not counted in this test" } satisfies ErrorBody, 500),
     });
   }
 
@@ -353,6 +496,23 @@ describe("an opened campaign", () => {
     expect(field("Campaign name").value).toBe("Christmas orders are open");
     expect(field("Campaign name").disabled).toBe(false);
     expect(kept(KEY_7)).toBeNull();
+  });
+
+  it("pressing its own row in the rail keeps unsaved changes, on screen and on the device", async () => {
+    // The branch's review: it re-read the campaign over them, with no
+    // question, because the unsaved-changes guard skips the campaign on screen.
+    serveCampaign(server);
+    show(null, { rail: true, campaigns: [row] });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Christmas orders are open/ }));
+    });
+    await vi.waitFor(() => expect(field("Campaign name").value).toBe("Christmas orders are open"));
+    fireEvent.change(field("Campaign name"), { target: { value: "Christmas orders (my edit)" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Christmas orders are open/ }));
+    });
+    expect(field("Campaign name").value).toBe("Christmas orders (my edit)");
+    expect(kept(KEY_7)?.value.name).toBe("Christmas orders (my edit)");
   });
 
   it("Discard changes on leaving it forgets the kept copy, so it does not come back", async () => {
@@ -427,14 +587,14 @@ describe("an opened campaign", () => {
       scheduledAt: null,
       updatedAt: "2026-12-02T08:30:00.000Z",
     } satisfies CampaignJson;
-    let current: CampaignJson = scheduled;
+    let current: CampaignRow = scheduled;
     serve({
-      "GET /api/campaigns/7": () => json({ campaign: current, recipients: null }),
-      "GET /api/campaigns/7/audience": () => json({ error: "Not counted in this test" }, 500),
-      "GET /api/campaigns": () => json({ campaigns: [] }),
+      "GET /api/campaigns/7": () => json({ campaign: current, recipients: none } satisfies Partial<CampaignBody>),
+      "GET /api/campaigns/7/audience": () => json({ error: "Not counted in this test" } satisfies ErrorBody, 500),
+      "GET /api/campaigns": () => json({ campaigns: [] } satisfies ListBody),
       "DELETE /api/campaigns/7/schedule": () => {
         current = cancelled;
-        return json({ campaign: cancelled });
+        return json({ ok: true, campaign: cancelled } satisfies SavedBody);
       },
     });
     await act(async () => show(7));
@@ -474,7 +634,7 @@ const counted = {
     complained: 0,
   },
   skippedTotal: 0,
-} satisfies AudienceJson;
+} satisfies AudienceJson & PreviewBody;
 const ADDRESS = "1 Mill Lane, Leith, EH6 6QA";
 
 /** Send now, and confirm it. */
@@ -502,15 +662,15 @@ describe("an answer that arrives after the editor has moved on", () => {
   it("a save answered after Duplicate opened the copy changes nothing about the copy", async () => {
     let answer!: (r: Response) => void;
     const fetchMock = serve({
-      "GET /api/campaigns/7": () => json({ campaign: server, recipients: null }),
-      "GET /api/campaigns/8": () => json({ campaign: copy, recipients: null }),
-      "GET /api/campaigns/7/audience": () => json({ error: "Not counted in this test" }, 500),
-      "GET /api/campaigns/8/audience": () => json({ error: "Not counted in this test" }, 500),
-      "GET /api/campaigns": () => json({ campaigns: [] }),
+      "GET /api/campaigns/7": () => json({ campaign: server, recipients: none } satisfies Partial<CampaignBody>),
+      "GET /api/campaigns/8": () => json({ campaign: copy, recipients: none } satisfies Partial<CampaignBody>),
+      "GET /api/campaigns/7/audience": () => json({ error: "Not counted in this test" } satisfies ErrorBody, 500),
+      "GET /api/campaigns/8/audience": () => json({ error: "Not counted in this test" } satisfies ErrorBody, 500),
+      "GET /api/campaigns": () => json({ campaigns: [] } satisfies ListBody),
       "PATCH /api/campaigns/7": () => new Promise<Response>((r) => (answer = r)),
-      "POST /api/campaigns/7/duplicate": () => json({ campaign: { id: 8 } }, 201),
+      "POST /api/campaigns/7/duplicate": () => json({ ok: true, campaign: { id: 8, name: copy.name } } satisfies DuplicatedBody, 201),
       "PATCH /api/campaigns/8": () =>
-        json({ campaign: { ...copy, name: "The copy, my edit" } satisfies CampaignJson }),
+        json({ ok: true, campaign: { ...copy, name: "The copy, my edit" } } satisfies SavedBody),
     });
     await act(async () => show(7));
     await vi.waitFor(() => expect(field("Campaign name").value).toBe("Christmas orders are open"));
@@ -529,12 +689,13 @@ describe("an answer that arrives after the editor has moved on", () => {
     await act(async () => {
       answer(
         json({
+          ok: true,
           campaign: {
             ...server,
             name: "Christmas orders (saving)",
             updatedAt: "2026-12-02T08:10:00.000Z",
-          } satisfies CampaignJson,
-        }),
+          },
+        } satisfies SavedBody),
       );
     });
     await vi.waitFor(() =>
@@ -556,13 +717,13 @@ describe("an answer that arrives after the editor has moved on", () => {
   it("Send now answered after Duplicate opened the copy leaves the copy on screen", async () => {
     let answer!: (r: Response) => void;
     serve({
-      "GET /api/campaigns/7": () => json({ campaign: sendable, recipients: null }),
-      "GET /api/campaigns/8": () => json({ campaign: copy, recipients: null }),
+      "GET /api/campaigns/7": () => json({ campaign: sendable, recipients: none } satisfies Partial<CampaignBody>),
+      "GET /api/campaigns/8": () => json({ campaign: copy, recipients: none } satisfies Partial<CampaignBody>),
       "GET /api/campaigns/7/audience": () => json(counted),
       "GET /api/campaigns/8/audience": () => json(counted),
-      "GET /api/campaigns": () => json({ campaigns: [] }),
+      "GET /api/campaigns": () => json({ campaigns: [] } satisfies ListBody),
       "POST /api/campaigns/7/schedule": () => new Promise<Response>((r) => (answer = r)),
-      "POST /api/campaigns/7/duplicate": () => json({ campaign: { id: 8 } }, 201),
+      "POST /api/campaigns/7/duplicate": () => json({ ok: true, campaign: { id: 8, name: copy.name } } satisfies DuplicatedBody, 201),
     });
     await act(async () => show(7, { postalAddress: ADDRESS }));
     await sendNow();
@@ -574,10 +735,11 @@ describe("an answer that arrives after the editor has moved on", () => {
     await act(async () => {
       answer(
         json({
-          campaign: { ...sendable, status: "sent", updatedAt: "2026-12-02T08:10:00.000Z" } satisfies CampaignJson,
+          ok: true,
+          campaign: { ...sendable, status: "sent", updatedAt: "2026-12-02T08:10:00.000Z" },
           immediate: true,
           sent: null,
-        }),
+        } satisfies ScheduledBody),
       );
     });
     expect(field("Campaign name").value).toBe("Copy of Christmas orders are open");
@@ -592,7 +754,7 @@ describe("an answer that arrives after the editor has moved on", () => {
   */
   const other = { ...server, id: 8, name: "Easter specials", updatedAt: "2026-12-02T08:05:00.000Z" } satisfies CampaignJson;
   const rows = [row, { ...row, id: 8, name: other.name, updatedAtIso: other.updatedAt }] satisfies CampaignRowDTO[];
-  const notCounted = () => json({ error: "Not counted in this test" }, 500);
+  const notCounted = () => json({ error: "Not counted in this test" } satisfies ErrorBody, 500);
 
   async function openFromRail(name: RegExp, expected: string) {
     await act(async () => {
@@ -606,11 +768,14 @@ describe("an answer that arrives after the editor has moved on", () => {
     let answer!: (r: Response) => void;
     serve({
       "GET /api/campaigns/7": () =>
-        json({ campaign: sending, recipients: { queued: 5, sending: 0, sent: 0, failed: 0, skipped: 0 } }),
-      "GET /api/campaigns/8": () => json({ campaign: other, recipients: null }),
+        json({
+          campaign: sending,
+          recipients: { ...none, queued: 5 },
+        } satisfies Partial<CampaignBody>),
+      "GET /api/campaigns/8": () => json({ campaign: other, recipients: none } satisfies Partial<CampaignBody>),
       "GET /api/campaigns/7/audience": notCounted,
       "GET /api/campaigns/8/audience": notCounted,
-      "GET /api/campaigns": () => json({ campaigns: [] }),
+      "GET /api/campaigns": () => json({ campaigns: [] } satisfies ListBody),
       "POST /api/campaigns/7/abort": () => new Promise<Response>((r) => (answer = r)),
     });
     show(null, { rail: true, campaigns: rows });
@@ -622,7 +787,7 @@ describe("an answer that arrives after the editor has moved on", () => {
     await openFromRail(/Easter specials/, "Easter specials");
     fireEvent.change(field("Campaign name"), { target: { value: "Easter specials, my edit" } });
     await act(async () => {
-      answer(json({ stopped: 5, alreadySent: 0 }));
+      answer(json({ ok: true, stopped: 5, alreadySent: 0 } satisfies AbortedBody));
     });
     expect(field("Campaign name").value).toBe("Easter specials, my edit");
   });
@@ -630,11 +795,11 @@ describe("an answer that arrives after the editor has moved on", () => {
   it("Delete answered after another campaign was opened leaves that campaign on screen", async () => {
     let answer!: (r: Response) => void;
     serve({
-      "GET /api/campaigns/7": () => json({ campaign: server, recipients: null }),
-      "GET /api/campaigns/8": () => json({ campaign: other, recipients: null }),
+      "GET /api/campaigns/7": () => json({ campaign: server, recipients: none } satisfies Partial<CampaignBody>),
+      "GET /api/campaigns/8": () => json({ campaign: other, recipients: none } satisfies Partial<CampaignBody>),
       "GET /api/campaigns/7/audience": notCounted,
       "GET /api/campaigns/8/audience": notCounted,
-      "GET /api/campaigns": () => json({ campaigns: [] }),
+      "GET /api/campaigns": () => json({ campaigns: [] } satisfies ListBody),
       "DELETE /api/campaigns/7": () => new Promise<Response>((r) => (answer = r)),
     });
     show(null, { rail: true, campaigns: rows });
@@ -655,11 +820,11 @@ describe("an answer that arrives after the editor has moved on", () => {
   it("Add your subscribers answered after another campaign was opened is not shown on it", async () => {
     let answer!: (r: Response) => void;
     serve({
-      "GET /api/campaigns/7": () => json({ campaign: server, recipients: null }),
-      "GET /api/campaigns/8": () => json({ campaign: other, recipients: null }),
+      "GET /api/campaigns/7": () => json({ campaign: server, recipients: none } satisfies Partial<CampaignBody>),
+      "GET /api/campaigns/8": () => json({ campaign: other, recipients: none } satisfies Partial<CampaignBody>),
       "GET /api/campaigns/7/audience": notCounted,
       "GET /api/campaigns/8/audience": notCounted,
-      "GET /api/campaigns": () => json({ campaigns: [] }),
+      "GET /api/campaigns": () => json({ campaigns: [] } satisfies ListBody),
       "POST /api/campaigns/7/audience": () => new Promise<Response>((r) => (answer = r)),
     });
     show(null, { rail: true, campaigns: rows });
@@ -669,7 +834,15 @@ describe("an answer that arrives after the editor has moved on", () => {
     });
     await openFromRail(/Easter specials/, "Easter specials");
     await act(async () => {
-      answer(json({ inserted: 5000, total: 5000 }));
+      answer(
+        json({
+          ok: true,
+          inserted: 5000,
+          total: 5000,
+          skipped: counted.skipped,
+          skippedTotal: 0,
+        } satisfies QueuedBody),
+      );
     });
     expect(screen.queryByText(/Added 5,000 people/)).toBeNull();
     // Nobody has been added to this one, so there is nobody to remove.
@@ -680,11 +853,11 @@ describe("an answer that arrives after the editor has moved on", () => {
     let answerSave!: (r: Response) => void;
     let answerOpen!: (r: Response) => void;
     serve({
-      "GET /api/campaigns/7": () => json({ campaign: server, recipients: null }),
+      "GET /api/campaigns/7": () => json({ campaign: server, recipients: none } satisfies Partial<CampaignBody>),
       "GET /api/campaigns/8": () => new Promise<Response>((r) => (answerOpen = r)),
       "GET /api/campaigns/7/audience": notCounted,
       "GET /api/campaigns/8/audience": notCounted,
-      "GET /api/campaigns": () => json({ campaigns: [] }),
+      "GET /api/campaigns": () => json({ campaigns: [] } satisfies ListBody),
       "PATCH /api/campaigns/7": () => new Promise<Response>((r) => (answerSave = r)),
     });
     show(null, { rail: true, campaigns: rows });
@@ -700,13 +873,346 @@ describe("an answer that arrives after the editor has moved on", () => {
       fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
     });
     await act(async () => {
-      answerSave(json({ error: "Database unavailable" }, 503));
+      answerSave(json({ error: "Database unavailable" } satisfies ErrorBody, 503));
     });
     await act(async () => {
-      answerOpen(json({ campaign: other, recipients: null }));
+      answerOpen(json({ campaign: other, recipients: none } satisfies Partial<CampaignBody>));
     });
     await vi.waitFor(() => expect(field("Campaign name").value).toBe("Easter specials"));
     expect(said("alert", /Database unavailable/)).toBeUndefined();
+  });
+
+  /*
+    Release review of #59: the switch was counted before the next campaign
+    had loaded. When that load failed, the campaign on screen stayed on
+    screen, but every answer about it was thrown away as being for another.
+  */
+  const notOpened = () => json({ error: "Couldn’t open that campaign." } satisfies ErrorBody, 500);
+
+  it("a first save answered after another campaign failed to open is not lost, and is not made twice", async () => {
+    let answer!: (r: Response) => void;
+    const fetchMock = serve({
+      "POST /api/campaigns": () => new Promise<Response>((r) => (answer = r)),
+      "GET /api/campaigns/8": notOpened,
+      "GET /api/campaigns/9/audience": notCounted,
+      "GET /api/campaigns": () => json({ campaigns: [] } satisfies ListBody),
+      "PATCH /api/campaigns/9": () =>
+        json({ ok: true, campaign: { ...server, id: 9, name: "Spring menu", subject: "New loaves", body: "Hello all." } } satisfies SavedBody),
+    });
+    show(null, { rail: true, campaigns: rows });
+    fill();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Easter specials/ }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    });
+    await vi.waitFor(() => expect(said("alert", /Couldn’t open that campaign/)).toBeTruthy());
+    expect(field("Campaign name").value).toBe("Spring menu");
+
+    await act(async () => {
+      answer(json({ ok: true, campaign: { ...server, id: 9, name: "Spring menu", subject: "New loaves", body: "Hello all." } } satisfies SavedBody, 201));
+    });
+    await vi.waitFor(() => expect(said("status", /^Saved$/)).toBeTruthy());
+    // It is the saved campaign now, so saving again saves it: no second one.
+    fireEvent.change(field("Message"), { target: { value: "Hello all. Fresh bread daily." } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    });
+    const writes = fetchMock.mock.calls
+      .filter(([, init]) => init?.method === "POST" || init?.method === "PATCH")
+      .map(([url, init]) => `${init?.method} ${url}`);
+    expect(writes).toEqual(["POST /api/campaigns", "PATCH /api/campaigns/9"]);
+  });
+
+  it("a save answered after a duplicate failed to open says Saved on the campaign still on screen", async () => {
+    let answer!: (r: Response) => void;
+    serve({
+      "GET /api/campaigns/7": () => json({ campaign: server, recipients: none } satisfies Partial<CampaignBody>),
+      "GET /api/campaigns/8": notOpened,
+      "GET /api/campaigns/7/audience": notCounted,
+      "GET /api/campaigns": () => json({ campaigns: [] } satisfies ListBody),
+      "PATCH /api/campaigns/7": () => new Promise<Response>((r) => (answer = r)),
+      "POST /api/campaigns/7/duplicate": () => json({ ok: true, campaign: { id: 8, name: copy.name } } satisfies DuplicatedBody, 201),
+    });
+    await act(async () => show(7));
+    await vi.waitFor(() => expect(field("Campaign name").value).toBe("Christmas orders are open"));
+    fireEvent.change(field("Campaign name"), { target: { value: "Christmas orders (saving)" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Duplicate/ }));
+    });
+    await vi.waitFor(() => expect(said("alert", /Couldn’t open that campaign/)).toBeTruthy());
+
+    const saved = { ...server, name: "Christmas orders (saving)", updatedAt: "2026-12-02T08:10:00.000Z" } satisfies CampaignJson;
+    await act(async () => {
+      answer(json({ ok: true, campaign: saved } satisfies SavedBody));
+    });
+    await vi.waitFor(() => expect(said("status", /^Saved$/)).toBeTruthy());
+    expect(field("Campaign name").value).toBe("Christmas orders (saving)");
+    // Confirmed, so nothing is waiting on this device any more.
+    expect(kept(KEY_7)).toBeNull();
+  });
+
+  it("Put the recipients back, answered after another campaign was opened, leaves its button usable", async () => {
+    // Two campaigns that reached nobody: each offers to put its recipients back.
+    const allFailed = { ...none, failed: 5 } satisfies RecipientBreakdown;
+    const failed = { ...server, status: "failed", recipientCount: 5 } satisfies CampaignJson;
+    let answer!: (r: Response) => void;
+    serve({
+      "GET /api/campaigns/7": () => json({ campaign: failed, recipients: allFailed } satisfies Partial<CampaignBody>),
+      "GET /api/campaigns/8": () =>
+        json({
+          campaign: { ...other, status: "failed", recipientCount: 5 },
+          recipients: allFailed,
+        } satisfies Partial<CampaignBody>),
+      "GET /api/campaigns/7/audience": notCounted,
+      "GET /api/campaigns/8/audience": notCounted,
+      "GET /api/campaigns": () => json({ campaigns: [] } satisfies ListBody),
+      "POST /api/campaigns/7/requeue": () => new Promise<Response>((r) => (answer = r)),
+    });
+    show(null, { rail: true, campaigns: rows });
+    await openFromRail(/Christmas orders are open/, "Christmas orders are open");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Put the recipients back and edit" }));
+    });
+    expect(screen.getByRole("button", { name: "Putting them back…" })).toBeTruthy();
+    await openFromRail(/Easter specials/, "Easter specials");
+    expect(screen.queryByRole("button", { name: "Putting them back…" })).toBeNull();
+    const button = () => screen.getByRole("button", { name: "Put the recipients back and edit" }) as HTMLButtonElement;
+    expect(button().disabled).toBe(false);
+    await act(async () => {
+      answer(json({ ok: true, requeued: 5 } satisfies RequeuedBody));
+    });
+    expect(field("Campaign name").value).toBe("Easter specials");
+    expect(button().disabled).toBe(false);
+  });
+
+  /*
+    The branch's own review: answers about the campaign on screen now land
+    while the next one loads, and two of them changed the screen themselves.
+  */
+  it("Delete answered while the next campaign loads still opens that campaign", async () => {
+    let answerDelete!: (r: Response) => void;
+    let answerOpen!: (r: Response) => void;
+    serve({
+      "GET /api/campaigns/7": () => json({ campaign: server, recipients: none } satisfies Partial<CampaignBody>),
+      "GET /api/campaigns/8": () => new Promise<Response>((r) => (answerOpen = r)),
+      "GET /api/campaigns/7/audience": notCounted,
+      "GET /api/campaigns/8/audience": notCounted,
+      "GET /api/campaigns": () => json({ campaigns: [] } satisfies ListBody),
+      "DELETE /api/campaigns/7": () => new Promise<Response>((r) => (answerDelete = r)),
+    });
+    show(null, { rail: true, campaigns: rows });
+    await openFromRail(/Christmas orders are open/, "Christmas orders are open");
+    fireEvent.click(screen.getByRole("button", { name: "Delete Christmas orders are open" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Delete Christmas orders are open for good" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Easter specials/ }));
+    });
+    await act(async () => {
+      answerDelete(new Response(null, { status: 204 }));
+    });
+    await act(async () => {
+      answerOpen(json({ campaign: other, recipients: none } satisfies Partial<CampaignBody>));
+    });
+    expect(field("Campaign name").value).toBe("Easter specials");
+  });
+
+  it("Delete answered while the next campaign fails to load leaves a new draft, not the deleted one", async () => {
+    let answerDelete!: (r: Response) => void;
+    let answerOpen!: (r: Response) => void;
+    serve({
+      "GET /api/campaigns/7": () => json({ campaign: server, recipients: none } satisfies Partial<CampaignBody>),
+      "GET /api/campaigns/8": () => new Promise<Response>((r) => (answerOpen = r)),
+      "GET /api/campaigns/7/audience": notCounted,
+      "GET /api/campaigns": () => json({ campaigns: [] } satisfies ListBody),
+      "DELETE /api/campaigns/7": () => new Promise<Response>((r) => (answerDelete = r)),
+    });
+    show(null, { rail: true, campaigns: rows });
+    await openFromRail(/Christmas orders are open/, "Christmas orders are open");
+    fireEvent.click(screen.getByRole("button", { name: "Delete Christmas orders are open" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Delete Christmas orders are open for good" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Easter specials/ }));
+    });
+    await act(async () => {
+      answerDelete(new Response(null, { status: 204 }));
+    });
+    await act(async () => {
+      answerOpen(notOpened());
+    });
+    expect(field("Campaign name").value).toBe("");
+    expect(screen.getByRole("button", { name: "Create draft" })).toBeTruthy();
+    expect(said("alert", /Couldn’t open that campaign/)).toBeTruthy();
+  });
+
+  it("a deleted campaign does not come back from a re-read answered after the delete", async () => {
+    // Second review pass: its own row pressed after Delete, the re-read read
+    // before the delete committed and answered after it.
+    let answerDelete!: (r: Response) => void;
+    let answerReread!: (r: Response) => void;
+    let reads = 0;
+    serve({
+      "GET /api/campaigns/7": () =>
+        ++reads === 1
+          ? json({ campaign: server, recipients: none } satisfies Partial<CampaignBody>)
+          : new Promise<Response>((r) => (answerReread = r)),
+      "GET /api/campaigns/7/audience": notCounted,
+      "GET /api/campaigns": () => json({ campaigns: [] } satisfies ListBody),
+      "DELETE /api/campaigns/7": () => new Promise<Response>((r) => (answerDelete = r)),
+    });
+    show(null, { rail: true, campaigns: [row] });
+    await openFromRail(/Christmas orders are open/, "Christmas orders are open");
+    fireEvent.click(screen.getByRole("button", { name: "Delete Christmas orders are open" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Delete Christmas orders are open for good" }));
+    });
+    const ownRow = screen
+      .getAllByRole("button", { name: /Christmas orders are open/ })
+      .find((b) => b.getAttribute("aria-current") === "true");
+    expect(ownRow).toBeTruthy();
+    await act(async () => {
+      if (ownRow) fireEvent.click(ownRow);
+    });
+    await act(async () => {
+      answerDelete(new Response(null, { status: 204 }));
+    });
+    await act(async () => {
+      answerReread(json({ campaign: server, recipients: none } satisfies Partial<CampaignBody>));
+    });
+    expect(field("Campaign name").value).toBe("");
+    expect(screen.getByRole("button", { name: "Create draft" })).toBeTruthy();
+  });
+
+  it("Put the recipients back, answered after the screen moved on, does not re-enable the next one's", async () => {
+    // Second review pass: the same shape as Stop, which requeue had not got.
+    const allFailed = { ...none, failed: 5 } satisfies RecipientBreakdown;
+    const failedA = { ...server, status: "failed", recipientCount: 5 } satisfies CampaignJson;
+    const failedB = { ...other, status: "failed", recipientCount: 5 } satisfies CampaignJson;
+    let answerRequeueA!: (r: Response) => void;
+    let answerOpenB!: (r: Response) => void;
+    let answerRereadA!: (r: Response) => void;
+    let answerList!: (r: Response) => void;
+    let readsA = 0;
+    let lists = 0;
+    serve({
+      "GET /api/campaigns/7": () =>
+        ++readsA === 1
+          ? json({ campaign: failedA, recipients: allFailed } satisfies Partial<CampaignBody>)
+          : new Promise<Response>((r) => (answerRereadA = r)),
+      "GET /api/campaigns/8": () => new Promise<Response>((r) => (answerOpenB = r)),
+      "GET /api/campaigns/7/audience": notCounted,
+      "GET /api/campaigns/8/audience": notCounted,
+      "GET /api/campaigns": () =>
+        ++lists === 1
+          ? new Promise<Response>((r) => (answerList = r))
+          : json({ campaigns: [] } satisfies ListBody),
+      "POST /api/campaigns/7/requeue": () => new Promise<Response>((r) => (answerRequeueA = r)),
+      "POST /api/campaigns/8/requeue": () => new Promise<Response>(() => {}),
+    });
+    show(null, { rail: true, campaigns: rows });
+    await openFromRail(/Christmas orders are open/, "Christmas orders are open");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Put the recipients back and edit" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Easter specials/ }));
+    });
+    await act(async () => {
+      answerRequeueA(json({ ok: true, requeued: 5 } satisfies RequeuedBody));
+    });
+    await act(async () => {
+      answerOpenB(json({ campaign: failedB, recipients: allFailed } satisfies Partial<CampaignBody>));
+    });
+    await act(async () => {
+      answerRereadA(json({ campaign: { ...failedA, status: "draft" }, recipients: { ...none, queued: 5 } } satisfies Partial<CampaignBody>));
+    });
+    expect(field("Campaign name").value).toBe("Easter specials");
+    // B's own, pressed while A's answer still waits on the list.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Put the recipients back and edit" }));
+    });
+    await act(async () => {
+      answerList(json({ campaigns: [] } satisfies ListBody));
+    });
+    expect(screen.getByRole("button", { name: "Putting them back…" })).toBeTruthy();
+  });
+
+  it("Stop answered while the next campaign loads says nothing about it", async () => {
+    const sending = { ...server, status: "sending", recipientCount: 5 } satisfies CampaignJson;
+    let answerAbort!: (r: Response) => void;
+    let answerOpen!: (r: Response) => void;
+    let answerReread!: (r: Response) => void;
+    let reads = 0;
+    serve({
+      "GET /api/campaigns/7": () =>
+        ++reads === 1
+          ? json({ campaign: sending, recipients: { ...none, queued: 5 } } satisfies Partial<CampaignBody>)
+          : new Promise<Response>((r) => (answerReread = r)),
+      "GET /api/campaigns/8": () => new Promise<Response>((r) => (answerOpen = r)),
+      "GET /api/campaigns/7/audience": notCounted,
+      "GET /api/campaigns/8/audience": notCounted,
+      "GET /api/campaigns": () => json({ campaigns: [] } satisfies ListBody),
+      "POST /api/campaigns/7/abort": () => new Promise<Response>((r) => (answerAbort = r)),
+    });
+    show(null, { rail: true, campaigns: rows });
+    await openFromRail(/Christmas orders are open/, "Christmas orders are open");
+    fireEvent.click(screen.getByRole("button", { name: "Stop this campaign" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Stop it for good" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Easter specials/ }));
+    });
+    await act(async () => {
+      answerAbort(json({ ok: true, stopped: 5, alreadySent: 0 } satisfies AbortedBody));
+    });
+    await act(async () => {
+      answerOpen(
+        json({
+          campaign: { ...other, status: "sending", recipientCount: 9 },
+          recipients: { ...none, queued: 9 },
+        } satisfies Partial<CampaignBody>),
+      );
+    });
+    await act(async () => {
+      answerReread(
+        json({ campaign: { ...sending, status: "failed" }, recipients: { ...none, failed: 5 } } satisfies Partial<CampaignBody>),
+      );
+    });
+    expect(field("Campaign name").value).toBe("Easter specials");
+    expect(screen.queryByText(/will never be sent this campaign/)).toBeNull();
+  });
+
+  it("New pressed while a campaign loads stays new when that campaign arrives", async () => {
+    let answerOpen!: (r: Response) => void;
+    serve({
+      "GET /api/campaigns/8": () => new Promise<Response>((r) => (answerOpen = r)),
+      "GET /api/campaigns/8/audience": notCounted,
+      "GET /api/campaigns": () => json({ campaigns: [] } satisfies ListBody),
+    });
+    show(null, { rail: true, campaigns: rows });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Easter specials/ }));
+    });
+    fireEvent.click(screen.getByRole("button", { name: "New" }));
+    fireEvent.change(field("Campaign name"), { target: { value: "Spring menu" } });
+    await act(async () => {
+      answerOpen(json({ campaign: other, recipients: none } satisfies Partial<CampaignBody>));
+    });
+    expect(field("Campaign name").value).toBe("Spring menu");
+    expect(screen.getByRole("button", { name: "Create draft" })).toBeTruthy();
+    expect(kept(NEW_KEY)?.value.name).toBe("Spring menu");
   });
 });
 
@@ -718,11 +1224,11 @@ describe("typing while Send now is on its way", () => {
       what had been typed, with no way to get it out first.
     */
     let answer!: (r: Response) => void;
-    let current: CampaignJson = sendable;
+    let current: CampaignRow = sendable;
     serve({
-      "GET /api/campaigns/7": () => json({ campaign: current, recipients: null }),
+      "GET /api/campaigns/7": () => json({ campaign: current, recipients: none } satisfies Partial<CampaignBody>),
       "GET /api/campaigns/7/audience": () => json(counted),
-      "GET /api/campaigns": () => json({ campaigns: [] }),
+      "GET /api/campaigns": () => json({ campaigns: [] } satisfies ListBody),
       "POST /api/campaigns/7/schedule": () => new Promise<Response>((r) => (answer = r)),
     });
     await act(async () => show(7, { postalAddress: ADDRESS }));
@@ -733,7 +1239,7 @@ describe("typing while Send now is on its way", () => {
     const sent = { ...sendable, status: "sent", updatedAt: "2026-12-02T08:10:00.000Z" } satisfies CampaignJson;
     current = sent;
     await act(async () => {
-      answer(json({ campaign: sent, immediate: true, sent: null }));
+      answer(json({ ok: true, campaign: sent, immediate: true, sent: null } satisfies ScheduledBody));
     });
     // The screen shows what was sent, and asks about the rest.
     await vi.waitFor(() => screen.getByRole("group", { name: /sent now and can’t take them/ }));
@@ -761,9 +1267,9 @@ describe("typing while Send now is on its way", () => {
     */
     let answer!: (r: Response) => void;
     serve({
-      "GET /api/campaigns/7": () => json({ campaign: sendable, recipients: null }),
+      "GET /api/campaigns/7": () => json({ campaign: sendable, recipients: none } satisfies Partial<CampaignBody>),
       "GET /api/campaigns/7/audience": () => json(counted),
-      "GET /api/campaigns": () => json({ campaigns: [] }),
+      "GET /api/campaigns": () => json({ campaigns: [] } satisfies ListBody),
       "POST /api/campaigns/7/schedule": () => new Promise<Response>((r) => (answer = r)),
     });
     await act(async () => show(7, { postalAddress: ADDRESS }));
@@ -777,7 +1283,7 @@ describe("typing while Send now is on its way", () => {
     expect(kept(KEY_7)).toBeNull();
     const sent = { ...sendable, status: "sent", updatedAt: "2026-12-02T08:10:00.000Z" } satisfies CampaignJson;
     await act(async () => {
-      answer(json({ campaign: sent, immediate: true, sent: null }));
+      answer(json({ ok: true, campaign: sent, immediate: true, sent: null } satisfies ScheduledBody));
     });
     expect(field("Campaign name").value).toBe("Typed after signing out elsewhere");
   });
@@ -788,8 +1294,8 @@ describe("typing while it saves", () => {
     let answer!: (r: Response) => void;
     serve({
       "POST /api/campaigns": () => new Promise<Response>((r) => (answer = r)),
-      "GET /api/campaigns": () => json({ campaigns: [] }),
-      "GET /api/campaigns/9/audience": () => json({ error: "Not counted in this test" }, 500),
+      "GET /api/campaigns": () => json({ campaigns: [] } satisfies ListBody),
+      "GET /api/campaigns/9/audience": () => json({ error: "Not counted in this test" } satisfies ErrorBody, 500),
     });
     show();
     fill();
@@ -798,7 +1304,7 @@ describe("typing while it saves", () => {
     });
     fireEvent.change(field("Message"), { target: { value: "Hello all. And a second paragraph." } });
     await act(async () => {
-      answer(json({ campaign: { ...server, id: 9, name: "Spring menu", subject: "New loaves", body: "Hello all." } }, 201));
+      answer(json({ ok: true, campaign: { ...server, id: 9, name: "Spring menu", subject: "New loaves", body: "Hello all." } } satisfies SavedBody, 201));
     });
     await vi.waitFor(() => expect(said("status", /You’ve changed it since/)).toBeTruthy());
     expect(field("Message").value).toBe("Hello all. And a second paragraph.");

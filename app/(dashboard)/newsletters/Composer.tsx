@@ -340,18 +340,35 @@ export default function Composer({
   const latest = useRef({ draft, dirty, keeping: false });
   /*
     ── AN ANSWER IS FOR THE CAMPAIGN IT WAS ASKED ABOUT (3 Dec 2026 review) ──
-    Bumped every time the editor is pointed at another campaign: New, or
-    open() of a different one — which Duplicate, a row in the rail and
-    "Discard changes" all reach while a save, a schedule change, a delete,
-    a stop or a recipients change may still be on its way. Each of those
-    notes the number it started under, and an answer that arrives under a
-    different one changes nothing on screen. Duplicate during a save used to
+    Bumped every time the screen changes to another campaign: New, or open()
+    of a different one once it has ARRIVED — which Duplicate, a row in the
+    rail and "Discard changes" all reach while a save, a schedule change, a
+    delete, a stop or a recipients change may still be on its way. Each of
+    those notes the number it started under, and an answer that arrives under
+    a different one changes nothing on screen. Duplicate during a save used to
     merge campaign A's answer into the copy: the editor held A's id with the
     copy's words, the next save overwrote A, and the copy's kept changes
     were deleted. A stop answered late pulled the editor back to A; a delete
     answered late blanked the next campaign.
+
+    Not while the next one loads (release review of #59): a load that fails
+    leaves A on screen, and counting it threw away A's answers — a first
+    save's id, so Create made a second campaign. open() checks the number
+    too, so New pressed while a campaign loads is not replaced by it.
+
+    So an answer about A can land while the next campaign loads, and one
+    that changes the screen itself must not get in its way: a delete leaves
+    A to be replaced by the campaign the person asked for (`gone`), and a
+    stop says nothing once that campaign is on screen.
   */
   const opened = useRef(0);
+  /** How many open() calls are waiting for their campaign. */
+  const loads = useRef(0);
+  /**
+   * A campaign deleted while the next one loaded, still on screen until that
+   * one arrives. If it cannot be opened, open() takes this one away then.
+   */
+  const gone = useRef<number | null>(null);
   /**
    * The last save failed while the browser was offline. Only so that coming
    * back online can replace that error with "save again": nothing is ever
@@ -383,6 +400,16 @@ export default function Composer({
     // a save that failed offline gives way to that, so it is announced; any
     // other error stays.
     onReconnect: () => {
+      // A first save that failed offline may have made the campaign: being
+      // back does not settle that, so it says to look, and reads the list.
+      if (failedOffline && draft.id === null) {
+        setFailedOffline(false);
+        setError(
+          "You’re back online. We couldn’t tell whether this draft was created. Check the campaign list for it before you create it again.",
+        );
+        void refreshList();
+        return;
+      }
       if (failedOffline) {
         setFailedOffline(false);
         setError(null);
@@ -467,6 +494,11 @@ export default function Composer({
           : { kind: "error", message: counted.result.message };
 
   function patch(next: Partial<Draft>) {
+    // Every edit comes through here. None is taken while kept changes are
+    // still to be looked for: the restore would put them over it
+    // (lib/use-local-draft.ts). Ignored rather than disabling the fields,
+    // which would take the keyboard focus away for that render.
+    if (local.checking) return;
     setDraft((d) => ({ ...d, ...next }));
     setDirty(true);
     setSaved(false);
@@ -537,6 +569,7 @@ export default function Composer({
     setFailedOffline(false);
     setQueue({ kind: "idle" });
     setSchedule({ kind: "idle" });
+    setRequeue({ kind: "idle" });
   }
 
   /**
@@ -625,7 +658,11 @@ export default function Composer({
       // guard has nothing left to protect and would only ask about a campaign
       // that no longer exists. Nor does a kept copy of it.
       local.clear();
-      startNew(true);
+      // Unless the person has already asked for another campaign: that one
+      // takes its place when it arrives, and a new draft now would throw it
+      // away (`opened`). If it cannot be opened, open() clears this then.
+      if (loads.current > 0) gone.current = id;
+      else startNew(true);
       await refreshList();
     } catch {
       if (opened.current !== mine) return;
@@ -668,10 +705,19 @@ export default function Composer({
     if (loadingId !== null) return;
     if (id !== draft.id && !force && !guardNavigation({ kind: "open", id }))
       return;
-    // From here the person has left the campaign on screen, even while the
-    // next one loads: an answer for it arriving now is not for what they
-    // will see (`opened`). Re-reading the same campaign leaves the count.
-    if (id !== latest.current.draft.id) opened.current++;
+    // The campaign on screen stays there until this one arrives, so answers
+    // about it are still for it while this loads (`opened`). And if the
+    // screen moves on first — New — this answer is not for it either.
+    const mine = opened.current;
+    /** Not opened: the screen stays, unless what is on it was deleted. */
+    const refused = (message: string) => {
+      if (gone.current !== null && gone.current === latest.current.draft.id) {
+        gone.current = null;
+        startNew(true);
+      }
+      setError(message);
+    };
+    loads.current++;
     setLoadingId(id);
     setError(null);
     try {
@@ -682,10 +728,24 @@ export default function Composer({
         recipients?: Record<RecipientStatus, number>;
         error?: string;
       };
+      if (opened.current !== mine) return;
       if (!res.ok || !payload.campaign) {
-        setError(payload.error ?? "Couldn’t open that campaign.");
+        refused(payload.error ?? "Couldn’t open that campaign.");
         return;
       }
+      // Read before its delete committed and answered after it: it is gone,
+      // and the new draft the delete held back for this load takes its place.
+      if (payload.campaign.id === gone.current) {
+        gone.current = null;
+        startNew(true);
+        return;
+      }
+      // Now the screen changes, and a refusal shown about the last campaign
+      // while this loaded goes with it. Re-reading the same one leaves the
+      // count.
+      if (payload.campaign.id !== latest.current.draft.id) opened.current++;
+      gone.current = null;
+      setError(null);
       setDraft(draftFrom(payload.campaign));
       setSavedId(payload.campaign.id);
       setKnown(serverCopy(payload.campaign));
@@ -701,9 +761,12 @@ export default function Composer({
       setQueue({ kind: "idle" });
       setSchedule({ kind: "idle" });
       setAbort({ kind: "idle" });
+      setRequeue({ kind: "idle" });
     } catch {
-      setError("Couldn’t reach the server.");
+      if (opened.current !== mine) return;
+      refused("Couldn’t reach the server.");
     } finally {
+      loads.current--;
       setLoadingId(null);
     }
   }
@@ -777,12 +840,28 @@ export default function Composer({
         // lost, so it is left to the person and never sent again by itself:
         // a second POST would be a second campaign.
         setFailedOffline(!navigator.onLine);
+        // Whether the work is kept NOW, not when the save left: another tab
+        // signing out meanwhile clears it and stops this one keeping any.
+        const keptNow = latest.current.keeping;
+        // A first save may have made the campaign, so it is never "save
+        // again" (the branch's review, 3 Dec 2026): look first, as for a 5xx.
+        if (sent.id === null) {
+          const kept = keptNow ? " Your changes are kept on this device." : " Keep this page open.";
+          setError(
+            !navigator.onLine
+              ? `You’re offline, so we couldn’t tell whether this draft was created. When you’re back online, check the campaign list for it before you create it again.${kept}`
+              : `We couldn’t tell whether this draft was created. Check the campaign list for it before you create it again.${kept}`,
+          );
+          focusError();
+          if (navigator.onLine) await refreshList();
+          return;
+        }
         setError(
           !navigator.onLine
-            ? local.keeping
+            ? keptNow
               ? "You’re offline, so this may not have been saved. Your changes are kept on this device — save again when you’re back online."
               : "You’re offline, so this may not have been saved. Keep this page open and save again when you’re back online."
-            : local.keeping
+            : keptNow
               ? "Couldn’t reach the server. Your changes are kept on this device — try saving again."
               : "Couldn’t reach the server. Check your connection and retry.",
         );
@@ -809,9 +888,25 @@ export default function Composer({
         return;
       }
       if (!res.ok || !payload.campaign) {
+        // Kept NOW, as above.
+        const keptNow = latest.current.keeping;
+        // A server error on a first save, with none of the route's own words,
+        // may have followed the create (a crash, a gateway timeout): saving
+        // again would make a second campaign, so it says to look first, and
+        // the list is read again to look in (release review, 3 Dec 2026).
+        if (sent.id === null && res.status >= 500 && payload.error === undefined) {
+          setError(
+            `We couldn’t tell whether this draft was created. Check the campaign list for it before you create it again.${
+              keptNow ? " Your changes are kept on this device." : ""
+            }`,
+          );
+          focusError();
+          await refreshList();
+          return;
+        }
         const refusal = payload.error ?? "Couldn’t save this campaign.";
         setError(
-          res.status >= 500 && local.keeping
+          res.status >= 500 && keptNow
             ? `${refusal} Your changes are kept on this device — try saving again.`
             : refusal,
         );
@@ -1159,6 +1254,7 @@ export default function Composer({
       };
       // Another campaign is on screen now (`opened`). Re-opening this one
       // would pull the editor back to it, over whatever is being written.
+      // The switch set this control idle, so there is nothing to undo.
       if (opened.current !== mine) {
         await refreshList();
         return;
@@ -1171,10 +1267,14 @@ export default function Composer({
         status has changed underneath this screen — sent/failed back to draft,
         and every recipient row back to queued — so re-reading is the only way
         the panel, the counts and the health line agree with the database.
-        `open` clears the requeue state, so it is set idle afterwards.
+        `open` sets this control idle when the campaign arrives; it is set
+        idle here too, for when that read fails.
       */
       await open(savedId);
       await refreshList();
+      // As for a stop: the campaign the person went to may have arrived
+      // since, and this control is now its own.
+      if (opened.current !== mine) return;
       setRequeue({ kind: "idle" });
     } catch (err) {
       if (opened.current !== mine) return;
@@ -1245,6 +1345,9 @@ export default function Composer({
       // it is per-campaign, so opening one has to forget the last one's result.
       await open(savedId);
       await refreshList();
+      // The campaign the person went to while this was answered (it was
+      // loading) may have arrived since: the result is not about it.
+      if (opened.current !== mine) return;
       setAbort({
         kind: "stopped",
         stopped: payload.stopped ?? 0,
@@ -1493,7 +1596,13 @@ export default function Composer({
           welcomeEnabled={welcomeEnabled}
           // Not `onNew={startNew}`: an argument would arrive as `force`.
           onNew={() => startNew()}
-          onOpen={(id) => void open(id)}
+          // The campaign already open, with unsaved changes: re-reading it
+          // would put the server's copy over them, and the guard does not
+          // ask about the campaign on screen. Nothing to open.
+          onOpen={(id) => {
+            if (id === draft.id && dirty) return;
+            void open(id);
+          }}
           onKeepEditing={keepEditing}
           onDiscardAndGo={discardAndGo}
         />
