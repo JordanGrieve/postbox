@@ -390,3 +390,51 @@ describe("the server config, end to end", () => {
     });
   });
 });
+
+/**
+ * Runs `log` with the server config's own options live in the real SDK and a
+ * transport that sends nothing, and returns every event as beforeSend left it:
+ * the payload that would reach Sentry.
+ *
+ * Keep every caller BELOW "the server config, end to end". The SDK wraps the
+ * console once per process, around whatever is there at its first init, and
+ * restoring the spy below takes that wrapper away: console breadcrumbs are
+ * recorded only by the first init in this file, which that test asserts on.
+ */
+async function eventsSentWhile(log: () => void): Promise<Event[]> {
+  const options = await optionsOf("server", "production");
+  const Sentry = await vi.importActual<typeof import("@sentry/nextjs")>("@sentry/nextjs");
+  const quietError = vi.spyOn(console, "error").mockImplementation(() => {});
+  Sentry.init({
+    ...options,
+    dsn: "https://public@o0.ingest.sentry.io/0",
+    tracesSampleRate: 0,
+    transport: () => ({ send: async () => ({ statusCode: 200 }), flush: async () => true }),
+  });
+  const events: Event[] = [];
+  Sentry.getClient()?.on("beforeSendEvent", (event) => events.push(event));
+  try {
+    log();
+    await Sentry.flush(2000);
+  } finally {
+    await Sentry.close(2000);
+    quietError.mockRestore();
+  }
+  return events;
+}
+
+describe("what a console line sends", () => {
+  it("groups a line by its call site with no part of an address in the fingerprint", async () => {
+    // Digits in the domain: folded to <n> first, the address no longer read
+    // as one, and the fingerprint carried "jane.doe@mx<n>.example.com".
+    const events = await eventsSentWhile(() => {
+      console.error("[import] stopped: jane.doe@mx42.example.com is not a valid row");
+      console.error("[import] stopped: sam99@mail7.example.org is not a valid row");
+    });
+    expect(events).toHaveLength(2);
+    for (const event of events) {
+      expect(event.fingerprint).toEqual(["console", "[import] stopped: [email] is not a valid row"]);
+      expect(event.message).toBe("[import] stopped: [email] is not a valid row");
+    }
+  });
+});

@@ -1,5 +1,6 @@
 import * as Sentry from "@sentry/nextjs";
 import type { Breadcrumb } from "@sentry/nextjs";
+import { scrubText } from "./sentry-scrub";
 
 /**
  * Which console calls become Sentry events, and what they may carry. Used by
@@ -163,7 +164,10 @@ export function consoleCaptureOf(args: readonly unknown[]): ConsoleCapture | nul
   return {
     kind: "message",
     message: formatConsoleMessage(args),
-    fingerprint: ["console", line.replace(DIGITS, "<n>")],
+    // Scrubbed BEFORE the numbers fold: "jane@mx42.example.com" folded first
+    // is "jane@mx<n>.example.com", which no longer reads as an address, and
+    // the fingerprint is sent as it stands (3 Dec 2026).
+    fingerprint: ["console", scrubText(line).replace(DIGITS, "<n>")],
     area,
     args: kept,
   };
