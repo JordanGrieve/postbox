@@ -70,28 +70,37 @@ function offCanvasClosed(el, vw) {
 }
 
 /**
- * Is this disclosed by a CLOSED <details>, rather than drawn?
+ * Is this a POSITIONED box inside a CLOSED <details>, laid out somewhere it
+ * will never be drawn?
  *
  * The operator pill keeps its session detail in a <details>, in a panel that
  * is `position: absolute`. While the disclosure is closed the browser does
  * not draw that panel, but still hands back a layout box for it, laid out
  * against the closed content slot rather than the pill. At 375px the box
  * reached past the left edge of the screen, and __overflow reported
- * .pbi-panel, its lead and its meta as clipped (2 Dec 2026). None of it is on
- * screen, so none of it can require horizontal scrolling; opened, it is
- * measured like anything else.
+ * .pbi-panel, its lead and its meta as clipped (2 Dec 2026). That box exists
+ * only while closed, so it says nothing about the panel anybody sees.
  *
- * Narrow on purpose. A details element's own <summary> IS drawn while
- * closed, so a summary too wide for the screen is still reported, and so is
- * the details box itself. Only what a closed one discloses is skipped, at any
- * depth of nesting.
+ * Narrow on purpose, twice over. Only a box taken out of flow (absolute or
+ * fixed), or something inside one, is skipped: those are the boxes whose
+ * containing block changes when the disclosure shuts. Content in normal flow
+ * lays out at the same width open or closed, so a closed FAQ answer too wide
+ * for a phone is still reported, as it should be, since no harness writes
+ * one open. And a details element's own <summary> is drawn while closed, so
+ * nothing in it is skipped.
  */
-function inClosedDetails(el) {
+function positionedInClosedDetails(el) {
   const summary = el.closest("summary");
-  let d = el.parentElement && el.parentElement.closest("details:not([open])");
-  while (d) {
-    if (!summary || summary.parentElement !== d) return true;
-    d = d.parentElement && d.parentElement.closest("details:not([open])");
+  for (
+    let d = el.parentElement && el.parentElement.closest("details:not([open])");
+    d;
+    d = d.parentElement && d.parentElement.closest("details:not([open])")
+  ) {
+    if (summary && summary.parentElement === d) continue;
+    for (let a = el; a && a !== d; a = a.parentElement) {
+      const p = getComputedStyle(a).position;
+      if (p === "absolute" || p === "fixed") return true;
+    }
   }
   return false;
 }
@@ -106,7 +115,7 @@ window.__overflow = function () {
     if (r.width === 0) return;
     if (r.right <= vw + 1 && r.left >= -1) return;
     if (offCanvasClosed(el, vw)) return;
-    if (inClosedDetails(el)) return;
+    if (positionedInClosedDetails(el)) return;
     let a = el.parentElement;
     let verdict = "loose";
     while (a && a !== document.body) {
@@ -545,6 +554,11 @@ window.__targets = function (min) {
     tabindex="-1". Those take a control out of the accessibility tree and the
     tab order, not out of reach of a mouse: a visible control marked that way
     is still a target, and an exemption keyed on them would hide it.
+
+    One case it gets wrong, with no instance in the product today: a native
+    input hidden this way with a <label for> drawn somewhere else is counted
+    unreachable here rather than measured by its label. The hit test below
+    already does the same to such an input inside the viewport.
   */
   const collapsed = (el) => {
     for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
@@ -903,7 +917,14 @@ window.__selftest = function () {
 
   // 3. Links in a sentence, each in a wrapper <span> as React maps them on the
   //    pricing page; and a link in a wrapper with no sentence anywhere, which
-  //    is a small target standing on its own.
+  //    is a small target standing on its own. In a box fixed on top of
+  //    everything, because a covered link is unreachable and is neither
+  //    reported nor exempted: on the admin details page at 1280 the open
+  //    dialog sat over the second link and this case could not see it.
+  const onTop = document.createElement("div");
+  onTop.style.cssText =
+    "position:fixed;left:0;top:0;z-index:2147483647;width:260px;background:#fff;color:#111";
+  document.body.appendChild(onTop);
   const link = (text, cls) => {
     const el = document.createElement("a");
     el.href = "#selftest";
@@ -919,13 +940,13 @@ window.__selftest = function () {
   const secondWrap = document.createElement("span");
   secondWrap.append(", ", link("Missive", "selftest-inline-second"));
   sentence.append("Their prices, checked in November: ", firstWrap, secondWrap, ". Pounds at a fixed rate.");
-  host.appendChild(sentence);
+  onTop.appendChild(sentence);
   const alone = document.createElement("div");
   alone.style.cssText = "display:block;width:240px";
   const aloneWrap = document.createElement("span");
   aloneWrap.append(link("Go", "selftest-inline-alone"));
   alone.append(aloneWrap);
-  host.appendChild(alone);
+  onTop.appendChild(alone);
   const t44 = window.__targets(44);
   const sawWrappedInline =
     has(t44.inline, "selftest-inline-first") &&
@@ -934,29 +955,31 @@ window.__selftest = function () {
     !has(smallOnes(t44), "selftest-inline-second");
   const sawLoneWrappedLink =
     has(smallOnes(t44), "selftest-inline-alone") && !has(t44.inline, "selftest-inline-alone");
-  sentence.remove();
-  alone.remove();
+  onTop.remove();
 
-  // 4. Something too wide for the screen inside a CLOSED <details>, which is
-  //    not drawn; then the same disclosure opened, where it is, and must be
-  //    reported. On <body> so no scrolling ancestor can absorb either.
-  const details = document.createElement("details");
-  const summary = document.createElement("summary");
-  summary.textContent = "closed disclosure probe";
-  const disclosed = document.createElement("div");
-  disclosed.className = "selftest-details-wide";
-  disclosed.style.cssText =
-    "position:absolute;right:0;height:8px;width:" + document.documentElement.clientWidth * 2 + "px";
-  details.append(summary, disclosed);
-  document.body.appendChild(details);
-  const detailsHits = () => {
+  // 4. A positioned panel too wide for the screen inside a CLOSED <details>,
+  //    the pill's shape, which is not drawn; the same disclosure opened, where
+  //    it is, and must be reported; and an IN-FLOW block too wide for the
+  //    screen in a closed one, which lays out the same open or shut and must
+  //    be reported too. On <body> so no scrolling ancestor can absorb them.
+  const wideIn = (open, position, cls) => {
+    const details = document.createElement("details");
+    details.open = open;
+    const summary = document.createElement("summary");
+    summary.textContent = "disclosure probe";
+    const disclosed = document.createElement("div");
+    disclosed.className = cls;
+    disclosed.style.cssText =
+      "position:" + position + ";right:0;height:8px;width:" + document.documentElement.clientWidth * 2 + "px";
+    details.append(summary, disclosed);
+    document.body.appendChild(details);
     const o = window.__overflow();
-    return o.clipped.concat(o.loose).filter((l) => l.indexOf("selftest-details-wide") !== -1).length;
+    details.remove();
+    return o.clipped.concat(o.loose).filter((l) => l.indexOf(cls) !== -1).length;
   };
-  const ignoredClosedDetails = detailsHits() === 0;
-  details.open = true;
-  const sawOpenDetails = detailsHits() > 0;
-  details.remove();
+  const ignoredClosedDetails = wideIn(false, "absolute", "selftest-details-panel") === 0;
+  const sawOpenDetails = wideIn(true, "absolute", "selftest-details-panel") > 0;
+  const sawClosedInFlowDetails = wideIn(false, "static", "selftest-details-flow") > 0;
 
   return {
     sawHiddenFocusable,
@@ -969,6 +992,7 @@ window.__selftest = function () {
     sawLoneWrappedLink,
     ignoredClosedDetails,
     sawOpenDetails,
+    sawClosedInFlowDetails,
     sawOverflow,
     sawContrast,
     sawFadedContrast,
