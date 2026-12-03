@@ -61,7 +61,9 @@ import ts from "typescript";
  * A PUBLIC entry's rate limit may sit inside an if or a loop, because the
  * real routes check one bucket per loop pass and skip the IP bucket when
  * there is no IP. What follows counts as limited, so a condition that skips
- * the limit for everyone, or a loop over no buckets, is not reported.
+ * the limit for everyone, or a loop over no buckets, is not reported. (A
+ * branch that always leaves, like the key check's own refusal, is not
+ * carried past: nothing after it ran the limit.)
  *
  * It proves authentication — a signed-in caller, a valid signature or the
  * cron secret — not tenancy, which tests/tenancy-invariants.test.ts and
@@ -727,6 +729,11 @@ function exits(stmt: ts.Statement): "return" | "throw" | null {
   if (ts.isReturnStatement(stmt)) return "return";
   if (ts.isThrowStatement(stmt)) return "throw";
   if (ts.isBlock(stmt) && stmt.statements.length > 0) return exits(stmt.statements[stmt.statements.length - 1]);
+  if (ts.isIfStatement(stmt) && stmt.elseStatement) {
+    const [then, otherwise] = [exits(stmt.thenStatement), exits(stmt.elseStatement)];
+    if (!then || !otherwise) return null;
+    return then === "throw" && otherwise === "throw" ? "throw" : "return";
+  }
   return null;
 }
 
@@ -734,16 +741,19 @@ function exits(stmt: ts.Statement): "return" | "throw" | null {
  * The code after `stmt` in its block, and past an enclosing try only when its
  * catch also leaves: a catch that carries on would run what follows with no
  * guard passed. `toEnd`: the walk reached the function's own body (Gate.toEnd).
- * `pastBranches`: carry on past an enclosing if or loop too (Gate.pastBranches).
+ * `pastBranches`: carry on past an enclosing if or loop too (Gate.pastBranches),
+ * but only out of a branch that can fall through: past one that always
+ * leaves, as a key check's refusal does, nothing that follows ran the check.
  */
 function rangesAfter(stmt: ts.Statement, fn: ts.FunctionLikeDeclaration, pastBranches = false): Pick<Gate, "ranges" | "toEnd"> {
-  const isBranch = (n: ts.Node) => pastBranches && (ts.isIfStatement(n) || ts.isIterationStatement(n, false));
+  const leavesBranch = (from: ts.Statement, holder: ts.Node) =>
+    pastBranches && (ts.isIfStatement(holder) || ts.isIterationStatement(holder, false)) && !exits(from);
   const ranges: Array<[number, number]> = [];
   let current: ts.Node = stmt;
   for (;;) {
     let block = current.parent;
-    // An unbraced branch: if (ip) if (!limit.ok) return …
-    while (isBranch(block)) {
+    // An unbraced branch, tested in place: if (ip) if (!(await limit()).ok) return …
+    while (ts.isStatement(current) && leavesBranch(current, block)) {
       current = block;
       block = current.parent;
     }
@@ -754,7 +764,7 @@ function rangesAfter(stmt: ts.Statement, fn: ts.FunctionLikeDeclaration, pastBra
     const holder = block.parent;
     if (
       (ts.isTryStatement(holder) && holder.tryBlock === block && (!holder.catchClause || exits(holder.catchClause.block))) ||
-      isBranch(holder)
+      leavesBranch(block, holder)
     ) {
       current = holder;
       continue;
@@ -1901,6 +1911,31 @@ describe("the detector", () => {
       }
       await createTicket({ id });`;
     expect(checkPublic(CONTACT, "POST", contact(`${keyCheck} ${perBucket}`))).toEqual([]);
+  });
+
+  it("does not carry a rate limit's cover out of a branch that always leaves", () => {
+    // Throttles key guessing, but a caller with a valid key never reaches the limit.
+    const onlyWhenRefused = `
+      const target = await resolveIngestKey(id);
+      if (!target) {
+        const limit = await rateLimitDurable("guess");
+        if (!limit.ok) return json({}, { status: 429 });
+        await recordInvalidKey(id, null);
+        return json({}, { status: 401 });
+      }
+      await createTicket({ id });`;
+    expect(checkPublic(CONTACT, "POST", contact(onlyWhenRefused))).toEqual([
+      "line 17: lib/data#createTicket runs before rateLimitDurable() has passed",
+      "lib/ingestion-log#recordIngestionFailure no longer runs without a rate limit's yes; take it out of unlimited",
+    ]);
+    // An if that can fall through is carried past, braced or not.
+    const unbraced = `
+      if (id) if (!(await rateLimitDurable("ingest")).ok) {
+        await recordIngestionFailure({ reason: "rate_limited" });
+        return json({}, { status: 429 });
+      }
+      await createTicket({ id });`;
+    expect(checkPublic(CONTACT, "POST", contact(`${keyCheck} ${unbraced}`))).toEqual([]);
   });
 
   it("refuses an inert preflight that does something", () => {
