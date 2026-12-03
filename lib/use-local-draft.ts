@@ -531,10 +531,11 @@ export function useLocalDraft<T>(o: LocalDraftOptions<T>): LocalDraft<T> {
   // is made, but only while there IS something to decide, read from the live
   // store, which is current now: a record with nothing kept is editable at
   // once, and so is the new key a first save moves an editor to while
-  // somebody is still typing. Unknown (the server and hydration) counts as
-  // something. A conflict asks instead, and the editor is read-only for that.
-  const checking =
-    watching && conflict === null && (live === undefined || (live !== null && live.raw !== null));
+  // somebody is still typing. Not on the server or while hydrating, where the
+  // store cannot be read: counting that as something kept made every reply
+  // box read-only until hydration (the branch's review). A conflict asks
+  // instead, and the editor is read-only for that.
+  const checking = watching && conflict === null && live != null && live.raw !== null;
 
   // Mirror the editor into storage — only once this key is settled, so a
   // draft waiting to be restored or chosen is never overwritten by the empty

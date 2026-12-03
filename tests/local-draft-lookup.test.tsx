@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 import Thread from "../components/mail/Thread";
 import Composer from "../app/(dashboard)/newsletters/Composer";
 import { authoredFields, emptyDraft, type AuthoredFields } from "../app/(dashboard)/newsletters/composer-model";
@@ -133,6 +134,16 @@ describe("a reply", () => {
     lookup.held = true;
     render(thread());
     expect(box().readOnly).toBe(false);
+  });
+
+  it("is not read-only in the server's page, which cannot know what is kept", () => {
+    // The branch's review: counting "unknown" as kept made every reply box
+    // read-only until the page hydrated, so a tap on a slow phone brought
+    // no keyboard. The check starts once the browser can look.
+    keep("reply:7", "Yes, we deliver on Saturdays.", "41");
+    const html = renderToString(thread());
+    expect(html).toContain("pbm-composer-input");
+    expect(html).not.toMatch(/readonly/i);
   });
 });
 
