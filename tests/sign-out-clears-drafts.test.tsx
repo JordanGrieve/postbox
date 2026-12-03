@@ -53,11 +53,17 @@ describe("signing out", () => {
     expect(window.localStorage.getItem(OTHER)).toBe("1");
   });
 
-  it("still signs out when storage throws", async () => {
-    vi.spyOn(Storage.prototype, "key").mockImplementation(() => {
-      throw new Error("storage disabled");
-    });
-    vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+  /*
+    A draft is stored first in both cases, so the throwing call is really
+    reached. The first version of this test began with storage empty, so the
+    stubs were never called and it passed with every try/catch removed
+    (release review, 3 Dec 2026).
+  */
+  it("still signs out when removing a draft throws", async () => {
+    window.localStorage.setItem(DRAFT, JSON.stringify({ text: "Dear Margarethe" }));
+    // The instance, not Storage.prototype: happy-dom's localStorage does not
+    // go through the prototype, so a prototype stub is never called.
+    const remove = vi.spyOn(window.localStorage, "removeItem").mockImplementation(() => {
       throw new Error("storage disabled");
     });
 
@@ -65,5 +71,19 @@ describe("signing out", () => {
     fireEvent.click(screen.getByRole("button", { name: "Log out" }));
 
     await waitFor(() => expect(signOut).toHaveBeenCalledWith({ redirectUrl: "/" }));
+    expect(remove, "the throwing path was never reached").toHaveBeenCalled();
+  });
+
+  it("still signs out when listing the drafts throws", async () => {
+    window.localStorage.setItem(DRAFT, JSON.stringify({ text: "Dear Margarethe" }));
+    const key = vi.spyOn(window.localStorage, "key").mockImplementation(() => {
+      throw new Error("storage disabled");
+    });
+
+    render(<AuditedSignOutButton>Log out</AuditedSignOutButton>);
+    fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+
+    await waitFor(() => expect(signOut).toHaveBeenCalledWith({ redirectUrl: "/" }));
+    expect(key, "the throwing path was never reached").toHaveBeenCalled();
   });
 });

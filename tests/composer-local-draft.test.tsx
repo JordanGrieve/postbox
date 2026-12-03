@@ -213,7 +213,14 @@ describe("a new campaign", () => {
 });
 
 describe("offline, then online", () => {
-  it("a save that could not leave is made by itself when the connection comes back", async () => {
+  it("a save that failed offline is never made again by itself, and the work stays kept", async () => {
+    /*
+      Release review, 3 Dec 2026: it used to be. But a request that failed
+      may have landed with only its answer lost, so a second POST made a
+      second campaign, and an unattended PATCH could replace a colleague's
+      newer save. Coming back online now says so and leaves the save to the
+      person; the kept copy holds the work meanwhile.
+    */
     let up = false;
     const fetchMock = serve({
       "POST /api/campaigns": () => {
@@ -233,7 +240,7 @@ describe("offline, then online", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
     });
-    expect(said("alert", /You’re offline, so this hasn’t been saved/)).toBeTruthy();
+    expect(said("alert", /You’re offline, so this may not have been saved/)).toBeTruthy();
     expect(kept(NEW_KEY)?.value.name).toBe("Spring menu");
 
     up = true;
@@ -241,10 +248,10 @@ describe("offline, then online", () => {
     await act(async () => {
       window.dispatchEvent(new Event("online"));
     });
-    await vi.waitFor(() => expect(said("status", /^Saved$/)).toBeTruthy());
+    expect(said("status", /back online\. Save the draft to keep your changes/)).toBeTruthy();
     const posts = fetchMock.mock.calls.filter(([url, init]) => url === "/api/campaigns" && init?.method === "POST");
-    expect(posts).toHaveLength(2);
-    expect(draftKeys()).toEqual([]);
+    expect(posts, "the composer saved again by itself").toHaveLength(1);
+    expect(kept(NEW_KEY)?.value.name, "the kept copy went before a confirmed save").toBe("Spring menu");
   });
 
   it("does not save again by itself after a failure while online — it may have landed", async () => {

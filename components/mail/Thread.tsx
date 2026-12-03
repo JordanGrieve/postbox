@@ -142,15 +142,17 @@ export default function Thread({
     onReconnect: () => {
       // The offline refusal no longer applies; the text is still in the box.
       // Any other refusal (a paused workspace) still does, and stays.
+      setNotice(
+        failedOffline
+          ? "You’re back online. Check the conversation for your reply before sending it again."
+          : replyText.trim()
+            ? "You’re back online. Your reply is ready to send."
+            : "You’re back online.",
+      );
       if (failedOffline) {
         setError(null);
         setFailedOffline(false);
       }
-      setNotice(
-        replyText.trim()
-          ? "You’re back online. Your reply is ready to send."
-          : "You’re back online.",
-      );
     },
   });
   const deciding = local.conflict !== null;
@@ -324,17 +326,28 @@ export default function Thread({
       setSending(false);
     }
     if (!data) {
+      /*
+        No answer is not "not sent". The request may have reached the server
+        and the email gone out, with only the answer lost on the way back,
+        and the reply route has no duplicate guard: "it hasn't been sent"
+        would invite a second email to the customer (release review,
+        3 Dec 2026). So with no answer it says it cannot tell, and to look
+        first. A refusal is the server's own answer, and stands as it is.
+      */
       if (refusal === null && !navigator.onLine) {
         // Read at the moment it failed, not from the render that started it.
         setFailedOffline(true);
         setError(
           local.keeping
-            ? "You’re offline, so your reply hasn’t been sent. It’s kept on this device — send it when you’re back online."
-            : "You’re offline, so your reply hasn’t been sent. Send it when you’re back online.",
+            ? "You’re offline, so we couldn’t tell whether your reply was sent. It’s kept on this device. When you’re back online, check the conversation for it before sending again."
+            : "You’re offline, so we couldn’t tell whether your reply was sent. When you’re back online, check the conversation for it before sending again.",
         );
         return;
       }
-      setError(refusal ?? "Couldn't send your reply. Check your connection and try again.");
+      setError(
+        refusal ??
+          "We couldn’t tell whether your reply was sent. Check the conversation for it before sending again.",
+      );
       return;
     }
     // Sent. The box empties, and that is what removes the kept copy — except

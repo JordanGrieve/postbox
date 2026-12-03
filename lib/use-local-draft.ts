@@ -42,11 +42,12 @@ import {
  * and people), sitting in a browser that may be shared. So: it is keyed to
  * the signed-in user as well as the workspace, and a different user's drafts
  * are deleted the first time an editor mounts for somebody else; it expires
- * after LOCAL_DRAFT_TTL_DAYS; and `clearLocalDrafts()` empties the lot, for
- * sign-out to call. NOT CALLED YET (2 Dec 2026): the one sign-out,
- * components/AuditedSignOutButton.tsx, was outside the change that added
- * this. Until it is, a signed-out user's drafts last until they expire or
- * somebody else opens an editor on that browser.
+ * after LOCAL_DRAFT_TTL_DAYS; and `clearLocalDrafts()` empties the lot.
+ * components/AuditedSignOutButton.tsx, the only way to sign out, calls it
+ * before Clerk's sign-out (3 Dec 2026; tests/sign-out-clears-drafts.test.tsx).
+ * A session that ends WITHOUT that button (expiry, revocation, a closed
+ * browser) still leaves them until they expire or somebody else opens an
+ * editor on that browser.
  *
  * That prune assumes one signed-in user per browser. Clerk's multi-session
  * mode would have two users' tabs deleting each other's drafts; Postbox

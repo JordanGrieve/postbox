@@ -227,7 +227,9 @@ record that changed on the server since, the editor asks through
 start of the kept text, and the editor is read-only until it is answered.
 Keeping the server's copy discards the kept one, so it confirms first like
 any other act that cannot be undone. Offline, the editor says so; it never
-sends on its own.
+saves or sends on its own, even when the connection comes back, because a
+request that failed may still have landed. With no answer from the server it
+says it cannot tell whether the save or send happened, never that it did not.
 
 ### Focus
 

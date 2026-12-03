@@ -253,7 +253,12 @@ describe("offline, then online", () => {
     expect(said("status", /You’re offline\. What you write here is kept on this device/)).toBeTruthy();
 
     fireEvent.click(send());
-    await vi.waitFor(() => expect(said("alert", /You’re offline, so your reply hasn’t been sent/)).toBeTruthy());
+    // No answer is not "not sent": it may have gone, with only the answer
+    // lost, so it never says it wasn't (release review, 3 Dec 2026).
+    await vi.waitFor(() =>
+      expect(said("alert", /You’re offline, so we couldn’t tell whether your reply was sent/)).toBeTruthy(),
+    );
+    expect(said("alert", /hasn’t been sent/)).toBeUndefined();
     expect(box().value).toBe("Yes, Saturdays.");
     expect(kept()?.value).toBe("Yes, Saturdays.");
 
@@ -262,9 +267,23 @@ describe("offline, then online", () => {
       window.dispatchEvent(new Event("online"));
     });
     expect(said("alert", /offline/)).toBeUndefined();
-    expect(said("status", /back online\. Your reply is ready to send/)).toBeTruthy();
+    expect(said("status", /back online\. Check the conversation for your reply before sending it again/)).toBeTruthy();
     // Nothing went out by itself: one attempt, the one that was pressed.
     expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+  });
+
+  it("online, no answer does not claim the reply was not sent", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      throw new TypeError("Failed to fetch");
+    }));
+    show();
+    fireEvent.change(box(), { target: { value: "Yes, Saturdays." } });
+    fireEvent.click(send());
+    await vi.waitFor(() =>
+      expect(said("alert", /We couldn’t tell whether your reply was sent\. Check the conversation/)).toBeTruthy(),
+    );
+    expect(said("alert", /Couldn't send your reply/)).toBeUndefined();
+    expect(box().value).toBe("Yes, Saturdays.");
   });
 
   it("a refusal that was not about the connection is still there when it comes back", async () => {

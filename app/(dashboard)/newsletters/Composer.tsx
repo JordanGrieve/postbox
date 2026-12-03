@@ -304,10 +304,12 @@ export default function Composer({
        were made to puts them straight back, marked unsaved, and says so.
      - If the campaign has changed since (saved elsewhere, scheduled, sent),
        DraftConflict asks, and the form is read-only until it is answered.
-     - A save that failed because the browser was offline is tried again by
-       itself when it comes back online. Not one that failed while online:
-       that request may have landed with only its answer lost, and a second
-       POST would make a second campaign.
+     - A save that failed is never made again by itself, not even after the
+       connection comes back (release review, 3 Dec 2026). A failed request
+       may have landed with only its answer lost: a second POST would make a
+       second campaign, and an unattended PATCH would replace a colleague's
+       newer save with nobody looking. The kept copy holds the work, and the
+       person saves when they are back.
      - The kept copy is removed when a save is CONFIRMED — `dirty` goes
        false — or when the person discards the changes. Words typed while a
        save was on its way are kept, on screen and on the device (2 Dec
@@ -334,8 +336,12 @@ export default function Composer({
   useEffect(() => {
     latest.current = { draft, dirty };
   });
-  /** A save that failed before reaching the server, to retry when back online. */
-  const [retryOnline, setRetryOnline] = useState(false);
+  /**
+   * The last save failed while the browser was offline. Only so that coming
+   * back online can replace that error with "save again": nothing is ever
+   * saved by itself.
+   */
+  const [failedOffline, setFailedOffline] = useState(false);
   /** What the draft status region says: a restore, coming back online. */
   const [draftNote, setDraftNote] = useState<string | null>(null);
   /** Opening ?id= on arrival: nothing is keyed until it is open. */
@@ -362,24 +368,28 @@ export default function Composer({
         `Your unsaved changes from ${formatKeptTime(savedAt)} are back. Save the draft to keep them.`,
       );
     },
+    // Says so, and never saves by itself (see the note above). The error from
+    // a save that failed offline gives way to that, so it is announced; any
+    // other error stays.
     onReconnect: () => {
-      if (retryOnline && dirty && canEdit) {
-        setDraftNote("You’re back online. Saving your changes…");
-        void save();
-      } else {
-        setDraftNote("You’re back online.");
+      if (failedOffline) {
+        setFailedOffline(false);
+        setError(null);
       }
+      setDraftNote(
+        dirty && canEdit
+          ? "You’re back online. Save the draft to keep your changes."
+          : "You’re back online.",
+      );
     },
   });
   /** Editable, and not waiting on the kept-changes question. */
   const canEdit = editable && local.conflict === null;
   const offlineNote = local.online
     ? null
-    : retryOnline
-      ? "You’re offline. Your changes will be saved when you’re back online."
-      : dirty && local.keeping
-        ? "You’re offline. Your changes are kept on this device until you can save them."
-        : "You’re offline.";
+    : dirty && local.keeping
+      ? "You’re offline. Your changes are kept on this device until you can save them."
+      : "You’re offline.";
 
   // ── The count ──────────────────────────────────────────────────
   // Fetched for what the SERVER holds, never for the unsaved form: an audience
@@ -508,7 +518,7 @@ export default function Composer({
     setSaved(false);
     setError(null);
     setDraftNote(null);
-    setRetryOnline(false);
+    setFailedOffline(false);
     setQueue({ kind: "idle" });
     setSchedule({ kind: "idle" });
   }
@@ -649,7 +659,7 @@ export default function Composer({
       setSavedId(payload.campaign.id);
       setKnown(serverCopy(payload.campaign));
       setDraftNote(null);
-      setRetryOnline(false);
+      setFailedOffline(false);
       setRecipients(payload.recipients ?? null);
       // The server computed this on the way past. It was already being
       // computed before today and thrown away here, which is how a campaign
@@ -686,7 +696,7 @@ export default function Composer({
     if (saving) return;
     setSaving(true);
     setError(null);
-    setRetryOnline(false);
+    setFailedOffline(false);
     /** What this request sends, to tell afterwards whether more was typed. */
     const sent = draft;
     try {
@@ -728,16 +738,15 @@ export default function Composer({
                 body,
               });
       } catch {
-        // No answer. Offline, it never left, and is tried again when the
-        // browser is back (onReconnect above). Online, it may have landed
-        // with only the answer lost, so it is left to the person: a second
-        // POST would be a second campaign.
-        setRetryOnline(!navigator.onLine);
+        // No answer. Offline or not, it may have landed with only the answer
+        // lost, so it is left to the person and never sent again by itself:
+        // a second POST would be a second campaign.
+        setFailedOffline(!navigator.onLine);
         setError(
           !navigator.onLine
             ? local.keeping
-              ? "You’re offline, so this hasn’t been saved. Your changes are kept on this device and will be saved when you’re back online."
-              : "You’re offline, so this hasn’t been saved. It will be saved when you’re back online — keep this page open."
+              ? "You’re offline, so this may not have been saved. Your changes are kept on this device — save again when you’re back online."
+              : "You’re offline, so this may not have been saved. Keep this page open and save again when you’re back online."
             : local.keeping
               ? "Couldn’t reach the server. Your changes are kept on this device — try saving again."
               : "Couldn’t reach the server. Check your connection and retry.",
