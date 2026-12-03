@@ -20,6 +20,10 @@
     "test:watch": "vitest",
     "test:db": "vitest run --config vitest.db.config.mts",
     "db:seed-dev": "tsx db/seed-dev.ts",
+    "db:local:up": "docker compose up --detach --wait",
+    "db:local:down": "docker compose down",
+    "db:local:reset": "docker compose down --volumes && docker compose up --detach --wait",
+    "db:local:migrate": "tsx --import ./db/local-proxy-preload.mts node_modules/drizzle-kit/bin.cjs migrate",
     "db:rekey-chains": "tsx db/rekey-chains.ts",
     "icons": "node scripts/generate-icons.mjs"
   },
