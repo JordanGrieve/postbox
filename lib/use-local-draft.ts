@@ -43,7 +43,14 @@ import {
  * the signed-in user as well as the workspace, and a different user's drafts
  * are deleted the first time an editor mounts for somebody else; it expires
  * after LOCAL_DRAFT_TTL_DAYS; and `clearLocalDrafts()` empties the lot, for
- * sign-out to call.
+ * sign-out to call. NOT CALLED YET (2 Dec 2026): the one sign-out,
+ * components/AuditedSignOutButton.tsx, was outside the change that added
+ * this. Until it is, a signed-out user's drafts last until they expire or
+ * somebody else opens an editor on that browser.
+ *
+ * That prune assumes one signed-in user per browser. Clerk's multi-session
+ * mode would have two users' tabs deleting each other's drafts; Postbox
+ * does not use it (nothing calls setActive or shows a session switcher).
  *
  * ── DECIDED ONE RENDER AFTER MOUNT, ON PURPOSE ──
  * `useDeferredValue(…, null)` makes the first render see nothing, and
@@ -111,9 +118,25 @@ function removeKept(key: string): void {
   }
 }
 
-/** Whether the last write worked, so an editor does not promise a copy it lacks. */
-let writable = true;
+/**
+ * Whether storage takes a write, so an editor does not promise a copy it
+ * lacks. Probed once, on first read, rather than assumed: a browser that
+ * refuses every write used to be promised a copy until the first keystroke
+ * failed. After that, each real write keeps it current.
+ */
+let writable: boolean | null = null;
 const writableListeners = new Set<() => void>();
+const PROBE_KEY = `${LOCAL_DRAFT_PREFIX}probe`;
+
+function probeWritable(): boolean {
+  try {
+    window.localStorage.setItem(PROBE_KEY, "1");
+    window.localStorage.removeItem(PROBE_KEY);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function setWritable(next: boolean): void {
   if (next === writable) return;
@@ -184,13 +207,18 @@ function draftKeys(): string[] {
 }
 
 /**
- * Delete every draft that is not this user's or is out of date. Runs when an
+ * Delete every draft that is another user's or out of date. Runs when an
  * editor mounts, so a draft never outlives its TTL by more than the time to
  * the next visit, and somebody signing in after a colleague on the same
  * browser does not inherit the colleague's half-written replies.
+ *
+ * A record in a shape this code does not know is judged only on what it can
+ * read — its user and its age — and otherwise left alone: during a deploy,
+ * an old tab must not delete what the new code wrote.
  */
 function pruneKept(userId: string): void {
   for (const key of draftKeys()) {
+    if (key === PROBE_KEY) continue;
     const raw = readRaw(key);
     let kept: unknown = null;
     try {
@@ -198,7 +226,26 @@ function pruneKept(userId: string): void {
     } catch {
       kept = null;
     }
-    if (!isKept(kept) || kept.user !== userId || isExpired(kept.savedAt)) removeKept(key);
+    if (typeof kept !== "object" || kept === null) {
+      removeKept(key);
+      continue;
+    }
+    const k = kept as Record<string, unknown>;
+    const otherUser = typeof k.user === "string" && k.user !== userId;
+    const expired = typeof k.savedAt === "number" && isExpired(k.savedAt);
+    if (otherUser || expired) removeKept(key);
+  }
+}
+
+/** Whether a stored draft still holds this value, compared as stored. */
+function holds(key: string, value: unknown): boolean {
+  const raw = readRaw(key);
+  if (raw === null) return false;
+  try {
+    const kept: unknown = JSON.parse(raw);
+    return isKept(kept) && JSON.stringify(kept.value) === JSON.stringify(value);
+  } catch {
+    return false;
   }
 }
 
@@ -269,7 +316,10 @@ function subscribeWritable(onChange: () => void): () => void {
 }
 
 const readOnline = () => navigator.onLine;
-const readWritable = () => writable;
+const readWritable = () => {
+  if (writable === null) writable = probeWritable();
+  return writable;
+};
 // The server cannot know; assuming online keeps the first paint quiet.
 const assumeTrue = () => true;
 const unknownYet = () => undefined;
@@ -309,6 +359,13 @@ export type LocalDraftOptions<T> = {
   onRestore: (value: T, savedAt: number) => void;
   /** The browser has come back online. */
   onReconnect?: () => void;
+  /**
+   * Re-stamp the kept copy when `serverVersion` changes with no edit. Only
+   * for an editor whose version can move on without new words in it (the
+   * composer: a schedule change). Never for one where a new version IS new
+   * words (a reply: the customer wrote again).
+   */
+  rebaseOnNewVersion?: boolean;
 };
 
 export type LocalDraft<T> = {
@@ -322,8 +379,13 @@ export type LocalDraft<T> = {
   keepLocal: () => void;
   /** Throw the conflicting draft away and keep what the server has. */
   keepServer: () => void;
-  /** Forget the kept draft: a deliberate discard, or a confirmed save. */
-  clear: () => void;
+  /**
+   * Forget the kept draft: a deliberate discard, or a confirmed save. Given
+   * `expected`, only if the stored copy is still that value — after a save,
+   * another tab on the same record (or the same new campaign) may have
+   * written something newer, and it is not this tab's to delete.
+   */
+  clear: (expected?: T) => void;
 };
 
 export function useLocalDraft<T>(o: LocalDraftOptions<T>): LocalDraft<T> {
@@ -364,21 +426,33 @@ export function useLocalDraft<T>(o: LocalDraftOptions<T>): LocalDraft<T> {
   // Mirror the editor into storage — only once this key is settled, so a
   // draft waiting to be restored or chosen is never overwritten by the empty
   // box it is about to go into, nor deleted by it.
+  //
+  // The base is the server's version AT THE LAST EDIT, read through an effect
+  // event so that a new version arriving on its own does not re-stamp it. It
+  // did until the 2 Dec review: a live refresh bringing the customer's "please
+  // cancel my order" moved the base of an untouched reply forward, and the
+  // next visit put the old reply back without asking.
   const isSettled = storageKey !== null && settled === storageKey;
-  useEffect(() => {
-    if (!isSettled || storageKey === null || userId === null) return;
+  const mirror = useEffectEvent((key: string, user: string) => {
     if (o.unsaved) {
-      writeKept(storageKey, {
+      writeKept(key, {
         v: 1,
-        user: userId,
+        user,
         base: o.serverVersion,
         savedAt: Date.now(),
         value: o.value,
       });
     } else {
-      removeKept(storageKey);
+      removeKept(key);
     }
-  }, [isSettled, storageKey, userId, o.unsaved, o.value, o.serverVersion]);
+  });
+  // …unless the editor says a new version can only carry words it already
+  // holds (the composer adopts one only then; see ServerCopy).
+  const rebaseOn = o.rebaseOnNewVersion ? o.serverVersion : null;
+  useEffect(() => {
+    if (!isSettled || storageKey === null || userId === null) return;
+    mirror(storageKey, userId);
+  }, [isSettled, storageKey, userId, o.unsaved, o.value, rebaseOn]);
 
   useEffect(() => {
     if (userId !== null) pruneKept(userId);
@@ -405,8 +479,9 @@ export function useLocalDraft<T>(o: LocalDraftOptions<T>): LocalDraft<T> {
       removeKept(storageKey);
       setSettled(storageKey);
     },
-    clear: () => {
-      if (storageKey !== null) removeKept(storageKey);
+    clear: (expected) => {
+      if (storageKey === null) return;
+      if (expected === undefined || holds(storageKey, expected)) removeKept(storageKey);
     },
   };
 }

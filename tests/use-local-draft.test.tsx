@@ -81,6 +81,9 @@ function Editor({
       >
         Saved
       </button>
+      <button type="button" onClick={() => local.clear("Thanks")}>
+        Release Thanks
+      </button>
     </>
   );
 }
@@ -142,6 +145,19 @@ describe("keeping what is typed", () => {
     type("Thanks for waiting");
     expect(stored()?.value).toBe("Thanks for waiting");
     fireEvent.click(screen.getByRole("button", { name: "Saved" }));
+    expect(stored()).toBeNull();
+  });
+
+  it("clear(value) leaves a copy another tab has written since", () => {
+    render(<Editor />);
+    type("Thanks");
+    // Another tab on the same record writes something newer.
+    keep(KEY, { value: "Thanks, from the other tab" });
+    fireEvent.click(screen.getByRole("button", { name: "Release Thanks" }));
+    expect(stored()?.value).toBe("Thanks, from the other tab");
+    // While it is still ours, it goes.
+    keep(KEY, { value: "Thanks" });
+    fireEvent.click(screen.getByRole("button", { name: "Release Thanks" }));
     expect(stored()).toBeNull();
   });
 
@@ -224,6 +240,20 @@ describe("privacy", () => {
     expect(box().value).toBe("");
     expect(window.localStorage.getItem(theirs)).toBeNull();
     expect(stored()).toBeNull();
+  });
+
+  it("leaves this user's drafts in a shape it does not know — a newer deploy's", () => {
+    const newer = localDraftKey(scope, "campaign:12");
+    const newerTheirs = localDraftKey({ workspaceId: 3, userId: "user_b" }, "campaign:12");
+    for (const [key, user] of [[newer, "user_a"], [newerTheirs, "user_b"]] as const) {
+      window.localStorage.setItem(
+        key,
+        JSON.stringify({ v: 2, user, base: null, savedAt: Date.now(), value: { blocks: [] } }),
+      );
+    }
+    render(<Editor />);
+    expect(window.localStorage.getItem(newer)).not.toBeNull();
+    expect(window.localStorage.getItem(newerTheirs)).toBeNull();
   });
 
   it("clearLocalDrafts empties every draft and nothing else", () => {
