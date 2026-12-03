@@ -123,6 +123,8 @@ import type { AccessRequest, BugReport } from "../db/schema";
 import { BugReportsSection } from "../app/(admin)/admin/bug-reports-section";
 import { SubscriberImportsCard } from "../app/(admin)/admin/imports-section";
 import type { SubscriberImportRow } from "../lib/subscriber-import-store";
+import type { contactFormState } from "../lib/forms";
+import type { stripeConfigured, stripePriceId } from "../lib/stripe";
 
 /**
  * Every pane of the admin console renders.
@@ -428,9 +430,9 @@ h.campaignDeliveryTotals.mockResolvedValue({
   recipients: { queued: 0, sent: 0, delivered: 0, bounced: 0, complained: 0, failed: 0 },
   campaigns: { draft: 1, scheduled: 0, sending: 0, sent: 0, failed: 0, imported: 0 },
 } satisfies CampaignTotals);
-h.contactFormState.mockResolvedValue(gates.contactForm);
-h.stripeConfigured.mockReturnValue(gates.stripeConfigured);
-h.stripePriceId.mockReturnValue("price_harness_fixture");
+h.contactFormState.mockResolvedValue(gates.contactForm satisfies Awaited<ReturnType<typeof contactFormState>>);
+h.stripeConfigured.mockReturnValue(gates.stripeConfigured satisfies ReturnType<typeof stripeConfigured>);
+h.stripePriceId.mockReturnValue("price_harness_fixture" satisfies ReturnType<typeof stripePriceId>);
 
 /*
   The gates the page reads straight from process.env, pinned so the panes
@@ -704,10 +706,29 @@ describe("every admin pane renders", () => {
   }
 
   it("each pane is the section it is named for", () => {
-    expect(rendered.requests).toContain(">Requests</h1>");
+    /*
+      A section key the page does not know falls back to Accounts, and that
+      page passes every check above, so each pane is asked for its own h1 and
+      for something only its section draws. Deliverability needs both of its
+      parts: the page renders its section only when the allowance and both
+      totals arrive, and the imports card under it either way.
+    */
+    for (const [pane, h1] of [
+      ["accounts", "Accounts"],
+      ["requests", "Requests"],
+      ["bugs", "Bug reports"],
+      ["overview", "Overview"],
+      ["billing", "Billing"],
+      ["deliverability", "Deliverability"],
+    ] as const) {
+      expect(rendered[pane], `${pane}: its h1`).toContain(`>${h1}</h1>`);
+    }
     expect(rendered.requests).toContain('aria-label="Decline the request from owner@opendoorbakery.co.uk"');
-    expect(rendered.bugs).toContain(">Bug reports</h1>");
     expect(rendered.bugs).toContain("Mark fixed");
+    expect(rendered.overview).toContain("Subscriptions by plan");
+    expect(rendered.billing).toContain("Where every account stands");
+    expect(rendered.deliverability).toContain("Our mail allowance");
+    expect(rendered.deliverability).toContain("cli_9f2");
     expect(rendered.deliverability).toContain("Imported lists");
     expect(rendered["accounts-deleting"]).not.toBe(rendered.accounts);
     expect(rendered["accounts-rotating"]).not.toBe(rendered.accounts);
