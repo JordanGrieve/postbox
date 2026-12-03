@@ -29,7 +29,12 @@ export function stripeClient(): Stripe | null {
       // Pinned. An unpinned version means Stripe can change the shape of a
       // webhook payload under a running deployment, and the first anybody
       // knows is a subscription that silently stops being renewed.
-      apiVersion: "2026-08-26.dahlia",
+      //
+      // Endive since 3 Dec 2026, with stripe 23. Its one breaking release
+      // (2026-09-30) removed Checkout's payment_method_types, changed
+      // billing_cycle_anchor on subscription update and resume, and added a
+      // failed_tax_calculation error. None of them is a call made here.
+      apiVersion: "2026-10-28.endive",
       typescript: true,
     });
   }
