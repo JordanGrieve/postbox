@@ -674,6 +674,7 @@ type IsProof = (e: ts.Expression) => boolean;
  * test sound and `&&` a positive one. `!a && !b` is accepted only when both
  * are proofs, as alternatives (inbound mail takes a Svix signature or the
  * shared secret); `!userId && !isInternal` lets a signed-out caller through.
+ * A PUBLIC entry has no alternatives (see analyse).
  */
 function polarityOf(ref: ts.Node, root: ts.Expression, isProof: IsProof): "positive" | "negative" | null {
   let node = ref;
@@ -886,7 +887,14 @@ function inside(gates: Gate[], node: ts.Node): boolean {
   return gates.some((g) => g.ranges.some(([start, end]) => node.getStart() >= start && node.end <= end));
 }
 
-function analyse(ctx: FileCtx, fn: ts.FunctionLikeDeclaration, guards: Map<Id, Guard>): Analysis {
+/**
+ * `alternatives`: whether `!a && !b` over two proofs refuses, because either
+ * one is enough on its own. True for authentication, where a Svix signature
+ * and the shared secret each prove the caller. False for a PUBLIC entry,
+ * whose key and rate limit are not alternatives: `!key && !limit.ok` lets
+ * in a caller with no key until the limit runs out, so each must refuse alone.
+ */
+function analyse(ctx: FileCtx, fn: ts.FunctionLikeDeclaration, guards: Map<Id, Guard>, alternatives = true): Analysis {
   const calls = fn.body ? callsIn(fn.body).map((n) => classify(ctx, n, guards)) : [];
 
   // What counts as a second proof beside the first, in !a && !b.
@@ -900,6 +908,7 @@ function analyse(ctx: FileCtx, fn: ts.FunctionLikeDeclaration, guards: Map<Id, G
     }
   }
   const isProof: IsProof = (e) => {
+    if (!alternatives) return false;
     const x = strip(e);
     const named = ts.isPropertyAccessExpression(x) ? strip(x.expression) : x;
     if (ts.isIdentifier(named)) {
@@ -984,7 +993,7 @@ function publicHoles(project: Project, entry: PublicEntry, handlers: Handler[]):
   const { gate, limits, ungated, calls } = entry.safety;
   const local = (id: Id) => (id.startsWith("#") ? `${ctx.module}${id}` : id);
   const allowed = new Set(ungated.map(local));
-  const a = analyse(ctx, fn, new Map([gate, ...limits].map((g) => [g.id, g])));
+  const a = analyse(ctx, fn, new Map([gate, ...limits].map((g) => [g.id, g])), false);
   const failuresOf = (g: Guard) => a.failures.filter((f) => f.startsWith(g.label));
   const out: string[] = [];
 
@@ -1480,6 +1489,25 @@ describe("the detector", () => {
     expect(checkPublic(CONTACT, "POST", contact(`${keyCheck} const later = async () => { ${limit} };`))).toContain(
       "rateLimitDurable() never refuses anyone",
     );
+  });
+
+  it("refuses a public entry whose key and rate limit refuse only together", () => {
+    // Either proof is enough for inbound mail; a key and a rate limit are not alternatives.
+    const either = `
+      const target = await resolveIngestKey(id);
+      const limit = await rateLimitDurable("ingest");
+      if (!target && !limit.ok) {
+        await recordInvalidKey(id, null);
+        return json({}, { status: 401 });
+      }
+      await createTicket({ id });`;
+    expect(checkPublic(CONTACT, "POST", contact(either))).toEqual([
+      "resolveIngestKey() at line 10: its result is never tested before the handler goes on",
+      "resolveIngestKey() never decides whether the handler goes on",
+      "rateLimitDurable() at line 11: its ok is never tested before the handler goes on",
+      "rateLimitDurable() never refuses anyone",
+      "line 16: lib/data#createTicket runs before resolveIngestKey() has passed",
+    ]);
   });
 
   it("refuses an inert preflight that does something", () => {
