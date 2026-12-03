@@ -52,7 +52,7 @@
     "sharp": "^0.35.5",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.11"
+    "vitest": "^5.1.0"
   },
   "overrides": {
     "@esbuild-kit/core-utils": {
