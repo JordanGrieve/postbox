@@ -167,6 +167,28 @@ describe("keeping what is typed", () => {
     type("   ");
     expect(stored()).toBeNull();
   });
+
+  /*
+    3 Dec 2026 review: clear(expected) left another tab's newer copy, and
+    then `unsaved` going false deleted it anyway. The removal that follows a
+    save, or an emptied box, takes only what this editor wrote.
+  */
+  it("a confirmed save leaves another tab's newer copy, after the box empties too", () => {
+    render(<Editor />);
+    type("Thanks");
+    keep(KEY, { value: "Thanks, from the other tab" });
+    fireEvent.click(screen.getByRole("button", { name: "Release Thanks" }));
+    type("");
+    expect(stored()?.value).toBe("Thanks, from the other tab");
+  });
+
+  it("emptying the box leaves another tab's newer copy", () => {
+    render(<Editor />);
+    type("Thanks");
+    keep(KEY, { value: "Thanks, from the other tab" });
+    type("   ");
+    expect(stored()?.value).toBe("Thanks, from the other tab");
+  });
 });
 
 describe("coming back", () => {
@@ -256,12 +278,42 @@ describe("privacy", () => {
     expect(window.localStorage.getItem(newerTheirs)).toBeNull();
   });
 
-  it("clearLocalDrafts empties every draft and nothing else", () => {
+  it("clearLocalDrafts empties every draft and nothing else", async () => {
     keep(KEY, {});
     keep(localDraftKey({ workspaceId: 4, userId: "user_a" }, "campaign:new"), {});
     window.localStorage.setItem("pb:onboarding-dismissed", "1");
-    clearLocalDrafts();
+    await clearLocalDrafts();
     expect(Object.keys(window.localStorage)).toEqual(["pb:onboarding-dismissed"]);
+  });
+
+  it("an editor open at a clear never writes again, says so, and one opened after it does", async () => {
+    render(<Editor />);
+    await act(() => clearLocalDrafts());
+    type("Typed after the clear");
+    expect(stored()).toBeNull();
+    // It promises no copy it will not make.
+    expect(screen.getByTestId("keeping").textContent).toBe("false");
+    cleanup();
+    render(<Editor />);
+    type("A new sign-in");
+    expect(stored()?.value).toBe("A new sign-in");
+    expect(screen.getByTestId("keeping").textContent).toBe("true");
+  });
+
+  it("another tab's clear seals the editors open in this one, and takes what they wrote", () => {
+    render(<Editor />);
+    // Written here after the other tab's clear, before its signal arrived.
+    type("Thanks");
+    expect(stored()?.value).toBe("Thanks");
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: "pb:drafts-cleared", newValue: String(Date.now()) }),
+      );
+    });
+    expect(stored()).toBeNull();
+    expect(screen.getByTestId("keeping").textContent).toBe("false");
+    type("Thanks again");
+    expect(stored()).toBeNull();
   });
 });
 
@@ -325,6 +377,19 @@ describe("storage that refuses", () => {
     restore();
     type("Thanks again");
     expect(screen.getByTestId("keeping").textContent).toBe("true");
+  });
+
+  it("a refused write still lets the last copy it took be removed", () => {
+    render(<Editor />);
+    type("Thanks");
+    // Full: the next keystroke is not kept, so "Thanks" is what is stored…
+    refuse("setItem");
+    type("Thanks again");
+    restore();
+    expect(stored()?.value).toBe("Thanks");
+    // …and it is still this editor's, so emptying the box removes it.
+    type("");
+    expect(stored()).toBeNull();
   });
 
   it("a store that throws on read offers nothing and still renders", () => {
