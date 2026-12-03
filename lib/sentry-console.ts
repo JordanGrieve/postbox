@@ -48,6 +48,19 @@ import { scrubText } from "./sentry-scrub";
  * query values out of the text. Console breadcrumbs, which every level
  * produces, get the same cut.
  *
+ * ── STACKS (3 Dec 2026) ──
+ * The SDK's Node parser reads every line of a stack after the first as a
+ * possible frame, and " at " anywhere in a line is enough. A query's values
+ * sit in its error's message, which V8 writes at the top of the stack, so
+ * "see you at the cafe" became a frame whose filename was "the cafe", and a
+ * frame-shaped line put an address in a frame's function. beforeSend does not
+ * scrub frames: their paths are code. So the SDK is given a copy of a logged
+ * error (sentryCopyOf): its name, its message (scrubbed in beforeSend), only
+ * the frame lines V8 wrote below the message, and its causes copied the same
+ * way. The console prints the original, untouched but for the mark the SDK
+ * would have put on it. A message's synthetic stack is made without the
+ * message, for the same reason.
+ *
  * ── GROUPING ──
  * A line with an Error in it is captured as that error and groups by its
  * stack, like a thrown one. A line without one groups by its call site: the
@@ -141,6 +154,78 @@ export function formatConsoleMessage(args: readonly unknown[]): string {
   return [head, ...rest.slice(used).map(show)].join(" ");
 }
 
+/** A line V8 writes for a frame: indented, then "at ". */
+const FRAME_LINE = /^\s+at \S/;
+
+/** How deep the SDK follows an error's causes (linkedErrorsIntegration's limit). */
+const LINKED_LIMIT = 5;
+
+/**
+ * The SDK's mark on an error it has reported (checkOrSetAlreadyCaught in
+ * @sentry/core), which it never reports again. It marks the copy it is given,
+ * so the original is marked here: a logged error is then one event however
+ * often it is logged, and onRequestError skips it if it is rethrown.
+ * tests/sentry-console.test.ts fails if the SDK renames it.
+ */
+const REPORTED = "__sentry_captured__";
+
+/**
+ * The frame lines of an error's stack, without the "Name: message" header V8
+ * writes above them. The message can run over many lines and contain
+ * anything, so the header is found by the message's own text, and its end
+ * must be where the frames begin. V8 writes the header when the stack is
+ * first read, so a message changed after that is not in it: then no line is
+ * trusted, and there are no frames at all. The one case this cannot see is a
+ * message cut, after its stack was read, to lines it began with: what was cut
+ * is still in the stack and cannot be told from frames.
+ */
+function frameLinesOf(error: Error): string[] {
+  const stack = typeof error.stack === "string" ? error.stack : "";
+  const message = typeof error.message === "string" ? error.message : "";
+  let frames: string;
+  if (message === "") {
+    const end = stack.indexOf("\n");
+    frames = end < 0 ? "" : stack.slice(end);
+  } else {
+    const header = `: ${message}`;
+    const at = stack.indexOf(header);
+    if (at < 0 || stack.slice(0, at).includes("\n")) return [];
+    frames = stack.slice(at + header.length);
+    if (frames !== "" && !frames.startsWith("\n")) return [];
+  }
+  return frames.split("\n").filter((line) => FRAME_LINE.test(line));
+}
+
+/**
+ * The error the SDK is given in place of a logged one: its name, its message,
+ * and a stack of one header line (which the parser skips) and the original's
+ * frame lines. Its cause, and an AggregateError's errors, are copied the same
+ * way, as deep as the SDK follows them; anything else linked is left out, so
+ * it is never parsed raw. See "STACKS".
+ */
+export function sentryCopyOf(error: Error, depth = 0): Error {
+  const copy = new Error(error.message);
+  copy.name = error.name;
+  copy.stack = [String(copy.name).split("\n").join(" "), ...frameLinesOf(error)].join("\n");
+  if (depth < LINKED_LIMIT) {
+    if (error.cause instanceof Error) copy.cause = sentryCopyOf(error.cause, depth + 1);
+    const errors: unknown = Reflect.get(error, "errors");
+    if (Array.isArray(errors)) {
+      const linked = errors.slice(0, LINKED_LIMIT).filter((e): e is Error => e instanceof Error);
+      Object.assign(copy, { errors: linked.map((e) => sentryCopyOf(e, depth + 1)) });
+    }
+  }
+  return copy;
+}
+
+function markReported(error: Error): void {
+  try {
+    Object.defineProperty(error, REPORTED, { value: true, writable: true, configurable: true });
+  } catch {
+    // A frozen error cannot be marked. At worst it is reported twice.
+  }
+}
+
 /** What one console.error line becomes in Sentry. */
 export type ConsoleCapture =
   | { kind: "exception"; error: Error; area: string; args: unknown[] }
@@ -174,16 +259,20 @@ export function consoleCaptureOf(args: readonly unknown[]): ConsoleCapture | nul
 }
 
 function send(capture: ConsoleCapture): void {
+  if (capture.kind === "exception" && Reflect.get(capture.error, REPORTED)) return;
   Sentry.withScope((scope) => {
     scope.setTag("log_area", capture.area);
     scope.setExtra("arguments", capture.args);
     if (capture.kind === "exception") {
-      Sentry.captureException(capture.error, {
+      Sentry.captureException(sentryCopyOf(capture.error), {
         mechanism: { type: "auto.console.postbox", handled: true },
       });
+      markReported(capture.error);
     } else {
       scope.setFingerprint(capture.fingerprint);
-      Sentry.captureMessage(capture.message, "error");
+      // Left to itself the SDK makes this as `new Error(message)`, and would
+      // read the message's lines as frames. See "STACKS".
+      scope.captureMessage(capture.message, "error", { syntheticException: new Error() });
     }
   });
 }
