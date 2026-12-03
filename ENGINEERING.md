@@ -230,6 +230,14 @@ that, and on staging only `test-and-build` is required, so check `db-tests`
 yourself). **Squash-merge** into staging, which gives a ` (#NN)` subject.
 The release PR into main is a **merge commit**, after its two reviews.
 
+**Dependabot's PRs into staging** skip `db-tests` (since 3 Dec 2026): a run
+Dependabot triggers gets no Actions secrets, so the job could only fail, and
+the Neon key is not given to Dependabot. Merge on `test-and-build`; `db-tests`
+runs on the push to staging that the merge makes, and is checked there like
+any other "after a merge" step. That only works if a **person** merges: never
+comment `@dependabot merge`. Then the push is Dependabot's too, it gets no
+secrets either, and `db-tests` fails on staging.
+
 **After a merge into staging:** CI on `staging` is green (it runs on every
 push there, and catches two PRs that were green apart and red together);
 the staging preview for the merge commit is Ready, with any migration
