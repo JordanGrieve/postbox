@@ -1237,7 +1237,7 @@ summary:focus-visible,
   color: var(--text);
 }
 
-.stg-button--secondary:hover:not(:disabled) {
+.stg-button--secondary:hover:not(:disabled, [aria-disabled="true"]) {
   /* No glow: the glow is the primary's, and two glowing buttons side by side
      say the choice is between two equally-weighted things. */
   box-shadow: none;
@@ -1265,7 +1265,7 @@ summary:focus-visible,
   color: var(--pdf-fg);
 }
 
-.stg-button--danger:hover:not(:disabled) {
+.stg-button--danger:hover:not(:disabled, [aria-disabled="true"]) {
   box-shadow: none;
   border-color: var(--pdf-fg);
 }
@@ -1279,11 +1279,16 @@ summary:focus-visible,
   font-size: 0.875rem;
 }
 
-.stg-button:hover:not(:disabled) {
+.stg-button:hover:not(:disabled, [aria-disabled="true"]) {
   box-shadow: 0 4px 14px var(--glow);
 }
 
-.stg-button:disabled {
+/* aria-disabled looks the same as disabled. It is how a busy or not-yet
+   button keeps its keyboard focus and its place in the tab order
+   (ENGINEERING §6; Report a bug's Send, 2 Dec 2026), and until then an
+   aria-disabled .stg-button looked pressable. */
+.stg-button:disabled,
+.stg-button[aria-disabled="true"] {
   cursor: default;
   opacity: 0.5;
 }
@@ -1341,6 +1346,28 @@ html:has(.pb-modal[open]) {
    swipe that would not scroll the modal's own content. */
 .pb-modal {
   overscroll-behavior: contain;
+}
+
+/*
+  ── A TAP ON THE BACKDROP IS A CLICK ON iOS TOO (3 Dec 2026) ──
+  iOS Safari turns a tap into a click only on an element that looks
+  clickable: one with a click listener of its own (or an ancestor's, below
+  <body>), or cursor: pointer. A tap on the backdrop lands on the dialog,
+  and the dialog has no listener of its own any more: the backdrop close is
+  heard at the document (components/Modal.tsx), because Chrome announces
+  any element WITH a listener as "clickable" and NVDA said so before every
+  modal's cross. So the dialog says pointer, which iOS reads and Chrome's
+  accessibility does not, and its children go back to auto, so nothing
+  inside the modal changes (:where() keeps the reset below every class
+  rule, so the grip's grab still wins). ::backdrop inherits from its
+  dialog in current browsers, so a mouse over the dimmed area now shows a
+  pointer: true, since a click there closes the modal.
+*/
+.pb-modal {
+  cursor: pointer;
+}
+:where(.pb-modal) > * {
+  cursor: auto;
 }
 
 .pb-modal-inner {

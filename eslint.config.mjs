@@ -19,7 +19,10 @@ const eslintConfig = defineConfig([
     finding four click handlers on non-native elements. Three were scrims
     marked aria-hidden, which the plugin correctly ignores because a hidden
     element is not in the accessibility tree at all. The fourth was real enough
-    to need a written justification, which it now has in MailNavShell.
+    to need a written justification in MailNavShell. Since 3 Dec 2026 there are
+    no disables at all: an NVDA run heard both the nav's and the modal's
+    onClick props as "clickable", so those handlers moved to document
+    listeners that only run while the drawer or modal is open.
 
     Kept as errors rather than warnings: a warning in a CI that only fails on
     errors is a comment, and this is the class of bug nobody sees by looking.

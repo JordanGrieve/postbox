@@ -108,7 +108,7 @@ export default function Thread({
   const [failedOffline, setFailedOffline] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
-  const transcriptRef = useRef<HTMLDivElement>(null);
+  const transcriptRef = useRef<HTMLElement>(null);
   /** Whether the reader was at the newest message before the last change. */
   const atEndRef = useRef(true);
   /** Set by our own send, so the refresh that brings the reply back scrolls. */
@@ -381,12 +381,21 @@ export default function Thread({
             {/* aria-disabled, not disabled: a disabled button drops the
                 keyboard focus that just pressed it to <body>. toggleDone
                 already ignores a press while either request is out. */}
+            {/*
+              ── A CHANGING NAME, SO NO aria-pressed (2 Dec 2026) ──
+              It had both, and NVDA read a done conversation as "Reopen,
+              toggle button, pressed": pressed what? The APG button pattern
+              says a toggle's name must NOT change with its state, and a
+              button whose name does change is not a toggle. This one names
+              the action it will take ("Mark as done", then "Reopen"), with
+              the icon changing alongside, so it is a plain button and the
+              name alone says which state the conversation is in.
+            */}
             <button
               type="button"
               className="pbm-done-btn"
               onClick={() => void toggleDone()}
               aria-disabled={busy || sending || undefined}
-              aria-pressed={done}
             >
               <Icon name={done ? "mail" : "check"} size={15} strokeWidth={2.2} />
               {done ? "Reopen" : "Mark as done"}
@@ -408,7 +417,25 @@ export default function Thread({
         {/* No subject row (19 Nov 2026, Jordan's mockup): it was almost
             always "Website contact form", and the header already says who
             this is. The subject still travels on every reply email. */}
-        <div className="pbm-transcript pb-scroll" ref={transcriptRef}>
+        {/*
+          ── A TRANSCRIPT A SCREEN READER CAN WALK (2 Dec 2026) ──
+          An NVDA 2026.3 run found two things. Chrome makes a scrolling box
+          a Tab stop, and this one had no role and no name, so tabbing to it
+          read every message as one utterance. And each message was plain
+          divs, so H found nothing after the h1 and there was no way to go
+          message by message.
+
+          Now the scroller is a named region (a Tab lands on "Messages with
+          Lesley, region"), the messages are an ordered list (entering it
+          says how many), and each message's who-and-when line is its h2, so
+          H and Shift+H step between messages and say who sent each and when.
+          Headings sit under the customer's h1; the page keeps one h1.
+        */}
+        <section
+          className="pbm-transcript pb-scroll"
+          ref={transcriptRef}
+          aria-label={`Messages with ${firstName(ticket.customerName)}`}
+        >
           {hasOlderMessages && (
             <p className="pbm-transcript-note">
               Showing the latest {messages.length} messages — older history is
@@ -425,35 +452,44 @@ export default function Thread({
               This conversation has no messages yet.
             </p>
           )}
-          {messages.map((m) => {
-            const out = m.direction === "outbound";
-            return (
-              <div key={m.id} className="pbm-bubble-row" data-out={out || undefined}>
-                <div className="pbm-bubble-wrap">
-                  {/*
-                    Who and when, ABOVE the message (19 Nov 2026, Jordan's
-                    mockup: "Lesley · Today, 9:12 am"). Ours carry the
-                    delivery state too: the Resend webhook advances it, and
-                    it falls back to "Sent" rather than assuming the better
-                    outcome when nothing has come back yet.
-                  */}
-                  <p
-                    className="pbm-bubble-meta"
-                    data-delivery={out ? (m.deliveryStatus ?? undefined) : undefined}
-                    suppressHydrationWarning
-                  >
-                    <b>{out ? "You" : firstName(ticket.customerName)}</b>
-                    {" · "}
-                    {formatDateTime(m.sentAtIso)}
-                    {out && ` · ${describeDeliveryStatus(m.deliveryStatus) ?? "Sent"}`}
-                  </p>
-                  <div className="pbm-bubble">{m.body}</div>
-                </div>
-              </div>
-            );
-          })}
+          {messages.length > 0 && (
+            // role="list": WebKit drops a list with list-style none from the
+            // accessibility tree (ENGINEERING §5).
+            <ol className="pbm-transcript-list" role="list">
+              {messages.map((m) => {
+                const out = m.direction === "outbound";
+                return (
+                  <li key={m.id} className="pbm-bubble-row" data-out={out || undefined}>
+                    <div className="pbm-bubble-wrap">
+                      {/*
+                        Who and when, ABOVE the message (19 Nov 2026, Jordan's
+                        mockup: "Lesley · Today, 9:12 am"). Ours carry the
+                        delivery state too: the Resend webhook advances it, and
+                        it falls back to "Sent" rather than assuming the better
+                        outcome when nothing has come back yet. The heading
+                        that starts each message (see above); the reset gives
+                        an h2 no size or weight of its own, so it looks as the
+                        paragraph did.
+                      */}
+                      <h2
+                        className="pbm-bubble-meta"
+                        data-delivery={out ? (m.deliveryStatus ?? undefined) : undefined}
+                        suppressHydrationWarning
+                      >
+                        <b>{out ? "You" : firstName(ticket.customerName)}</b>
+                        {" · "}
+                        {formatDateTime(m.sentAtIso)}
+                        {out && ` · ${describeDeliveryStatus(m.deliveryStatus) ?? "Sent"}`}
+                      </h2>
+                      <div className="pbm-bubble">{m.body}</div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
           <div ref={endRef} />
-        </div>
+        </section>
 
         {/*
           ── THE REPLY CARD (19 Nov 2026, Jordan's mockup) ──

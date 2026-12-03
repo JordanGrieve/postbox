@@ -98,8 +98,19 @@ export default function PricingPage() {
                 <h2 className="prc-name">{plan.name}</h2>
                 <p className="prc-tagline">{plan.tagline}</p>
 
+                {/*
+                  ── SPOKEN WITH A SPACE (2 Dec 2026) ──
+                  NVDA read "£12per month". This is a flex row, and a space
+                  between two flex items is never rendered, so it is not in
+                  the text Chrome gives a screen reader either; nor is a
+                  plain space inside a hidden span, which collapses like the
+                  start of a line. A no-break space never collapses, and a
+                  hidden span is out of flow, so it adds no gap. Measured in
+                  Chrome over CDP; tests/spoken-separators.test.tsx.
+                */}
                 <p className="prc-price">
                   <span className="prc-amount">{formatPrice(plan.price)}</span>
+                  <span className="stg-sr-only">&nbsp;</span>
                   <span className="prc-period">per month</span>
                 </p>
 
@@ -166,11 +177,22 @@ export default function PricingPage() {
           <h2 className="home-h2" id="prc-compare">
             What a team of {TEAM.limits.seats} pays a month
           </h2>
+          {/*
+            Each row is a grid of three cells, which NVDA read as one run:
+            "Help Scout StandardInbox only, per person$75 (about £59)". The
+            hidden ",&nbsp;" at the end of the first two cells is spoken as
+            a pause and drawn as nothing (see the price above for why it is
+            a no-break space).
+          */}
           <ul className="prc-compare">
             <li className="prc-compare-row prc-compare-row--us">
-              <span className="prc-compare-name">Postbox {TEAM.name}</span>
+              <span className="prc-compare-name">
+                Postbox {TEAM.name}
+                <span className="stg-sr-only">,&nbsp;</span>
+              </span>
               <span className="prc-compare-what">
                 Inbox and newsletters, whole team
+                <span className="stg-sr-only">,&nbsp;</span>
               </span>
               <span className="prc-compare-price">{formatPrice(TEAM.price)}</span>
             </li>
@@ -180,8 +202,12 @@ export default function PricingPage() {
                 <li className="prc-compare-row" key={r.name}>
                   <span className="prc-compare-name">
                     {r.name} {r.plan}
+                    <span className="stg-sr-only">,&nbsp;</span>
                   </span>
-                  <span className="prc-compare-what">Inbox only, per person</span>
+                  <span className="prc-compare-what">
+                    Inbox only, per person
+                    <span className="stg-sr-only">,&nbsp;</span>
+                  </span>
                   <span className="prc-compare-price">
                     ${usd} <span className="prc-compare-gbp">(about £{aboutGbp(usd)})</span>
                   </span>

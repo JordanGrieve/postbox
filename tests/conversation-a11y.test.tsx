@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
-import { render, cleanup, fireEvent, screen, act } from "@testing-library/react";
+import { render, cleanup, fireEvent, screen, act, within } from "@testing-library/react";
 import Thread from "../components/mail/Thread";
 import ContactRail from "../components/mail/ContactRail";
 import type { ContactCard } from "../components/mail/types";
-import type { MessageDTO, TicketDTO } from "../lib/serialize";
+import { formatDateTime, type MessageDTO, type TicketDTO } from "../lib/serialize";
 
 /**
  * The conversation, for somebody who cannot see it (28 Nov 2026 review).
@@ -143,6 +143,69 @@ describe("sending a reply", () => {
   });
 });
 
+describe("the transcript, message by message (NVDA 2026.3 run, 2 Dec 2026)", () => {
+  const sent = {
+    id: 2,
+    direction: "outbound",
+    body: "Of course, they're yours.",
+    sentAtIso: "2026-11-19T09:40:00.000Z",
+    deliveryStatus: "delivered",
+  } satisfies MessageDTO;
+
+  it("is a named region, so a Tab onto the scroller says what it is instead of reading every message", () => {
+    const { container } = render(<Thread {...props} messages={[first, sent]} />);
+    const region = screen.getByRole("region", { name: "Messages with Lesley" });
+    // The scroller itself: it is the element Chrome makes a Tab stop.
+    expect(region).toBe(container.querySelector(".pbm-transcript"));
+  });
+
+  it("is a list with one item per message, each starting with a heading that says who and when", () => {
+    render(<Thread {...props} messages={[first, sent]} />);
+    const region = screen.getByRole("region", { name: "Messages with Lesley" });
+    const items = within(within(region).getByRole("list")).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+
+    const heads = items.map((li) => within(li).getByRole("heading", { level: 2 }));
+    expect(heads[0]!.textContent).toBe(`Lesley · ${formatDateTime(first.sentAtIso)}`);
+    expect(heads[1]!.textContent).toBe(`You · ${formatDateTime(sent.sentAtIso)} · Delivered`);
+    // Each message's words belong to its own item, after its heading.
+    expect(items[0]!.textContent).toContain(first.body);
+    expect(items[1]!.textContent).toContain(sent.body);
+    expect(items[0]!.textContent).not.toContain(sent.body);
+  });
+
+  it("keeps one h1, the customer's name", () => {
+    render(<Thread {...props} messages={[first, sent]} />);
+    const h1s = screen.getAllByRole("heading", { level: 1 });
+    expect(h1s.map((h) => h.textContent)).toEqual(["Lesley Calder"]);
+  });
+
+  it("has no empty list when there are no messages", () => {
+    render(<Thread {...props} messages={[]} />);
+    const region = screen.getByRole("region", { name: "Messages with Lesley" });
+    expect(within(region).queryByRole("list")).toBeNull();
+    expect(region.textContent).toContain("This conversation has no messages yet.");
+  });
+});
+
+describe("Mark as done / Reopen is one pattern, not two (NVDA, 2 Dec 2026)", () => {
+  /*
+    It changed its name AND carried aria-pressed, so a done conversation
+    read "Reopen, toggle button, pressed". The name changes with the state,
+    so per the APG it is a plain button: no aria-pressed in either state.
+  */
+  it("names the action it will take and claims no pressed state, open or done", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
+    render(<Thread {...props} />);
+    const open = screen.getByRole("button", { name: "Mark as done" });
+    expect(open.hasAttribute("aria-pressed"), "an open conversation's button claims a pressed state").toBe(false);
+
+    fireEvent.click(open);
+    const reopen = await screen.findByRole("button", { name: "Reopen" });
+    expect(reopen.hasAttribute("aria-pressed"), "Reopen reads as a pressed toggle").toBe(false);
+  });
+});
+
 describe("a message arriving by live refresh", () => {
   const reply = { ...first, id: 2, body: "Also a cake?", sentAtIso: "2026-11-19T10:00:00.000Z" };
 
@@ -243,6 +306,19 @@ describe("the details sheet below 1180px is a dialog", () => {
     rerender(tree("closed"));
     expect(document.querySelector(".pbm-thread")!.hasAttribute("inert")).toBe(false);
     expect(document.activeElement).toBe(opener);
+  });
+
+  it("gives its facts as a description list, each label a term and each value its definition", () => {
+    // Paragraphs until 2 Dec 2026: NVDA read four unrelated lines.
+    render(<ContactRail contact={{ ...contact, firstSeenIso: null }} state="open" onClose={vi.fn()} />);
+    const terms = screen.getAllByRole("term");
+    expect(terms.map((t) => t.textContent)).toEqual(["First got in touch", "Conversations with you"]);
+    // Each term's value is the definition beside it, inside the same list.
+    const values = terms.map((t) => t.nextElementSibling);
+    expect(values.map((v) => v?.tagName)).toEqual(["DD", "DD"]);
+    expect(values.map((v) => v?.textContent)).toEqual(["Not recorded", "2"]);
+    expect(new Set(terms.map((t) => t.closest("dl")))).toHaveProperty("size", 1);
+    expect(terms[0]!.closest("dl")).not.toBeNull();
   });
 
   it("is a labelled complementary column, not a dialog, on a desktop", () => {
