@@ -631,8 +631,9 @@ interface Call {
   guard?: Guard;
 }
 
+/** `node` included: an arrow's body can be the call itself, async () => work(). */
 function callsIn(node: ts.Node): CallLike[] {
-  return descendants(node).filter((n): n is CallLike => ts.isCallExpression(n) || ts.isTaggedTemplateExpression(n));
+  return [node, ...descendants(node)].filter((n): n is CallLike => ts.isCallExpression(n) || ts.isTaggedTemplateExpression(n));
 }
 
 function lineOf(ctx: FileCtx, node: ts.Node): number {
@@ -1141,7 +1142,7 @@ function publicHoles(project: Project, entry: PublicEntry, handlers: Handler[]):
 
   if (entry.safety.kind === "inert") {
     return [...fn.parameters, body]
-      .flatMap(descendants)
+      .flatMap((n) => [n, ...descendants(n)])
       .filter((n) => ts.isCallExpression(n) || ts.isTaggedTemplateExpression(n) || ts.isAwaitExpression(n))
       .map((n) => `line ${lineOf(ctx, n)}: "${n.getText().slice(0, 50)}" — an inert handler calls and awaits nothing`);
   }
@@ -2050,6 +2051,21 @@ describe("the detector", () => {
     ]);
     expect(checkPublic(CONFIRM, "POST", confirm("", ""))).toEqual([
       "lib/subscribe-store#resolveSigningSecret no longer runs before decodeConfirmToken(); take it out of ungated",
+    ]);
+    // A helper whose whole body is one call: the call is the body itself.
+    const arrowHelper = confirm("", secret).replace(
+      "async function readFields(req: Request): Promise<Record<string, string>> {",
+      "const readFields = async (req: Request) => confirmSubscription({ req }); async function unusedFields(req: Request) {",
+    );
+    expect(checkPublic(CONFIRM, "POST", arrowHelper)).toEqual([
+      "line 20: app/api/subscribe-confirm/route#readFields, allowed before decodeConfirmToken(), calls lib/subscribe-store#confirmSubscription",
+    ]);
+  });
+
+  it("reads an arrow whose whole body is one call", () => {
+    const preflight = contact("").replace("export async function OPTIONS() {", "export const OPTIONS = async () => createTicket({}); async function unused() {");
+    expect(checkPublic(CONTACT, "OPTIONS", preflight)).toEqual([
+      'line 12: "createTicket({})" — an inert handler calls and awaits nothing',
     ]);
   });
 });
