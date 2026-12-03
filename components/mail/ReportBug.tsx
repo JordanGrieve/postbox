@@ -70,13 +70,13 @@ export default function ReportBugModal({ open, onClose }: { open: boolean; onClo
 
   /*
     ── SEND IS NEVER disabled (2 Dec 2026) ──
-    It was `disabled` while empty and while sending. NVDA heard
-    "unavailable" as it sent and focus fell out of the button to the
-    dialog; and while the box was empty, Tab from it skipped Send and left
-    the dialog for the browser toolbar, so nobody using a screen reader was
+    It was `disabled` while empty and while sending. As it sent, focus fell
+    out of the button to the dialog and NVDA walked back through the form;
+    and while the box was empty, Tab from it skipped Send and left the
+    dialog for the browser toolbar, so nobody using a screen reader was
     told a Send button existed until they had typed. It is aria-disabled
-    now (ENGINEERING §6): it keeps its focus and its place in the tab
-    order, and this handler is the guard. A press while sending does
+    now (ENGINEERING §6): it still reads as unavailable, but it keeps its
+    focus and its place in the tab order, and this handler is the guard. A press while sending does
     nothing; a press with nothing written is refused out loud, through the
     alert region, with focus on the field it is about, as the settings
     editors do (SettingRow.tsx).

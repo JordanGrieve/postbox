@@ -44,6 +44,8 @@ const parse = (html: string) => new DOMParser().parseFromString(html, "text/html
   dropped. A no-break space is read as a space.
 */
 const HIDDEN = ["stg-sr-only", "pbm-sr"];
+/** U+00A0, spelled out so the file holds no invisible character. */
+const NBSP = String.fromCharCode(0xa0);
 
 function spoken(layout: Element): string {
   const runs: string[] = [];
@@ -62,7 +64,7 @@ function spoken(layout: Element): string {
     node.childNodes.forEach(walk);
   };
   walk(layout);
-  return runs.join("").replace(/ /g, " ");
+  return runs.join("").split(NBSP).join(" ");
 }
 
 describe("spoken() is the reading Chrome gave, so these tests can fail", () => {
