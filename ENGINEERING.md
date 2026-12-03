@@ -500,8 +500,9 @@ Merge the results yourself, and spot-check any claim before repeating it.
 The same list is in `.github/pull_request_template.md`.
 
 - [ ] `npm run check` is green after the final edit.
-- [ ] `test-and-build` and `db-tests` are green on the PR's head, and the
-      branch contains its current base (`staging`, or `main` for a release).
+- [ ] `test-and-build` and `db-tests` are green on the PR's head (a
+      Dependabot PR into staging skips `db-tests`: §3), and the branch
+      contains its current base (`staging`, or `main` for a release).
 - [ ] New behaviour has tests. Each new guard or regression test was seen
       failing with the fix reverted.
 - [ ] UI: `verify-ui` was run in light and dark at 375 and 1280. Probes are
