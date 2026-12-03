@@ -355,8 +355,20 @@ export default function Composer({
     leaves A on screen, and counting it threw away A's answers — a first
     save's id, so Create made a second campaign. open() checks the number
     too, so New pressed while a campaign loads is not replaced by it.
+
+    So an answer about A can land while the next campaign loads, and one
+    that changes the screen itself must not get in its way: a delete leaves
+    A to be replaced by the campaign the person asked for (`gone`), and a
+    stop says nothing once that campaign is on screen.
   */
   const opened = useRef(0);
+  /** How many open() calls are waiting for their campaign. */
+  const loads = useRef(0);
+  /**
+   * A campaign deleted while the next one loaded, still on screen until that
+   * one arrives. If it cannot be opened, open() takes this one away then.
+   */
+  const gone = useRef<number | null>(null);
   /**
    * The last save failed while the browser was offline. Only so that coming
    * back online can replace that error with "save again": nothing is ever
@@ -636,7 +648,11 @@ export default function Composer({
       // guard has nothing left to protect and would only ask about a campaign
       // that no longer exists. Nor does a kept copy of it.
       local.clear();
-      startNew(true);
+      // Unless the person has already asked for another campaign: that one
+      // takes its place when it arrives, and a new draft now would throw it
+      // away (`opened`). If it cannot be opened, open() clears this then.
+      if (loads.current > 0) gone.current = id;
+      else startNew(true);
       await refreshList();
     } catch {
       if (opened.current !== mine) return;
@@ -683,6 +699,15 @@ export default function Composer({
     // about it are still for it while this loads (`opened`). And if the
     // screen moves on first — New — this answer is not for it either.
     const mine = opened.current;
+    /** Not opened: the screen stays, unless what is on it was deleted. */
+    const refused = (message: string) => {
+      if (gone.current !== null && gone.current === latest.current.draft.id) {
+        gone.current = null;
+        startNew(true);
+      }
+      setError(message);
+    };
+    loads.current++;
     setLoadingId(id);
     setError(null);
     try {
@@ -695,13 +720,14 @@ export default function Composer({
       };
       if (opened.current !== mine) return;
       if (!res.ok || !payload.campaign) {
-        setError(payload.error ?? "Couldn’t open that campaign.");
+        refused(payload.error ?? "Couldn’t open that campaign.");
         return;
       }
       // Now the screen changes, and a refusal shown about the last campaign
       // while this loaded goes with it. Re-reading the same one leaves the
       // count.
       if (payload.campaign.id !== latest.current.draft.id) opened.current++;
+      gone.current = null;
       setError(null);
       setDraft(draftFrom(payload.campaign));
       setSavedId(payload.campaign.id);
@@ -721,8 +747,9 @@ export default function Composer({
       setRequeue({ kind: "idle" });
     } catch {
       if (opened.current !== mine) return;
-      setError("Couldn’t reach the server.");
+      refused("Couldn’t reach the server.");
     } finally {
+      loads.current--;
       setLoadingId(null);
     }
   }
@@ -1285,6 +1312,9 @@ export default function Composer({
       // it is per-campaign, so opening one has to forget the last one's result.
       await open(savedId);
       await refreshList();
+      // The campaign the person went to while this was answered (it was
+      // loading) may have arrived since: the result is not about it.
+      if (opened.current !== mine) return;
       setAbort({
         kind: "stopped",
         stopped: payload.stopped ?? 0,

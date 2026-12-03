@@ -966,6 +966,115 @@ describe("an answer that arrives after the editor has moved on", () => {
     expect(button().disabled).toBe(false);
   });
 
+  /*
+    The branch's own review: answers about the campaign on screen now land
+    while the next one loads, and two of them changed the screen themselves.
+  */
+  it("Delete answered while the next campaign loads still opens that campaign", async () => {
+    let answerDelete!: (r: Response) => void;
+    let answerOpen!: (r: Response) => void;
+    serve({
+      "GET /api/campaigns/7": () => json({ campaign: server, recipients: none } satisfies Partial<CampaignBody>),
+      "GET /api/campaigns/8": () => new Promise<Response>((r) => (answerOpen = r)),
+      "GET /api/campaigns/7/audience": notCounted,
+      "GET /api/campaigns/8/audience": notCounted,
+      "GET /api/campaigns": () => json({ campaigns: [] } satisfies ListBody),
+      "DELETE /api/campaigns/7": () => new Promise<Response>((r) => (answerDelete = r)),
+    });
+    show(null, { rail: true, campaigns: rows });
+    await openFromRail(/Christmas orders are open/, "Christmas orders are open");
+    fireEvent.click(screen.getByRole("button", { name: "Delete Christmas orders are open" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Delete Christmas orders are open for good" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Easter specials/ }));
+    });
+    await act(async () => {
+      answerDelete(new Response(null, { status: 204 }));
+    });
+    await act(async () => {
+      answerOpen(json({ campaign: other, recipients: none } satisfies Partial<CampaignBody>));
+    });
+    expect(field("Campaign name").value).toBe("Easter specials");
+  });
+
+  it("Delete answered while the next campaign fails to load leaves a new draft, not the deleted one", async () => {
+    let answerDelete!: (r: Response) => void;
+    let answerOpen!: (r: Response) => void;
+    serve({
+      "GET /api/campaigns/7": () => json({ campaign: server, recipients: none } satisfies Partial<CampaignBody>),
+      "GET /api/campaigns/8": () => new Promise<Response>((r) => (answerOpen = r)),
+      "GET /api/campaigns/7/audience": notCounted,
+      "GET /api/campaigns": () => json({ campaigns: [] } satisfies ListBody),
+      "DELETE /api/campaigns/7": () => new Promise<Response>((r) => (answerDelete = r)),
+    });
+    show(null, { rail: true, campaigns: rows });
+    await openFromRail(/Christmas orders are open/, "Christmas orders are open");
+    fireEvent.click(screen.getByRole("button", { name: "Delete Christmas orders are open" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Delete Christmas orders are open for good" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Easter specials/ }));
+    });
+    await act(async () => {
+      answerDelete(new Response(null, { status: 204 }));
+    });
+    await act(async () => {
+      answerOpen(notOpened());
+    });
+    expect(field("Campaign name").value).toBe("");
+    expect(screen.getByRole("button", { name: "Create draft" })).toBeTruthy();
+    expect(said("alert", /Couldn’t open that campaign/)).toBeTruthy();
+  });
+
+  it("Stop answered while the next campaign loads says nothing about it", async () => {
+    const sending = { ...server, status: "sending", recipientCount: 5 } satisfies CampaignJson;
+    let answerAbort!: (r: Response) => void;
+    let answerOpen!: (r: Response) => void;
+    let answerReread!: (r: Response) => void;
+    let reads = 0;
+    serve({
+      "GET /api/campaigns/7": () =>
+        ++reads === 1
+          ? json({ campaign: sending, recipients: { ...none, queued: 5 } } satisfies Partial<CampaignBody>)
+          : new Promise<Response>((r) => (answerReread = r)),
+      "GET /api/campaigns/8": () => new Promise<Response>((r) => (answerOpen = r)),
+      "GET /api/campaigns/7/audience": notCounted,
+      "GET /api/campaigns/8/audience": notCounted,
+      "GET /api/campaigns": () => json({ campaigns: [] } satisfies ListBody),
+      "POST /api/campaigns/7/abort": () => new Promise<Response>((r) => (answerAbort = r)),
+    });
+    show(null, { rail: true, campaigns: rows });
+    await openFromRail(/Christmas orders are open/, "Christmas orders are open");
+    fireEvent.click(screen.getByRole("button", { name: "Stop this campaign" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Stop it for good" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Easter specials/ }));
+    });
+    await act(async () => {
+      answerAbort(json({ ok: true, stopped: 5, alreadySent: 0 } satisfies AbortedBody));
+    });
+    await act(async () => {
+      answerOpen(
+        json({
+          campaign: { ...other, status: "sending", recipientCount: 9 },
+          recipients: { ...none, queued: 9 },
+        } satisfies Partial<CampaignBody>),
+      );
+    });
+    await act(async () => {
+      answerReread(
+        json({ campaign: { ...sending, status: "failed" }, recipients: { ...none, failed: 5 } } satisfies Partial<CampaignBody>),
+      );
+    });
+    expect(field("Campaign name").value).toBe("Easter specials");
+    expect(screen.queryByText(/will never be sent this campaign/)).toBeNull();
+  });
+
   it("New pressed while a campaign loads stays new when that campaign arrives", async () => {
     let answerOpen!: (r: Response) => void;
     serve({
