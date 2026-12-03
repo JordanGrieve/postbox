@@ -30,8 +30,8 @@ import {
  * placeholder is visibly a placeholder — the client reads it as the gap it is,
  * and the screen says so in words beside this.
  *
- * ── THE SAMPLE PHOTOGRAPH ──
- * The one place this preview shows something the email will not carry, and
+ * ── THE SAMPLE PHOTOGRAPH AND PRODUCTS ──
+ * The two places this preview shows something the email will not carry, and
  * on the same terms as the address: said in words, right above it. Every look
  * is built around a picture (Jordan, 2 Dec 2026: placeholder images "so they
  * get a better understanding of what it looks like"), and a look previewed
@@ -41,9 +41,10 @@ import {
  * one. The renderer is still the real one; only its `hero` input is borrowed.
  *
  * Products the same way, from 3 Dec 2026 (Jordan: "add sample products to the
- * preview too"): with no product rows at all the preview borrows
- * PREVIEW_SAMPLE_PRODUCTS, and the same line says so. One row, even an empty
- * one, is the client's own, and the preview shows that instead.
+ * preview too"): until the client has a product the email would carry, the
+ * preview borrows PREVIEW_SAMPLE_PRODUCTS, and the same line says so. A row
+ * with no name is not one: parseProducts skips it on save, exactly as an
+ * unusable photo link counts as no photo below.
  */
 
 const PREVIEW_ADDRESS_PLACEHOLDER =
@@ -99,7 +100,9 @@ export default function WelcomePreview({
   // A link that cannot be used counts as none: the form already says why
   // under the box, and the email would go without it.
   const ownHero = safeImageUrl(heroImageUrl);
-  const sampleProducts = products.length === 0;
+  // The same for products: a row with no name is skipped on save, so until
+  // one has a name the email goes without products.
+  const sampleProducts = !products.some((p) => p.name.trim());
   const rendered = useMemo(() => {
     try {
       return renderCampaign({

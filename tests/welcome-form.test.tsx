@@ -198,11 +198,34 @@ describe("the welcome email screen", () => {
     });
     expect(screen.getByText(/the email goes without products/)).toBeTruthy();
 
-    // One row of their own, even an empty one, and the samples are gone.
+    // A row with no name is skipped on save, so the email still goes
+    // without products: the samples, and the line saying so, stay.
     fireEvent.click(screen.getByRole("button", { name: "Add a product" }));
+    fireEvent.change(screen.getByLabelText("Price"), { target: { value: "£4.20" } });
+    const nameless = preview().getAttribute("srcdoc") ?? "";
+    for (const url of samples) expect(nameless).toContain(url);
+    expect(screen.getByText(/the email goes without products/)).toBeTruthy();
+
+    // Named, it is a product the email will carry, and replaces them.
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Sourdough loaf" } });
     const after = preview().getAttribute("srcdoc") ?? "";
+    expect(after).toContain("Sourdough loaf");
     for (const url of samples) expect(after).not.toContain(url);
     expect(screen.queryByText(/the email goes without products/)).toBeNull();
+  });
+
+  it("says only the photo is a sample when the products are their own", () => {
+    show({
+      ...DEFAULT_WELCOME,
+      products: [{ name: "Sourdough loaf", price: "£4.20", imageUrl: null, url: null }],
+    });
+    const note = screen.getByText(/^It shows where yours goes/);
+    expect(note.textContent).toContain("Sample photo.");
+    expect(note.textContent).toContain("the email goes without a picture.");
+    expect(note.textContent).not.toMatch(/products/i);
+    const html = preview().getAttribute("srcdoc") ?? "";
+    expect(html).toContain(PREVIEW_SAMPLE_HERO.url.replace(/&/g, "&amp;"));
+    expect(html).not.toContain(PREVIEW_SAMPLE_PRODUCTS[0]!.imageUrl!.replace(/&/g, "&amp;"));
   });
 
   it("never saves the sample products", async () => {

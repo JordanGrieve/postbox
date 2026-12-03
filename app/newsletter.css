@@ -1877,10 +1877,11 @@ body:has(.pbi-banner) .nl-overview {
    how every look sends them (productsHtml in lib/newsletter.ts): a photo over
    a name and a price, in a bordered card on the look's own product ground.
    The photographs are two of the templates' sample products (a plant from
-   Next drop, a T-shirt from Launch), chosen because both are shot on plain
-   white: the email's photos are square and these boxes are wide, so a crop
-   to fill them showed a band through the middle of each product. Shown
-   whole instead, on white, they read as a shop's product shots. */
+   Next drop, a T-shirt from Launch), chosen because both are shot on a
+   plain, near-white ground: the email's photos are square and these boxes
+   are wide, so a crop to fill them showed a band through the middle of each
+   product. Shown whole instead, on a matching ground, they read as a shop's
+   product shots. */
 .nw-look-products {
   display: flex;
   gap: 5px;
