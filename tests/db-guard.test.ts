@@ -16,7 +16,9 @@ import {
 const PROD_URL =
   "postgresql://user:secret@ep-cool-glade-12345.eu-central-1.aws.neon.tech/neondb?sslmode=require";
 
+/** A laptop by default: no Vercel signal, a production URL, nothing declared. */
 const env = (over: Partial<GuardEnv> = {}): GuardEnv => ({
+  vercelEnv: undefined,
   databaseUrl: PROD_URL,
   ...over,
 });
@@ -32,7 +34,7 @@ describe("refusing by default", () => {
   it("refuses even when DATABASE_URL is unset", () => {
     // A missing URL is not a safe one — db/index.ts has its own error for
     // that, and this guard must not accidentally authorise the empty case.
-    expect(checkDatabaseSafety({ databaseUrl: undefined }).ok).toBe(false);
+    expect(checkDatabaseSafety(env({ databaseUrl: undefined })).ok).toBe(false);
   });
 
   it.each([
@@ -93,6 +95,90 @@ describe("allowing deliberately", () => {
   });
 });
 
+describe("a Vercel deployment that is not production", () => {
+  // Until 2 Dec 2026 Preview shared Production's DATABASE_URL and every
+  // preview build ran db:migrate, so every pushed branch migrated production.
+  // Preview has its own database now; this makes it say so.
+  const preview = (over: Partial<GuardEnv> = {}) =>
+    env({ vercel: "1", vercelEnv: "preview", ...over });
+
+  it("refuses a preview that declares nothing", () => {
+    const r = checkDatabaseSafety(preview());
+    expect(r.ok).toBe(false);
+    expect(r.ok ? "" : r.message).toMatch(/Vercel preview deployment/);
+  });
+
+  it.each([
+    ["production", "production"],
+    ["prod", "prod"],
+    ["empty", ""],
+    ["whitespace", "   "],
+    ["dev-ish but wrong", "stage"],
+  ])("refuses a preview declaring DATABASE_ENV=%s", (_label, databaseEnv) => {
+    expect(checkDatabaseSafety(preview({ databaseEnv })).ok).toBe(false);
+  });
+
+  it("does not take the laptop override", () => {
+    // ALLOW_PRODUCTION_DB=1 is one deliberate command on a laptop. Set in a
+    // Vercel environment it would be on for every build and every request.
+    expect(checkDatabaseSafety(preview({ allowProduction: "1" })).ok).toBe(false);
+  });
+
+  it("treats a Vercel development deployment like a preview", () => {
+    expect(checkDatabaseSafety(env({ vercelEnv: "development" })).ok).toBe(false);
+    expect(
+      checkDatabaseSafety(env({ vercelEnv: "development", databaseEnv: "development" })).ok,
+    ).toBe(true);
+  });
+
+  it.each(["staging", "development", " Staging "])(
+    "allows a preview declaring DATABASE_ENV=%s",
+    (databaseEnv) => {
+      expect(checkDatabaseSafety(preview({ databaseEnv }))).toEqual({
+        ok: true,
+        reason: "vercel-preview",
+      });
+    },
+  );
+
+  it("never reports a preview as declared-dev, which the real-SQL suite requires", () => {
+    // tests/db/setup.ts runs the suite only on "declared-dev" and promises
+    // that is never on Vercel.
+    const r = checkDatabaseSafety(preview({ databaseEnv: "development" }));
+    expect(r.ok && r.reason).toBe("vercel-preview");
+  });
+
+  it("still allows production with nothing declared", () => {
+    expect(checkDatabaseSafety(env({ vercel: "1", vercelEnv: "production" }))).toEqual({
+      ok: true,
+      reason: "vercel",
+    });
+  });
+
+  it("lets the staging build's db:migrate through the check drizzle.config.ts runs, and no other preview's", () => {
+    // drizzle.config.ts passes process.env to this wrapper before
+    // drizzle-kit connects. vercelEnv being a required field is what makes
+    // that file (and db/index.ts) fail to compile if it stops passing it.
+    const argv = ["node", "drizzle-kit", "migrate"];
+    expect(() =>
+      assertDatabaseIsSafeForCommand(preview({ databaseEnv: "staging" }), argv),
+    ).not.toThrow();
+    expect(() => assertDatabaseIsSafeForCommand(preview(), argv)).toThrow(
+      /Refusing to connect/,
+    );
+  });
+
+  it("names the deployment and the fix, and never prints the password", () => {
+    const r = checkDatabaseSafety(preview({ databaseEnv: "production" }));
+    const m = r.ok ? "" : r.message;
+    expect(m).toContain("ep-cool-glade-12345");
+    expect(m).toMatch(/DATABASE_ENV {2}production/);
+    expect(m).toMatch(/DATABASE_ENV=staging/);
+    expect(m).not.toContain("secret");
+    expect(m).not.toContain(PROD_URL);
+  });
+});
+
 describe("the refusal message", () => {
   const message = () => {
     const r = checkDatabaseSafety(env());
@@ -122,7 +208,7 @@ describe("the refusal message", () => {
   });
 
   it("handles an unparseable URL without throwing", () => {
-    const r = checkDatabaseSafety({ databaseUrl: "not a url at all" });
+    const r = checkDatabaseSafety(env({ databaseUrl: "not a url at all" }));
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.message).toContain("unparseable");
   });
@@ -161,14 +247,14 @@ describe("which drizzle-kit commands are guarded", () => {
     // still does not throw for `generate`.
     expect(() =>
       assertDatabaseIsSafeForCommand(
-        { databaseUrl: "postgresql://u:p@prod.neon.tech/db" },
+        env({ databaseUrl: "postgresql://u:p@prod.neon.tech/db" }),
         ["node", "drizzle-kit", "generate"],
       ),
     ).not.toThrow();
 
     expect(() =>
       assertDatabaseIsSafeForCommand(
-        { databaseUrl: "postgresql://u:p@prod.neon.tech/db" },
+        env({ databaseUrl: "postgresql://u:p@prod.neon.tech/db" }),
         ["node", "drizzle-kit", "push"],
       ),
     ).toThrow(/Refusing to connect/);
