@@ -22,9 +22,9 @@ updates:
         patterns: ["*"]
         update-types: ["minor", "patch"]
     ignore:
-      # The types follow the OLDEST Node the code runs on: 22 in CI and
-      # .nvmrc (Vercel runs 24.x). A newer major type-checks calls Node 22
-      # does not have. Bump it by hand, with the runtimes (PR #67, 3 Dec 2026).
+      # The types follow the Node the code runs on: 24, on Vercel, in CI and
+      # in .nvmrc. A newer major type-checks calls Node 24 does not have.
+      # Bump it by hand, with all three (PR #67, 3 Dec 2026).
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
       # From 7.0, `import ts from "typescript"` gets only the version string;

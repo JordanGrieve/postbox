@@ -93,7 +93,7 @@ proxy.ts                                     Clerk route gating; the public-rout
 
 ## Local setup
 
-1. `npm install` (npm 11, Node 22; `npx npm@11 install` if `npm -v` says 10).
+1. `npm install` (npm 11, Node 24; `npx npm@11 install` if `npm -v` says 10).
 2. Copy `.env.example` to `.env.local` and fill in Neon, Clerk and Resend.
    Read the comments; most variables explain what happens when they are unset.
 3. **Make a development database.** `db/guard.ts` refuses to connect from a
