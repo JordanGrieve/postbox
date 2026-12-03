@@ -941,7 +941,8 @@ function inside(gates: Gate[], node: ts.Node): boolean {
  * in a caller with no key until the limit runs out, so each must refuse alone.
  */
 function analyse(ctx: FileCtx, fn: ts.FunctionLikeDeclaration, guards: Map<Id, Guard>, alternatives = true): Analysis {
-  const calls = fn.body ? callsIn(fn.body).map((n) => classify(ctx, n, guards)) : [];
+  // A default parameter value runs before the body, so before any guard in it.
+  const calls = fn.body ? [...fn.parameters, fn.body].flatMap(callsIn).map((n) => classify(ctx, n, guards)) : [];
 
   // What counts as a second proof beside the first, in !a && !b: exactly the
   // expression the guard's own test would have to read. For auth() that is
@@ -1037,7 +1038,8 @@ function publicHoles(project: Project, entry: PublicEntry, handlers: Handler[]):
   if (!body) return [`${entry.method} in ${entry.route} has no body`];
 
   if (entry.safety.kind === "inert") {
-    return descendants(body)
+    return [...fn.parameters, body]
+      .flatMap(descendants)
       .filter((n) => ts.isCallExpression(n) || ts.isTaggedTemplateExpression(n) || ts.isAwaitExpression(n))
       .map((n) => `line ${lineOf(ctx, n)}: "${n.getText().slice(0, 50)}" — an inert handler calls and awaits nothing`);
   }
@@ -1728,6 +1730,20 @@ describe("the detector", () => {
     expect(checkPublic(CONTACT, "OPTIONS", busy)).toEqual([
       'line 23: "await createTicket({})" — an inert handler calls and awaits nothing',
       'line 23: "createTicket({})" — an inert handler calls and awaits nothing',
+    ]);
+  });
+
+  it("counts work in a default parameter value, which runs before the body", () => {
+    const result = check(`${IMPORTS}
+      export async function POST(req: Request, ctx: unknown, wiped = deleteWorkspace(1)) {
+        const { userId } = await auth();
+        if (!userId) return json({}, { status: 401 });
+        return json({ wiped });
+      }`);
+    expect(result.POST).toEqual(["line 7: lib/data#deleteWorkspace runs before any guard has passed"]);
+    const preflight = contact("").replace("export async function OPTIONS()", "export async function OPTIONS(req: Request, made = createTicket({}))");
+    expect(checkPublic(CONTACT, "OPTIONS", preflight)).toEqual([
+      'line 12: "createTicket({})" — an inert handler calls and awaits nothing',
     ]);
   });
 
