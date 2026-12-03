@@ -333,6 +333,13 @@ function strip(expr: ts.Expression): ts.Expression {
   return e;
 }
 
+/** strip(), and through any await as well. */
+function unwrap(expr: ts.Expression): ts.Expression {
+  let e = strip(expr);
+  while (ts.isAwaitExpression(e)) e = strip(e.expression);
+  return e;
+}
+
 function declarationOf(ctx: FileCtx, id: ts.Identifier): ts.Declaration | null {
   return ctx.checker.getSymbolAtLocation(id)?.declarations?.[0] ?? null;
 }
@@ -856,8 +863,7 @@ function gateOf(scope: Scope, node: ts.CallExpression, line: number, guard: Guar
     return gateFromTest(scope, guard, at, test, ref) ?? `${where} is tested in a way that does not decide whether the handler goes on`;
   }
   const isSameGuard = (e: ts.Expression) => {
-    let x = strip(e);
-    while (ts.isAwaitExpression(x)) x = strip(x.expression);
+    const x = unwrap(e);
     return ts.isCallExpression(x) && guardFor(ctx, x, scope.guards)?.id === guard.id;
   };
   const kept = keptIn(node, guard, isSameGuard);
@@ -901,25 +907,26 @@ function inside(gates: Gate[], node: ts.Node): boolean {
 function analyse(ctx: FileCtx, fn: ts.FunctionLikeDeclaration, guards: Map<Id, Guard>, alternatives = true): Analysis {
   const calls = fn.body ? callsIn(fn.body).map((n) => classify(ctx, n, guards)) : [];
 
-  // What counts as a second proof beside the first, in !a && !b.
-  const proofs = new Set<ts.Symbol>();
+  // What counts as a second proof beside the first, in !a && !b: exactly the
+  // expression the guard's own test would have to read. For auth() that is
+  // session.userId or a destructured userId, never session, which is an
+  // object and always truthy, so !session refuses nobody.
+  const proofRefs: Array<(n: ts.Node) => boolean> = [];
   for (const call of calls) {
     if (!call.guard || !ts.isCallExpression(call.node)) continue;
-    const name = keptIn(call.node, call.guard, () => false)?.decl.name;
-    for (const id of name ? boundIdentifiers(name) : []) {
-      const symbol = ctx.checker.getSymbolAtLocation(id);
-      if (symbol) proofs.add(symbol);
-    }
+    const kept = keptIn(call.node, call.guard, () => false);
+    const isRef = kept ? referenceTest(ctx, kept.decl, kept.fieldTaken ? undefined : call.guard.field) : null;
+    if (isRef) proofRefs.push(isRef);
   }
   const isProof: IsProof = (e) => {
     if (!alternatives) return false;
     const x = strip(e);
-    const named = ts.isPropertyAccessExpression(x) ? strip(x.expression) : x;
-    if (ts.isIdentifier(named)) {
-      const symbol = ctx.checker.getSymbolAtLocation(named);
-      return symbol !== undefined && proofs.has(symbol);
-    }
-    return ts.isCallExpression(x) && guardFor(ctx, x, guards) !== null;
+    if (proofRefs.some((isRef) => isRef(x))) return true;
+    // Read in place: verify(…) for a yes-or-no guard, (await auth()).userId for one with a field.
+    const read = ts.isPropertyAccessExpression(x) ? { field: x.name.text, of: x.expression } : { field: undefined, of: x };
+    const call = unwrap(read.of);
+    const guard = ts.isCallExpression(call) ? guardFor(ctx, call, guards) : null;
+    return guard !== null && guard.field === read.field;
   };
 
   const scope: Scope = { ctx, fn, guards, isProof };
@@ -1382,6 +1389,49 @@ describe("the detector", () => {
       "auth() at line 24: its userId is never tested before the handler goes on",
       "line 26: lib/data#getTicket runs before any guard has passed",
     ]);
+  });
+
+  it("takes a session's userId as the proof in !a && !b, never the session object", () => {
+    const result = check(`${IMPORTS}
+      import { verifySvixSignature } from "@/lib/svix";
+      export async function GET() {
+        const session = await auth();
+        if (!session.userId && !session) return json({}, { status: 401 });
+        return json(await getTicket(1));
+      }
+      export async function POST() {
+        const { userId } = await auth();
+        const session = await auth();
+        if (!userId && !session) return json({}, { status: 401 });
+        return json(await getTicket(1));
+      }
+      export async function PUT() {
+        const { userId } = await auth();
+        if (!userId && !auth()) return json({}, { status: 401 });
+        return json(await getTicket(1));
+      }
+      export async function PATCH(req: Request) {
+        const { userId } = await auth();
+        if (!userId && !verifySvixSignature(await req.text(), req.headers, "secret")) return json({}, { status: 401 });
+        return json(await getTicket(1));
+      }`);
+    // auth() always returns an object, so !session is always false and neither test refuses anyone.
+    expect(result.GET).toEqual([
+      "auth() at line 9: its userId is never tested before the handler goes on",
+      "line 11: lib/data#getTicket runs before any guard has passed",
+    ]);
+    expect(result.POST).toEqual([
+      "auth() at line 14: its userId is never tested before the handler goes on",
+      "auth() at line 15: its userId is never tested before the handler goes on",
+      "line 17: lib/data#getTicket runs before any guard has passed",
+    ]);
+    expect(result.PUT).toEqual([
+      "auth() at line 20: its userId is never tested before the handler goes on",
+      "auth() at line 21 is tested itself, but its userId is what says yes or no",
+      "line 22: lib/data#getTicket runs before any guard has passed",
+    ]);
+    // Two yes-or-no answers, either of which proves the caller.
+    expect(result.PATCH).toEqual([]);
   });
 
   it("counts a dynamic import and a tagged template as work", () => {
