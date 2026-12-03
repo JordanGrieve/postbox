@@ -1483,7 +1483,7 @@ export default function Composer({
             local.conflict
               ? editable
                 ? `You have changes to this campaign from ${formatKeptTime(local.conflict.savedAt)} that were never saved, and it has changed since then.`
-                : `You have changes to this campaign from ${formatKeptTime(local.conflict.savedAt)} that were never saved, but it is ${STATUS_LABELS[draft.status].toLowerCase()} now and can’t take them. Duplicate it to make them again.`
+                : `You have changes to this campaign from ${formatKeptTime(local.conflict.savedAt)} that were never saved, but it is ${STATUS_LABELS[draft.status].toLowerCase()} now and can’t take them. Copy them from the box below into a duplicate.`
               : null
           }
           // What differs, by field: the body alone said nothing when only the
