@@ -399,6 +399,7 @@ the probes), then use the change on the dev server or the Vercel preview.
   public): `auth()` or `resolveViewer`; for webhooks `verifySvixSignature`
   (`lib/svix.ts`) or Stripe's `constructEvent` on the raw body; for cron
   `authorizeCronRequest`.
+  `tests/api-route-auth.test.ts` checks `app/api`; exceptions go in its `PUBLIC`.
 - **Public endpoints** use `rateLimitDurable`, `readFields`, and
   `recordInvalidKey` for bad keys.
 - **Escape output.** HTML strings only from `lib/newsletter.ts`,
@@ -413,7 +414,10 @@ the probes), then use the change on the dev server or the Vercel preview.
 - **Operator acts inside a client's workspace** are recorded in
   `admin_actions`; impersonation needs an audit row
   (`tests/impersonation-invariants.test.ts`).
-- **Dependencies:** `npm audit --omit=dev` before a release. Add one only when
+- **Dependencies:** run releases one to three months old, never the newest:
+  Dependabot (`.github/dependabot.yml`) waits 30 days before proposing one, and
+  a hand-made bump installs with `--before` a month back so what it pulls in
+  has settled too. `npm audit --omit=dev` before a release. Add one only when
   nothing in `lib/` or the platform does the job, and say why in the PR.
 
 ## 9. Performance
