@@ -288,6 +288,55 @@ describe("a new campaign", () => {
     expect(listed).toHaveLength(1);
   });
 
+  /*
+    CodeRabbit on #56: the failure said the changes were kept from what was
+    true when the save STARTED. Another tab signing out meanwhile clears them
+    and stops this editor keeping any, so the promise was false.
+  */
+  it("does not say the changes are kept when another tab signed out while it saved", async () => {
+    for (const failure of [
+      () => new Response("<html>Bad gateway</html>", { status: 502 }),
+      () => {
+        throw new TypeError("Failed to fetch");
+      },
+    ]) {
+      let answer!: () => void;
+      serve({
+        "POST /api/campaigns": () =>
+          new Promise<Response>((resolve, reject) => {
+            answer = () => {
+              try {
+                resolve(failure());
+              } catch (err) {
+                reject(err);
+              }
+            };
+          }),
+        "GET /api/campaigns": () => json({ campaigns: [] } satisfies ListBody),
+      });
+      show();
+      fill();
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
+      });
+      act(() => {
+        window.dispatchEvent(
+          new StorageEvent("storage", { key: "pb:drafts-cleared", newValue: String(Date.now()) }),
+        );
+      });
+      expect(kept(NEW_KEY)).toBeNull();
+      await act(async () => answer());
+      const alert = await vi.waitFor(() => {
+        const found = said("alert", /couldn’t tell|reach the server/i);
+        expect(found).toBeTruthy();
+        return found;
+      });
+      expect(alert?.textContent, alert?.textContent ?? "").not.toMatch(/kept on this device/);
+      expect(field("Message").value).toBe("Hello all.");
+      cleanup();
+    }
+  });
+
   it("through a refusal with a reason, shows the reason", async () => {
     serve({
       "POST /api/campaigns": () => json({ error: "That audience list doesn't exist." } satisfies ErrorBody, 404),
