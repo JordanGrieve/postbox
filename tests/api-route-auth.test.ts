@@ -28,25 +28,38 @@ import ts from "typescript";
  * code that runs only once that decision has passed is the guarded region,
  * and every call that does work must sit inside it.
  *
- * Work is any call into our own code or a package, other than the handful in
- * PRE_AUTH that only read the request or build a response. Methods on the
- * request, on the response and on plain values (req.text(), JSON.parse,
- * console.error) are not work.
+ * Work is any call into our own code or a package (a dynamic import() and a
+ * tagged template included), other than the handful in PRE_AUTH that only
+ * read the request or build a response. Methods on the request, on the
+ * response and on plain values (req.text(), JSON.parse, console.error) are
+ * not work.
  *
  * A handler with no guard must be in PUBLIC with a reason, and each entry
- * states what makes it safe to be public, which is checked as well, so the
- * list cannot quietly hide a hole.
+ * states what makes it safe to be public, which is checked as well: its key
+ * or token check, a rate limit that refuses, and everything allowed to run
+ * before the check, down into the route's own helpers.
  *
  * ── WHAT IT CANNOT SEE ──
  *
+ * Only app/api. proxy.ts also leaves /u/, /s/ and /invite/ public, and the
+ * route.ts files there are not read here.
+ *
+ * It does not check a guard's arguments: a Svix check against an empty
+ * secret, or tokensEqual() of two values the caller sent, both count. Each
+ * guard's own tests, and each route's refusal when its secret is unset,
+ * carry that.
+ *
  * It follows a guard into lib/ only through the DELEGATES table, where each
  * delegate is itself proven to reach Clerk's auth() and throw without a
- * session. A handler built by calling a wrapper (export const GET = withX(h))
- * is reported, not trusted. It does not track a kept result that is
- * reassigned before its test, or a value that passes through ?: or ?? before
- * a method is called on it. It proves authentication — that there is a
- * signed-in caller, a valid signature or the cron secret — not tenancy, which
- * tests/tenancy-invariants.test.ts and review cover.
+ * session. A handler built by calling a wrapper (export const GET = withX(h),
+ * or destructured from one) is reported, not trusted. It does not track a
+ * kept result reassigned before its test, a value that passes through ?: or
+ * ?? before a method is called on it, or a function passed by reference
+ * (.then(work)) rather than called.
+ *
+ * It proves authentication — a signed-in caller, a valid signature or the
+ * cron secret — not tenancy, which tests/tenancy-invariants.test.ts and
+ * review cover.
  */
 
 const ROOT = join(__dirname, "..");
@@ -55,7 +68,10 @@ const ROUTE_FILE = /^route\.(ts|tsx|js|jsx|mjs)$/;
 const EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mjs"];
 const MAX_DEPTH = 8;
 
-/** What was there on 2 Dec 2026. A lower count means the discovery broke. Only ever raise these. */
+/**
+ * What was there on 2 Dec 2026. A lower count means the discovery broke.
+ * Lower them only in the change that deliberately removes a route.
+ */
 const ROUTE_FILES_TODAY = 36;
 const HANDLERS_TODAY = 46;
 
@@ -69,6 +85,8 @@ interface Guard {
   refuses: "returns" | "throws";
   /** The part of the result that says yes or no, when it is not the result itself. */
   field?: string;
+  /** An async guard that throws: unawaited, its rejection is lost and the handler carries on. */
+  awaited?: true;
 }
 
 const STRIPE_CONSTRUCT_EVENT: Id = "lib/stripe#stripeClient().webhooks.constructEvent";
@@ -81,6 +99,8 @@ const GUARDS: Guard[] = [
   { id: "lib/campaign-cron#authorizeCronRequest", label: "authorizeCronRequest()", refuses: "returns", field: "ok" },
   // Svix's HMAC over the raw body. The Clerk and Resend webhooks, and inbound mail.
   { id: "lib/svix#verifySvixSignature", label: "verifySvixSignature()", refuses: "returns" },
+  // The constant-time compare of inbound's x-webhook-secret header, its alternative to Svix.
+  { id: "lib/tokens#tokensEqual", label: "tokensEqual()", refuses: "returns" },
   // Stripe's signature over the raw body; throws when it does not match.
   { id: STRIPE_CONSTRUCT_EVENT, label: "stripe.webhooks.constructEvent()", refuses: "throws" },
 ];
@@ -108,15 +128,15 @@ const PRE_AUTH = new Map<Id, { why: string; resultIsInert?: true }>([
   ["lib/http#json", { why: "builds a Response" }],
   ["lib/http#clientIp", { why: "reads a request header" }],
   ["next/headers#cookies", { why: "the caller's own cookies", resultIsInert: true }],
+  ["next/headers#headers", { why: "the request's own headers", resultIsInert: true }],
   ["lib/stripe#stripeClient", { why: "builds the SDK client from env; nothing leaves until a method is called" }],
-  ["lib/tokens#tokensEqual", { why: "the constant-time compare that is inbound's shared-secret check" }],
 ]);
 
 /** Globals whose methods read or build values. Anything else global (fetch, setTimeout) is work. */
 const SAFE_GLOBALS = new Set([
   "console", "JSON", "Response", "Headers", "URL", "URLSearchParams", "Math", "Number", "String",
   "Boolean", "Object", "Array", "Date", "Promise", "Error", "Symbol", "Map", "Set", "RegExp",
-  "encodeURIComponent", "decodeURIComponent", "parseInt", "parseFloat", "isNaN", "isFinite",
+  "encodeURIComponent", "decodeURIComponent", "parseInt", "parseFloat", "isNaN", "isFinite", "crypto",
 ]);
 
 interface PublicEntry {
@@ -127,16 +147,19 @@ interface PublicEntry {
     /** Calls and awaits nothing: a preflight that answers with headers. */
     | { kind: "inert" }
     /**
-     * Gated by a key or token instead of a session. `ungated` is everything
-     * allowed to run before that check passes ("#name" is a function in the
-     * route file itself), and `calls` must each really be called.
+     * Gated by a key or token instead of a session. Each of `limits` must be
+     * called by the handler itself and refuse when it says no. `ungated` is
+     * everything allowed to run before the gate passes ("#name" is a function
+     * in the route file, and what IT calls must be allowed too). Each of
+     * `calls` must be called by the handler itself.
      */
-    | { kind: "gated"; gate: Guard; ungated: Id[]; calls: Id[] };
+    | { kind: "gated"; gate: Guard; limits: Guard[]; ungated: Id[]; calls: Id[] };
 }
 
 const INGEST_KEY: Guard = { id: "lib/forms#resolveIngestKey", label: "resolveIngestKey()", refuses: "returns" };
 const SIGNUP_KEY: Guard = { id: "lib/data#getWorkspaceByApiKey", label: "getWorkspaceByApiKey()", refuses: "returns" };
 const CONFIRM_TOKEN: Guard = { id: "lib/subscribe#decodeConfirmToken", label: "decodeConfirmToken()", refuses: "returns", field: "ok" };
+const RATE_LIMIT: Guard = { id: "lib/rate-limit-store#rateLimitDurable", label: "rateLimitDurable()", refuses: "returns", field: "ok" };
 
 const PUBLIC: PublicEntry[] = [
   {
@@ -152,8 +175,9 @@ const PUBLIC: PublicEntry[] = [
     safety: {
       kind: "gated",
       gate: INGEST_KEY,
+      limits: [RATE_LIMIT],
       ungated: ["lib/ingestion-log#recordInvalidKey"],
-      calls: ["lib/rate-limit-store#rateLimitDurable", "lib/ingestion-log#recordInvalidKey"],
+      calls: ["lib/ingestion-log#recordInvalidKey"],
     },
   },
   {
@@ -169,8 +193,9 @@ const PUBLIC: PublicEntry[] = [
     safety: {
       kind: "gated",
       gate: SIGNUP_KEY,
+      limits: [RATE_LIMIT],
       ungated: ["lib/ingestion-log#recordInvalidKey"],
-      calls: ["lib/rate-limit-store#rateLimitDurable", "lib/ingestion-log#recordInvalidKey"],
+      calls: ["lib/ingestion-log#recordInvalidKey"],
     },
   },
   {
@@ -180,8 +205,10 @@ const PUBLIC: PublicEntry[] = [
     safety: {
       kind: "gated",
       gate: CONFIRM_TOKEN,
-      ungated: ["#readFields", "#redirect", "lib/rate-limit-store#rateLimitDurable", "lib/subscribe-store#resolveSigningSecret"],
-      calls: ["lib/rate-limit-store#rateLimitDurable"],
+      limits: [RATE_LIMIT],
+      // redirect() builds its Location from APP_URL.
+      ungated: ["#readFields", "#redirect", "lib/config#APP_URL", "lib/subscribe-store#resolveSigningSecret"],
+      calls: [],
     },
   },
 ];
@@ -310,6 +337,15 @@ function declarationOf(ctx: FileCtx, id: ts.Identifier): ts.Declaration | null {
   return ctx.checker.getSymbolAtLocation(id)?.declarations?.[0] ?? null;
 }
 
+function boundIdentifiers(name: ts.BindingName): ts.Identifier[] {
+  if (ts.isIdentifier(name)) return [name];
+  return name.elements.flatMap((el) => (ts.isBindingElement(el) ? boundIdentifiers(el.name) : []));
+}
+
+function boundNames(name: ts.BindingName): string[] {
+  return boundIdentifiers(name).map((id) => id.text);
+}
+
 function specifierOf(node: ts.Node): string | null {
   if (!ts.isImportDeclaration(node) && !ts.isExportDeclaration(node)) return null;
   const spec = node.moduleSpecifier;
@@ -329,7 +365,14 @@ function exportsOf(project: Project, ctx: FileCtx, depth: number): ExportEntry[]
       out.push({ name: stmt.name.text, resolve: () => ({ ctx, fn }) });
     } else if (ts.isVariableStatement(stmt) && isExported(stmt)) {
       for (const decl of stmt.declarationList.declarations) {
-        if (!ts.isIdentifier(decl.name)) continue;
+        if (!ts.isIdentifier(decl.name)) {
+          // export const { GET, POST } = makeRoute(): the names are there, the functions are not.
+          const text = decl.getText().slice(0, 60);
+          for (const name of boundNames(decl.name)) {
+            out.push({ name, resolve: () => ({ problem: `${ctx.path}: ${name} is exported by destructuring "${text}", so this test cannot see the function behind it` }) });
+          }
+          continue;
+        }
         const { initializer } = decl;
         const name = decl.name.text;
         out.push({
@@ -425,12 +468,27 @@ type Origin =
 
 const DATA: Origin = { kind: "data" };
 
+interface Root {
+  id: ts.Identifier | null;
+  viaCall: boolean;
+  /** Built on `import("…")`: the module it loads. */
+  dynamic?: string;
+}
+
+function dynamicImport(e: ts.Expression): string | null {
+  if (!ts.isCallExpression(e) || e.expression.kind !== ts.SyntaxKind.ImportKeyword) return null;
+  const spec = e.arguments[0];
+  return spec && ts.isStringLiteralLike(spec) ? spec.text : "?";
+}
+
 /** The identifier an expression is built on: `store` in store.delete(), `stripeClient` in stripeClient().x. */
-function rootOf(expr: ts.Expression): { id: ts.Identifier | null; viaCall: boolean } {
+function rootOf(expr: ts.Expression): Root {
   let e = expr;
   let viaCall = false;
   for (;;) {
     e = strip(e);
+    const loaded = dynamicImport(e);
+    if (loaded !== null) return { id: null, viaCall: true, dynamic: loaded };
     if (ts.isAwaitExpression(e) || ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e)) {
       e = e.expression;
     } else if (ts.isCallExpression(e) || ts.isNewExpression(e)) {
@@ -475,17 +533,25 @@ function originOf(ctx: FileCtx, id: ts.Identifier, depth = 0): Origin {
   const value = strip(variable.initializer);
   if (ts.isArrowFunction(value) || ts.isFunctionExpression(value)) return code(`${ctx.module}#${id.text}`);
   const root = rootOf(value);
+  if (root.dynamic !== undefined) return { kind: "code", id: `${moduleId(root.dynamic, ctx.path)}#import()`, viaCall: true };
   if (!root.id || depth > MAX_DEPTH) return DATA;
   const inner = originOf(ctx, root.id, depth + 1);
   return inner.kind === "code" ? { ...inner, viaCall: inner.viaCall || root.viaCall } : inner;
 }
 
+/** A tagged template runs its tag, so sql`…` and a neon() tag are calls too. */
+type CallLike = ts.CallExpression | ts.TaggedTemplateExpression;
+
 interface Call {
-  node: ts.CallExpression;
+  node: CallLike;
   line: number;
   kind: "guard" | "safe" | "work";
   id: Id;
   guard?: Guard;
+}
+
+function callsIn(node: ts.Node): CallLike[] {
+  return descendants(node).filter((n): n is CallLike => ts.isCallExpression(n) || ts.isTaggedTemplateExpression(n));
 }
 
 function lineOf(ctx: FileCtx, node: ts.Node): number {
@@ -512,11 +578,14 @@ function guardFor(ctx: FileCtx, call: ts.CallExpression, guards: Map<Id, Guard>)
   return null;
 }
 
-function classify(ctx: FileCtx, node: ts.CallExpression, guards: Map<Id, Guard>): Call {
+function classify(ctx: FileCtx, node: CallLike, guards: Map<Id, Guard>): Call {
   const line = lineOf(ctx, node);
-  const guard = guardFor(ctx, node, guards);
+  const guard = ts.isCallExpression(node) ? guardFor(ctx, node, guards) : null;
   if (guard) return { node, line, kind: "guard", id: guard.id, guard };
-  const root = rootOf(strip(node.expression));
+  const loaded = dynamicImport(node);
+  if (loaded !== null) return { node, line, kind: "work", id: `${moduleId(loaded, ctx.path)}#import()` };
+  const root = rootOf(strip(ts.isCallExpression(node) ? node.expression : node.tag));
+  if (root.dynamic !== undefined) return { node, line, kind: "work", id: `${moduleId(root.dynamic, ctx.path)}#import()` };
   const origin = root.id ? originOf(ctx, root.id) : DATA;
   if (origin.kind === "data") return { node, line, kind: "safe", id: "data" };
   if (origin.kind === "global") {
@@ -596,14 +665,17 @@ function rangesAfter(stmt: ts.Statement, fn: ts.FunctionLikeDeclaration): Array<
   return ranges;
 }
 
+/** Is this expression a guard's answer: a guard call, or a name (or name.field) kept from one? */
+type IsProof = (e: ts.Expression) => boolean;
+
 /**
  * Whether the if's then-branch runs only when the reference is truthy
  * ("positive") or whenever it is falsy ("negative"). `||` keeps a negative
- * test sound and `&&` a positive one. `!a && !b` is accepted as two
- * alternative proofs (inbound mail takes a signature or a shared secret), but
- * `!userId && isProduction` is not a check at all.
+ * test sound and `&&` a positive one. `!a && !b` is accepted only when both
+ * are proofs, as alternatives (inbound mail takes a Svix signature or the
+ * shared secret); `!userId && !isInternal` lets a signed-out caller through.
  */
-function polarityOf(ref: ts.Node, root: ts.Expression): "positive" | "negative" | null {
+function polarityOf(ref: ts.Node, root: ts.Expression, isProof: IsProof): "positive" | "negative" | null {
   let node = ref;
   let negated = false;
   while (node !== root) {
@@ -620,11 +692,12 @@ function polarityOf(ref: ts.Node, root: ts.Expression): "positive" | "negative" 
     if (ts.isBinaryExpression(parent)) {
       const op = parent.operatorToken.kind;
       const other = strip(parent.left === node ? parent.right : parent.left);
-      const otherIsNegation = ts.isPrefixUnaryExpression(other) && other.operator === ts.SyntaxKind.ExclamationToken;
+      const otherIsNegatedProof =
+        ts.isPrefixUnaryExpression(other) && other.operator === ts.SyntaxKind.ExclamationToken && isProof(other.operand);
       if (
         (!negated && op === ts.SyntaxKind.AmpersandAmpersandToken) ||
         (negated && op === ts.SyntaxKind.BarBarToken) ||
-        (negated && op === ts.SyntaxKind.AmpersandAmpersandToken && otherIsNegation)
+        (negated && op === ts.SyntaxKind.AmpersandAmpersandToken && otherIsNegatedProof)
       ) {
         node = parent;
         continue;
@@ -635,15 +708,21 @@ function polarityOf(ref: ts.Node, root: ts.Expression): "positive" | "negative" 
   return negated ? "negative" : "positive";
 }
 
-function gateFromTest(guard: Guard, at: number, test: ts.IfStatement, ref: ts.Node, fn: ts.FunctionLikeDeclaration): Gate | null {
-  if (enclosingFunction(test) !== fn) return null;
-  const polarity = polarityOf(ref, test.expression);
+function rangeOf(node: ts.Node): [number, number] {
+  return [node.getStart(), node.end];
+}
+
+function gateFromTest(scope: Scope, guard: Guard, at: number, test: ts.IfStatement, ref: ts.Node): Gate | null {
+  if (enclosingFunction(test) !== scope.fn) return null;
+  const polarity = polarityOf(ref, test.expression, scope.isProof);
   if (polarity === "negative") {
     const exit = exits(test.thenStatement);
-    return exit ? { guard, at, ranges: rangesAfter(test, fn), refusal: exit } : null;
+    // The else branch, if any, runs only once the test has passed, like what follows.
+    const ranges = [...rangesAfter(test, scope.fn), ...(test.elseStatement ? [rangeOf(test.elseStatement)] : [])];
+    return exit ? { guard, at, ranges, refusal: exit } : null;
   }
   if (polarity === "positive") {
-    return { guard, at, ranges: [[test.thenStatement.getStart(), test.thenStatement.end]], refusal: "skip" };
+    return { guard, at, ranges: [rangeOf(test.thenStatement)], refusal: "skip" };
   }
   return null;
 }
@@ -659,22 +738,59 @@ function enclosingTest(node: ts.Node): ts.IfStatement | null {
   }
 }
 
-/** The declaration that keeps this call's result: const x = await guard(), or const ok = !!secret && guard(). */
-function keptIn(node: ts.Node): ts.VariableDeclaration | null {
+/** `(await auth()).userId`: the field read straight off the call, or null. */
+function fieldRead(node: ts.Node, field: string): ts.PropertyAccessExpression | null {
   let n = node;
+  while (isTransparent(n.parent)) n = n.parent;
+  const parent = n.parent;
+  return ts.isPropertyAccessExpression(parent) && parent.expression === n && parent.name.text === field ? parent : null;
+}
+
+/**
+ * The declaration that keeps this call's answer: const x = await guard(),
+ * const ok = !!secret && guard(), const userId = (await auth()).userId, or
+ * const limit = opts ? await guard(a, opts) : await guard(a) when BOTH
+ * branches are the same guard. `fieldTaken`: the field was read on the way,
+ * so the kept value is the answer itself.
+ */
+function keptIn(node: ts.Node, guard: Guard, isSameGuard: (e: ts.Expression) => boolean): { decl: ts.VariableDeclaration; fieldTaken: boolean } | null {
+  let n = node;
+  let fieldTaken = false;
   for (;;) {
     const parent = n.parent;
-    if (ts.isVariableDeclaration(parent)) return parent.initializer === n ? parent : null;
-    if (isTransparent(parent)) n = parent;
-    else if (ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) n = parent;
-    else return null;
+    if (ts.isVariableDeclaration(parent)) return parent.initializer === n ? { decl: parent, fieldTaken } : null;
+    if (isTransparent(parent)) {
+      n = parent;
+    } else if (ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
+      n = parent;
+    } else if (
+      ts.isConditionalExpression(parent) &&
+      parent.condition !== n &&
+      isSameGuard(parent.whenTrue === n ? parent.whenFalse : parent.whenTrue)
+    ) {
+      n = parent;
+    } else if (guard.field && !fieldTaken && fieldRead(n, guard.field) === parent) {
+      fieldTaken = true;
+      n = parent;
+    } else {
+      return null;
+    }
   }
 }
 
-/** A call that is its own statement, so a throw from it leaves the block: x = guard(), await guard(). */
-function ownStatement(node: ts.Node): ts.Statement | null {
+/**
+ * A call that is its own statement, so a throw from it leaves the block:
+ * x = guard(), const x = await guard(). An async guard must be awaited, or
+ * its rejection is lost and the handler carries on.
+ */
+function ownStatement(node: ts.Node, mustAwait: boolean): ts.Statement | null {
   let n = node;
-  while (isTransparent(n.parent)) n = n.parent;
+  let awaited = false;
+  while (isTransparent(n.parent)) {
+    if (ts.isAwaitExpression(n.parent)) awaited = true;
+    n = n.parent;
+  }
+  if (mustAwait && !awaited) return null;
   const parent = n.parent;
   if (ts.isVariableDeclaration(parent) && parent.initializer === n && ts.isVariableStatement(parent.parent.parent)) {
     return parent.parent.parent;
@@ -707,34 +823,50 @@ function referenceTest(ctx: FileCtx, decl: ts.VariableDeclaration, field: string
     : (n) => ts.isIdentifier(n) && symbolOf(n) === symbol;
 }
 
-function gateOf(ctx: FileCtx, fn: ts.FunctionLikeDeclaration, call: Call, guard: Guard): Gate | string {
-  const where = `${guard.label} at line ${call.line}`;
-  const at = call.node.getStart();
+interface Scope {
+  ctx: FileCtx;
+  fn: ts.FunctionLikeDeclaration;
+  guards: Map<Id, Guard>;
+  isProof: IsProof;
+}
+
+function gateOf(scope: Scope, node: ts.CallExpression, line: number, guard: Guard): Gate | string {
+  const { ctx, fn } = scope;
+  const where = `${guard.label} at line ${line}`;
+  const at = node.getStart();
   if (guard.refuses === "throws") {
-    const stmt = ownStatement(call.node);
+    const stmt = ownStatement(node, guard.awaited === true);
     if (!stmt || enclosingFunction(stmt) !== fn) {
-      return `${where} is not a statement of its own, so its throw can be caught or ignored`;
+      return `${where} is not ${guard.awaited ? "awaited as " : ""}a statement of its own, so its throw can be caught or lost`;
     }
     return { guard, at, ranges: rangesAfter(stmt, fn), refusal: "throw" };
   }
 
   const what = guard.field ? `its ${guard.field}` : "its result";
-  const test = enclosingTest(call.node);
+  const test = enclosingTest(node);
   if (test) {
-    return gateFromTest(guard, at, test, call.node, fn) ?? `${where} is tested in a way that does not decide whether the handler goes on`;
+    // Tested in place: if (!verify(…)), or if (!(await auth()).userId) — never the object itself.
+    const ref = guard.field ? fieldRead(node, guard.field) : node;
+    if (!ref) return `${where} is tested itself, but ${what} is what says yes or no`;
+    return gateFromTest(scope, guard, at, test, ref) ?? `${where} is tested in a way that does not decide whether the handler goes on`;
   }
-  const decl = keptIn(call.node);
-  const stmt = decl?.parent.parent;
-  if (!decl || !stmt || !ts.isVariableStatement(stmt) || !ts.isBlock(stmt.parent) || enclosingFunction(stmt) !== fn) {
+  const isSameGuard = (e: ts.Expression) => {
+    let x = strip(e);
+    while (ts.isAwaitExpression(x)) x = strip(x.expression);
+    return ts.isCallExpression(x) && guardFor(ctx, x, scope.guards)?.id === guard.id;
+  };
+  const kept = keptIn(node, guard, isSameGuard);
+  const stmt = kept?.decl.parent.parent;
+  if (!kept || !stmt || !ts.isVariableStatement(stmt) || !ts.isBlock(stmt.parent) || enclosingFunction(stmt) !== fn) {
     return `${where}: ${what} is neither kept nor tested`;
   }
-  const isRef = referenceTest(ctx, decl, guard.field);
+  const isRef = referenceTest(ctx, kept.decl, kept.fieldTaken ? undefined : guard.field);
   if (!isRef) return `${where}: keep ${what} under its own name, then test it`;
   const block = stmt.parent;
   for (const later of block.statements.slice(block.statements.findIndex((s) => s === stmt) + 1)) {
     if (!ts.isIfStatement(later)) continue;
     for (const ref of [later.expression, ...descendants(later.expression)].filter(isRef)) {
-      const gate = gateFromTest(guard, at, later, ref, fn);
+      const gate = gateFromTest(scope, guard, at, later, ref);
       if (gate) return gate;
     }
   }
@@ -750,19 +882,43 @@ interface Analysis {
   ungated: Call[];
 }
 
+function inside(gates: Gate[], node: ts.Node): boolean {
+  return gates.some((g) => g.ranges.some(([start, end]) => node.getStart() >= start && node.end <= end));
+}
+
 function analyse(ctx: FileCtx, fn: ts.FunctionLikeDeclaration, guards: Map<Id, Guard>): Analysis {
-  const calls = fn.body ? descendants(fn.body).filter(ts.isCallExpression).map((n) => classify(ctx, n, guards)) : [];
+  const calls = fn.body ? callsIn(fn.body).map((n) => classify(ctx, n, guards)) : [];
+
+  // What counts as a second proof beside the first, in !a && !b.
+  const proofs = new Set<ts.Symbol>();
+  for (const call of calls) {
+    if (!call.guard || !ts.isCallExpression(call.node)) continue;
+    const name = keptIn(call.node, call.guard, () => false)?.decl.name;
+    for (const id of name ? boundIdentifiers(name) : []) {
+      const symbol = ctx.checker.getSymbolAtLocation(id);
+      if (symbol) proofs.add(symbol);
+    }
+  }
+  const isProof: IsProof = (e) => {
+    const x = strip(e);
+    const named = ts.isPropertyAccessExpression(x) ? strip(x.expression) : x;
+    if (ts.isIdentifier(named)) {
+      const symbol = ctx.checker.getSymbolAtLocation(named);
+      return symbol !== undefined && proofs.has(symbol);
+    }
+    return ts.isCallExpression(x) && guardFor(ctx, x, guards) !== null;
+  };
+
+  const scope: Scope = { ctx, fn, guards, isProof };
   const gates: Gate[] = [];
   const failures: string[] = [];
   for (const call of calls) {
-    if (!call.guard) continue;
-    const gate = gateOf(ctx, fn, call, call.guard);
+    if (!call.guard || !ts.isCallExpression(call.node)) continue;
+    const gate = gateOf(scope, call.node, call.line, call.guard);
     if (typeof gate === "string") failures.push(gate);
     else gates.push(gate);
   }
-  const inside = (c: Call) =>
-    gates.some((g) => g.ranges.some(([start, end]) => c.node.getStart() >= start && c.node.end <= end));
-  const ungated = calls.filter((c) => c.kind === "work" && !inside(c));
+  const ungated = calls.filter((c) => c.kind === "work" && !inside(gates, c.node));
   return { calls, gates, failures, ungated };
 }
 
@@ -799,12 +955,13 @@ function verifyDelegate(project: Project, delegate: (typeof DELEGATES)[number], 
   if ("problem" in resolved) return [resolved.problem];
   const a = analyse(resolved.ctx, resolved.fn, guards);
   const out = holes(a);
-  const via = a.gates.find((g) => g.guard.id === delegate.via && g.refusal === "throw");
-  if (!via) {
+  const via = a.gates.filter((g) => g.guard.id === delegate.via && g.refusal === "throw");
+  if (via.length === 0) {
     out.push(`does not throw through ${delegate.via} when there is no session, so a handler relying on it would run signed out`);
   } else if (resolved.fn.body) {
-    for (const r of ownReturns(resolved.fn.body).filter((r) => r.end <= via.at)) {
-      out.push(`line ${lineOf(resolved.ctx, r)} returns before ${delegate.via} is reached`);
+    // A return before the check, or inside its refusal, hands a caller an answer with no session.
+    for (const r of ownReturns(resolved.fn.body).filter((r) => !inside(via, r))) {
+      out.push(`line ${lineOf(resolved.ctx, r)} returns outside what ${delegate.via} guards`);
     }
   }
   return out;
@@ -820,30 +977,70 @@ function publicHoles(project: Project, entry: PublicEntry, handlers: Handler[]):
 
   if (entry.safety.kind === "inert") {
     return descendants(body)
-      .filter((n) => ts.isCallExpression(n) || ts.isAwaitExpression(n))
+      .filter((n) => ts.isCallExpression(n) || ts.isTaggedTemplateExpression(n) || ts.isAwaitExpression(n))
       .map((n) => `line ${lineOf(ctx, n)}: "${n.getText().slice(0, 50)}" — an inert handler calls and awaits nothing`);
   }
 
-  const { gate, ungated, calls } = entry.safety;
+  const { gate, limits, ungated, calls } = entry.safety;
   const local = (id: Id) => (id.startsWith("#") ? `${ctx.module}${id}` : id);
   const allowed = new Set(ungated.map(local));
-  const a = analyse(ctx, fn, new Map([[gate.id, gate]]));
+  const a = analyse(ctx, fn, new Map([gate, ...limits].map((g) => [g.id, g])));
+  const failuresOf = (g: Guard) => a.failures.filter((f) => f.startsWith(g.label));
   const out: string[] = [];
-  if (!a.gates.some((g) => g.guard.id === gate.id)) {
-    out.push(...(a.failures.length > 0 ? a.failures : [`never calls ${gate.label}`]));
+
+  const keyGates = a.gates.filter((g) => g.guard.id === gate.id);
+  if (keyGates.length === 0) out.push(...failuresOf(gate), `${gate.label} never decides whether the handler goes on`);
+  for (const limit of limits) {
+    if (!a.gates.some((g) => g.guard.id === limit.id)) out.push(...failuresOf(limit), `${limit.label} never refuses anyone`);
   }
-  for (const c of a.ungated) {
+
+  // Work before the key or token passes: only what the entry allows, and what its local helpers call.
+  const early = a.calls.filter((c) => c.kind === "work" && !inside(keyGates, c.node));
+  for (const c of early) {
     if (!allowed.has(c.id)) out.push(`line ${c.line}: ${c.id} runs before ${gate.label} has passed`);
+  }
+  const usedByHelpers = new Set<Id>();
+  for (const id of allowed) {
+    if (!id.startsWith(`${ctx.module}#`)) continue;
+    const helper = resolveSymbolByName(ctx, id.slice(ctx.module.length + 1));
+    if ("problem" in helper) {
+      out.push(helper.problem);
+      continue;
+    }
+    for (const c of analyse(helper.ctx, helper.fn, new Map()).ungated) {
+      usedByHelpers.add(c.id);
+      if (!allowed.has(c.id)) out.push(`line ${c.line}: ${id}, allowed before ${gate.label}, calls ${c.id}`);
+    }
   }
   // A stale allowance would let the next thing with that name in unchecked.
   for (const id of allowed) {
-    if (!a.ungated.some((c) => c.id === id)) out.push(`${id} no longer runs before ${gate.label}; take it out of ungated`);
+    if (!early.some((c) => c.id === id) && !usedByHelpers.has(id)) {
+      out.push(`${id} no longer runs before ${gate.label}; take it out of ungated`);
+    }
   }
-  const called = new Set(a.calls.map((c) => c.id));
+
+  // Called by the handler itself, not by a function it defines and may never run.
+  const own = new Set(a.calls.filter((c) => enclosingFunction(c.node) === fn).map((c) => c.id));
   for (const id of calls.map(local)) {
-    if (!called.has(id)) out.push(`never calls ${id}`);
+    if (!own.has(id)) out.push(`never calls ${id}`);
   }
   return out;
+}
+
+/** A function declared at the top of this file, by name. */
+function resolveSymbolByName(ctx: FileCtx, name: string): Resolved {
+  for (const stmt of ctx.sf.statements) {
+    if (ts.isFunctionDeclaration(stmt) && stmt.name?.text === name) return { ctx, fn: stmt };
+    if (ts.isVariableStatement(stmt)) {
+      for (const decl of stmt.declarationList.declarations) {
+        const value = decl.initializer ? strip(decl.initializer) : null;
+        if (ts.isIdentifier(decl.name) && decl.name.text === name && value && (ts.isArrowFunction(value) || ts.isFunctionExpression(value))) {
+          return { ctx, fn: value };
+        }
+      }
+    }
+  }
+  return { problem: `${ctx.path}: no function called ${name} at the top of the file` };
 }
 
 // ── The repository ───────────────────────────────────────────────
@@ -860,7 +1057,9 @@ const HANDLERS = ROUTES.flatMap((route) => handlersIn(repo, route));
 const ACCEPTED = new Map<Id, Guard>(GUARDS.map((g) => [g.id, g]));
 const DELEGATE_ROWS = DELEGATES.map((delegate) => {
   const problems = verifyDelegate(repo, delegate, ACCEPTED);
-  if (problems.length === 0) ACCEPTED.set(delegate.id, { id: delegate.id, label: delegate.label, refuses: "throws" });
+  if (problems.length === 0) {
+    ACCEPTED.set(delegate.id, { id: delegate.id, label: delegate.label, refuses: "throws", awaited: true });
+  }
   return { ...delegate, problems };
 });
 
@@ -878,6 +1077,8 @@ describe("every API handler authenticates its caller before doing any work", () 
     expect(ROUTES.length).toBeGreaterThanOrEqual(ROUTE_FILES_TODAY);
     expect(HANDLERS.length).toBeGreaterThanOrEqual(HANDLERS_TODAY);
     expect(AUTHED_ROWS.length + PUBLIC.length).toBe(HANDLERS.length);
+    // A route file in which nothing was found is a discovery miss, not a file with nothing to check.
+    expect(ROUTES.filter((route) => !HANDLERS.some((h) => h.route === route))).toEqual([]);
   });
 
   // Loops rather than it.each, whose names cut off the guard each one is proven by.
@@ -904,15 +1105,19 @@ describe("the guards it accepts are real", () => {
   it("every guard and pre-auth helper named here is exported where it says", () => {
     const named = [
       ...GUARDS.map((g) => g.id),
-      ...PUBLIC.flatMap((p) => (p.safety.kind === "gated" ? [p.safety.gate.id, ...p.safety.calls, ...p.safety.ungated] : [])),
+      ...PUBLIC.flatMap((p) =>
+        p.safety.kind === "gated"
+          ? [p.safety.gate.id, ...p.safety.limits.map((g) => g.id), ...p.safety.calls, ...p.safety.ungated]
+          : [],
+      ),
       ...PRE_AUTH.keys(),
-      "lib/stripe#stripeClient",
     ].filter((id) => id.startsWith("lib/"));
     const ids = [...new Set(named.map((id) => (id === STRIPE_CONSTRUCT_EVENT ? "lib/stripe#stripeClient" : id)))];
     expect(ids.length).toBeGreaterThan(5);
     const missing = ids.filter((id) => {
       const [module, name] = id.split("#");
-      return "problem" in resolveExport(repo, module, name, 0);
+      const file = repo.fileFor(module);
+      return !file || !exportsOf(repo, file, 0).some((e) => e.name === name);
     });
     expect(missing).toEqual([]);
   });
@@ -1055,10 +1260,102 @@ describe("the detector", () => {
       export async function PATCH() {
         const workspace = await activeWorkspace().catch(() => null);
         return json(await getTicket(workspace ? 1 : 2));
+      }
+      export async function PUT() {
+        activeWorkspace();
+        await deleteWorkspace(1);
+        return json({ ok: true });
       }`);
     expect(result.POST).toEqual(["line 13: lib/data#deleteWorkspace runs before any guard has passed"]);
     expect(result.DELETE).toEqual([]);
-    expect(result.PATCH[0]).toBe("activeWorkspace() at line 26 is not a statement of its own, so its throw can be caught or ignored");
+    expect(result.PATCH[0]).toBe("activeWorkspace() at line 26 is not awaited as a statement of its own, so its throw can be caught or lost");
+    expect(result.PUT).toEqual([
+      "activeWorkspace() at line 30 is not awaited as a statement of its own, so its throw can be caught or lost",
+      "line 31: lib/data#deleteWorkspace runs before any guard has passed",
+    ]);
+  });
+
+  it("does not count a guard tested as a whole when only part of its answer says yes", () => {
+    const result = check(`${IMPORTS}
+      import { authorizeCronRequest } from "@/lib/campaign-cron";
+      export async function GET(req: Request) {
+        if (!authorizeCronRequest(req.headers.get("authorization"), process.env.CRON_SECRET)) return json({}, { status: 401 });
+        return json(await getTicket(1));
+      }
+      export async function POST(req: Request) {
+        if (!authorizeCronRequest(req.headers.get("authorization"), process.env.CRON_SECRET).ok) return json({}, { status: 401 });
+        return json(await getTicket(1));
+      }
+      export async function PUT() {
+        if (!(await auth()).userId) return json({}, { status: 401 });
+        return json(await getTicket(1));
+      }
+      export async function PATCH() {
+        const userId = (await auth()).userId;
+        if (!userId) return json({}, { status: 401 });
+        return json(await getTicket(1));
+      }`);
+    expect(result.GET).toEqual([
+      "authorizeCronRequest() at line 9 is tested itself, but its ok is what says yes or no",
+      "line 10: lib/data#getTicket runs before any guard has passed",
+    ]);
+    expect(result.POST).toEqual([]);
+    expect(result.PUT).toEqual([]);
+    expect(result.PATCH).toEqual([]);
+  });
+
+  it("accepts !a && !b only when both are proofs", () => {
+    const head = `${IMPORTS}
+      import { verifySvixSignature } from "@/lib/svix";
+      import { tokensEqual } from "@/lib/tokens";`;
+    const inbound = (shared: string) => `
+        const raw = await req.text();
+        const provided = req.headers.get("x-webhook-secret");
+        const sharedOk = provided !== null${shared};
+        const svixOk = verifySvixSignature(raw, req.headers, "secret");
+        if (!sharedOk && !svixOk) return json({}, { status: 401 });
+        return json(await getTicket(1));`;
+    const result = check(`${head}
+      export async function POST(req: Request) { ${inbound(` && tokensEqual(provided, "secret")`)} }
+      export async function PUT(req: Request) { ${inbound("")} }
+      export async function PATCH(req: Request) {
+        const { userId } = await auth();
+        if (!userId && !req.headers.get("x-internal")) return json({}, { status: 401 });
+        return json(await getTicket(1));
+      }`);
+    expect(result.POST).toEqual([]);
+    // Without tokensEqual, sharedOk is not a proof, so !sharedOk && !svixOk lets anyone with the header in.
+    expect(result.PUT).toEqual([
+      "verifySvixSignature() at line 20: its result is never tested before the handler goes on",
+      "line 22: lib/data#getTicket runs before any guard has passed",
+    ]);
+    expect(result.PATCH).toEqual([
+      "auth() at line 24: its userId is never tested before the handler goes on",
+      "line 26: lib/data#getTicket runs before any guard has passed",
+    ]);
+  });
+
+  it("counts a dynamic import and a tagged template as work", () => {
+    const { GET } = check(
+      [
+        IMPORTS,
+        'import { neon } from "@neondatabase/serverless";',
+        'const sql = neon(process.env.DATABASE_URL ?? "");',
+        "export async function GET() {",
+        '  const { deleteWorkspace: wipe } = await import("@/lib/data");',
+        "  await wipe(1);",
+        "  await sql`DELETE FROM tickets`;",
+        "  const { userId } = await auth();",
+        "  if (!userId) return json({}, { status: 401 });",
+        "  return json({ ok: true });",
+        "}",
+      ].join("\n"),
+    );
+    expect(GET).toEqual([
+      "line 10: lib/data#import() runs before any guard has passed",
+      "line 11: lib/data#import() runs before any guard has passed",
+      "line 12: app/api/fixture/route#sql runs before any guard has passed",
+    ]);
   });
 
   it("treats a Stripe client as harmless only until a method on it is called", () => {
@@ -1094,48 +1391,137 @@ describe("the detector", () => {
       export { PATCH } from "./other";
       export * from "../shared/route";
       export const PUT = withAuth(handler);
+      export const { HEAD } = withAuth({ HEAD: handler });
       export const dynamic = "force-dynamic";`,
       {
         "app/api/fixture/other.ts": `${IMPORTS} export async function PATCH() { ${guarded} }`,
         "app/api/shared/route.ts": `${IMPORTS} export async function DELETE() { return json(await getTicket(1)); }`,
       },
     );
-    expect(Object.keys(result).sort()).toEqual(["DELETE", "GET", "PATCH", "POST", "PUT"]);
+    expect(Object.keys(result).sort()).toEqual(["DELETE", "GET", "HEAD", "PATCH", "POST", "PUT"]);
     expect(result.GET).toEqual([]);
     expect(result.PATCH).toEqual([]);
     expect(result.POST[0]).toMatch(/^calls no guard/);
     expect(result.DELETE[0]).toMatch(/^calls no guard/);
     expect(result.PUT[0]).toMatch(/built by "withAuth\(handler\)", which this test cannot see inside/);
+    expect(result.HEAD[0]).toMatch(/HEAD is exported by destructuring/);
   });
 
-  it("refuses a public entry whose key check comes after its work", () => {
-    const files = new Map([
-      [
-        "app/api/tickets/[id]/route.ts",
-        `
-        import { json } from "@/lib/http";
-        import { rateLimitDurable } from "@/lib/rate-limit-store";
-        import { recordInvalidKey } from "@/lib/ingestion-log";
-        import { resolveIngestKey } from "@/lib/forms";
-        import { createTicket } from "@/lib/data";
-        export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
-          const { id } = await ctx.params;
-          await createTicket({ id });
-          const target = await resolveIngestKey(id);
-          if (!target) {
-            await recordInvalidKey(id, null);
-            return json({}, { status: 401 });
-          }
-          await rateLimitDurable("x");
-          return json({ ok: true });
-        }`,
-      ],
+  it("proves a delegate throws, and refuses one that can answer with no session", () => {
+    const viewer = (refusal: string) => `
+      import { cache } from "react";
+      import { auth } from "@clerk/nextjs/server";
+      import { findAdmin } from "./admin";
+      async function _resolveViewer() {
+        const { userId } = await auth();
+        if (!userId) {
+          ${refusal}
+        }
+        return { isAdmin: false, admin: await findAdmin(userId) };
+      }
+      export const resolveViewer = cache(_resolveViewer);`;
+    const verify = (refusal: string) =>
+      verifyDelegate(createProject((path) => (path === "lib/viewer.ts" ? viewer(refusal) : undefined)), DELEGATES[0], new Map(GUARDS.map((g) => [g.id, g])));
+    expect(DELEGATES[0].id).toBe("lib/viewer#resolveViewer");
+    expect(verify(`throw new Error("Not authenticated");`)).toEqual([]);
+    expect(verify(`return { isAdmin: false };`)).toEqual([
+      "does not throw through @clerk/nextjs/server#auth when there is no session, so a handler relying on it would run signed out",
     ]);
-    const project = createProject((path) => files.get(path));
-    const entry = PUBLIC.find((p) => p.route === "app/api/tickets/[id]/route.ts" && p.method === "POST");
-    expect(entry).toBeDefined();
-    expect(publicHoles(project, entry ?? PUBLIC[0], handlersIn(project, "app/api/tickets/[id]/route.ts"))).toEqual([
+    expect(verify(`if (process.env.DEV_VIEWER) return { isAdmin: true }; throw new Error("Not authenticated");`)).toEqual([
+      "line 8 returns outside what @clerk/nextjs/server#auth guards",
+    ]);
+  });
+
+  /** A PUBLIC entry's verdict on a stand-in for its route file. */
+  function checkPublic(route: string, method: string, source: string): string[] {
+    const entry = PUBLIC.find((p) => p.route === route && p.method === method);
+    expect(entry, `${method} ${route} is not in PUBLIC`).toBeDefined();
+    const project = createProject((path) => (path === route ? source : undefined));
+    return entry ? publicHoles(project, entry, handlersIn(project, route)) : [];
+  }
+
+  const CONTACT = "app/api/tickets/[id]/route.ts";
+  const contact = (body: string) => `
+    import { json } from "@/lib/http";
+    import { rateLimitDurable } from "@/lib/rate-limit-store";
+    import { recordInvalidKey } from "@/lib/ingestion-log";
+    import { resolveIngestKey } from "@/lib/forms";
+    import { createTicket } from "@/lib/data";
+    export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
+      const { id } = await ctx.params;
+      ${body}
+      return json({ ok: true });
+    }
+    export async function OPTIONS() {
+      return new Response(null, { status: 204 });
+    }`;
+  const keyCheck = `
+      const target = await resolveIngestKey(id);
+      if (!target) {
+        await recordInvalidKey(id, null);
+        return json({}, { status: 401 });
+      }`;
+  const limit = `
+      const limit = await rateLimitDurable("ingest");
+      if (!limit.ok) return json({}, { status: 429 });`;
+
+  it("clears a public entry that checks its key and its rate limit first", () => {
+    expect(checkPublic(CONTACT, "POST", contact(`${keyCheck} ${limit} await createTicket({ id });`))).toEqual([]);
+    expect(checkPublic(CONTACT, "OPTIONS", contact(`${keyCheck} ${limit}`))).toEqual([]);
+  });
+
+  it("refuses a public entry that works before its key check, or never obeys its rate limit", () => {
+    expect(checkPublic(CONTACT, "POST", contact(`await createTicket({ id }); ${keyCheck} ${limit}`))).toEqual([
       "line 9: lib/data#createTicket runs before resolveIngestKey() has passed",
+    ]);
+    expect(checkPublic(CONTACT, "POST", contact(`${keyCheck} await rateLimitDurable("ingest");`))).toContain(
+      "rateLimitDurable() never refuses anyone",
+    );
+    expect(checkPublic(CONTACT, "POST", contact(`${keyCheck} const later = async () => { ${limit} };`))).toContain(
+      "rateLimitDurable() never refuses anyone",
+    );
+  });
+
+  it("refuses an inert preflight that does something", () => {
+    const busy = contact(`${keyCheck} ${limit}`).replace("return new Response(null", "await createTicket({}); return new Response(null");
+    expect(checkPublic(CONTACT, "OPTIONS", busy)).toEqual([
+      'line 20: "await createTicket({})" — an inert handler calls and awaits nothing',
+      'line 20: "createTicket({})" — an inert handler calls and awaits nothing',
+    ]);
+  });
+
+  it("reads the local helpers a public entry may call early, and drops a stale allowance", () => {
+    const CONFIRM = "app/api/subscribe-confirm/route.ts";
+    const confirm = (readFieldsBody: string, early: string) => `
+      import { clientIp } from "@/lib/http";
+      import { rateLimitDurable } from "@/lib/rate-limit-store";
+      import { APP_URL } from "@/lib/config";
+      import { decodeConfirmToken } from "@/lib/subscribe";
+      import { confirmSubscription, resolveSigningSecret } from "@/lib/subscribe-store";
+      export async function POST(req: Request) {
+        const fields = await readFields(req);
+        const limit = await rateLimitDurable("confirm:" + clientIp(req));
+        if (!limit.ok) return redirect("/s/confirm?e=1");
+        ${early}
+        const decoded = decodeConfirmToken(fields.t ?? "", "secret");
+        if (!decoded.ok) return redirect("/s/confirm?e=1");
+        await confirmSubscription(decoded.payload);
+        return redirect("/s/done");
+      }
+      function redirect(path: string): Response {
+        return new Response(null, { status: 303, headers: { Location: APP_URL.replace("x", "") + path } });
+      }
+      async function readFields(req: Request): Promise<Record<string, string>> {
+        ${readFieldsBody}
+        return Object.fromEntries(await req.formData()) as Record<string, string>;
+      }`;
+    const secret = `if (!resolveSigningSecret()) return redirect("/s/confirm?e=1");`;
+    expect(checkPublic(CONFIRM, "POST", confirm("", secret))).toEqual([]);
+    expect(checkPublic(CONFIRM, "POST", confirm(`await confirmSubscription({});`, secret))).toEqual([
+      "line 21: app/api/subscribe-confirm/route#readFields, allowed before decodeConfirmToken(), calls lib/subscribe-store#confirmSubscription",
+    ]);
+    expect(checkPublic(CONFIRM, "POST", confirm("", ""))).toEqual([
+      "lib/subscribe-store#resolveSigningSecret no longer runs before decodeConfirmToken(); take it out of ungated",
     ]);
   });
 });
