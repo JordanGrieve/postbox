@@ -406,7 +406,7 @@ export default function Thread({
         setUnsure(
           keeping
             ? "You’re offline, so we couldn’t tell whether your reply was sent. It’s kept on this device. When you’re back online, check the conversation for it before sending again."
-            : `You’re offline, so we couldn’t tell whether your reply was sent. When you’re back online, check the conversation for it before sending again.${KEEP_OPEN}`,
+            : `You’re offline, so we couldn’t tell whether your reply was sent. It isn’t kept on this device. When you’re back online, check the conversation for it before sending again.${KEEP_OPEN}`,
         );
         return;
       }

@@ -462,7 +462,10 @@ describe("offline, then online", () => {
       expect(found).toBeTruthy();
       return found;
     });
-    expect(alert?.textContent).not.toMatch(/kept on this device/);
+    // It says the reply is NOT kept, so a reload would lose it (CodeRabbit on #56).
+    expect(alert?.textContent).toBe(
+      "You’re offline, so we couldn’t tell whether your reply was sent. It isn’t kept on this device. When you’re back online, check the conversation for it before sending again. Keep this page open.",
+    );
     expect(box().value).toBe("Yes, Saturdays.");
   });
 
@@ -522,7 +525,7 @@ describe("a failed send", () => {
       offline: true,
       answer: noAnswer,
       kept: /^You’re offline, so we couldn’t tell whether your reply was sent\. It’s kept on this device\. When you’re back online, check the conversation for it before sending again\.$/,
-      unkept: /^You’re offline, so we couldn’t tell whether your reply was sent\. When you’re back online, check the conversation for it before sending again\. Keep this page open\.$/,
+      unkept: /^You’re offline, so we couldn’t tell whether your reply was sent\. It isn’t kept on this device\. When you’re back online, check the conversation for it before sending again\. Keep this page open\.$/,
     },
     {
       what: "a 500 page",
