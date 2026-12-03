@@ -93,6 +93,9 @@ describe("npm run check", () => {
     expect(green.status, green.out).toBe(0);
     const passed = [...green.out.matchAll(/^pass {2}(\w+)/gm)].map((m) => m[1]);
     expect(passed).toEqual(STEPS);
+    // Node 24 (CI and Vercel) warns when spawn gets an args array AND a
+    // shell, because the args are joined unescaped. The command is one string.
+    expect(green.out).not.toContain("DEP0190");
   });
 
   it("fails on a lint warning, not only an error", () => {
