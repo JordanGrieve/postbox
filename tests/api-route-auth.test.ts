@@ -612,7 +612,9 @@ function originOf(ctx: FileCtx, id: ts.Identifier, depth = 0): Origin {
   if (!ts.isVariableDeclaration(variable)) return DATA;
   if (moduleLevel(variable)) return code(`${ctx.module}#${id.text}`);
   const holder = variable.parent.parent;
-  if (!variable.initializer || ts.isCatchClause(variable.parent) || ts.isForOfStatement(holder) || ts.isForInStatement(holder)) {
+  // for (const wipe of [deleteWorkspace]): whatever is iterated. A for-in key is a string.
+  if (ts.isForOfStatement(holder)) return valueOrigin(ctx, holder.expression, depth);
+  if (!variable.initializer || ts.isCatchClause(variable.parent) || ts.isForInStatement(holder)) {
     return DATA;
   }
   const value = strip(variable.initializer);
@@ -1715,6 +1717,19 @@ describe("the detector", () => {
       "line 27: lib/campaign-cron#authorizeCronRequest runs before any guard has passed",
       "line 29: lib/data#getTicket runs before any guard has passed",
     ]);
+  });
+
+  it("follows a for-of loop variable to what it iterates", () => {
+    const result = check(`${IMPORTS}
+      export async function GET(req: Request) {
+        for (const wipe of [deleteWorkspace]) await wipe(1);
+        for (const [name, bucket] of [["ip", undefined]]) req.headers.get(name.trim() + String(bucket));
+        for (const key in { a: deleteWorkspace }) req.headers.get(key);
+        const { userId } = await auth();
+        if (!userId) return json({}, { status: 401 });
+        return json({ ok: true });
+      }`);
+    expect(result.GET).toEqual(["line 8: lib/data#deleteWorkspace runs before any guard has passed"]);
   });
 
   it("treats a Stripe client as harmless only until a method on it is called", () => {
