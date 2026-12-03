@@ -167,6 +167,28 @@ describe("keeping what is typed", () => {
     type("   ");
     expect(stored()).toBeNull();
   });
+
+  /*
+    3 Dec 2026 review: clear(expected) left another tab's newer copy, and
+    then `unsaved` going false deleted it anyway. The removal that follows a
+    save, or an emptied box, takes only what this editor wrote.
+  */
+  it("a confirmed save leaves another tab's newer copy, after the box empties too", () => {
+    render(<Editor />);
+    type("Thanks");
+    keep(KEY, { value: "Thanks, from the other tab" });
+    fireEvent.click(screen.getByRole("button", { name: "Release Thanks" }));
+    type("");
+    expect(stored()?.value).toBe("Thanks, from the other tab");
+  });
+
+  it("emptying the box leaves another tab's newer copy", () => {
+    render(<Editor />);
+    type("Thanks");
+    keep(KEY, { value: "Thanks, from the other tab" });
+    type("   ");
+    expect(stored()?.value).toBe("Thanks, from the other tab");
+  });
 });
 
 describe("coming back", () => {
@@ -325,6 +347,19 @@ describe("storage that refuses", () => {
     restore();
     type("Thanks again");
     expect(screen.getByTestId("keeping").textContent).toBe("true");
+  });
+
+  it("a refused write still lets the last copy it took be removed", () => {
+    render(<Editor />);
+    type("Thanks");
+    // Full: the next keystroke is not kept, so "Thanks" is what is stored…
+    refuse("setItem");
+    type("Thanks again");
+    restore();
+    expect(stored()?.value).toBe("Thanks");
+    // …and it is still this editor's, so emptying the box removes it.
+    type("");
+    expect(stored()).toBeNull();
   });
 
   it("a store that throws on read offers nothing and still renders", () => {

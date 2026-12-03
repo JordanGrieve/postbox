@@ -4,6 +4,7 @@ import {
   useDeferredValue,
   useEffect,
   useEffectEvent,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -32,7 +33,8 @@ import {
  *    silently, in either direction.
  *  - It is removed when `unsaved` goes false — which the editors make happen
  *    only on a CONFIRMED save, or when the person empties the box themselves —
- *    and by `clear()` on a deliberate discard.
+ *    if it is still the copy this editor wrote: another tab's newer one stays.
+ *    And by `clear()` on a deliberate discard.
  *  - `online` follows the browser's online and offline events, and
  *    `onReconnect` runs when the connection comes back, so an editor that
  *    saves to the server can retry.
@@ -145,12 +147,16 @@ function setWritable(next: boolean): void {
   for (const l of writableListeners) l();
 }
 
-function writeKept(key: string, kept: Kept): void {
+/** The text written, or null when storage refused it. */
+function writeKept(key: string, kept: Kept): string | null {
+  const raw = JSON.stringify(kept);
   try {
-    window.localStorage.setItem(key, JSON.stringify(kept));
+    window.localStorage.setItem(key, raw);
     setWritable(true);
+    return raw;
   } catch {
     setWritable(false);
+    return null;
   }
 }
 
@@ -433,18 +439,27 @@ export function useLocalDraft<T>(o: LocalDraftOptions<T>): LocalDraft<T> {
   // did until the 2 Dec review: a live refresh bringing the customer's "please
   // cancel my order" moved the base of an untouched reply forward, and the
   // next visit put the old reply back without asking.
+  //
+  // Removal takes only the copy THIS editor wrote (3 Dec 2026 review). Another
+  // tab on the same record may have written newer words since; `clear(expected)`
+  // already left them, and then `unsaved` going false deleted them anyway. A
+  // failed write leaves `wrote` where it was: the copy in storage is still the
+  // last one this editor managed to write, and still its to remove.
   const isSettled = storageKey !== null && settled === storageKey;
+  const wrote = useRef<{ key: string; raw: string } | null>(null);
   const mirror = useEffectEvent((key: string, user: string) => {
     if (o.unsaved) {
-      writeKept(key, {
+      const raw = writeKept(key, {
         v: 1,
         user,
         base: o.serverVersion,
         savedAt: Date.now(),
         value: o.value,
       });
-    } else {
-      removeKept(key);
+      if (raw !== null) wrote.current = { key, raw };
+    } else if (wrote.current?.key === key) {
+      if (readRaw(key) === wrote.current.raw) removeKept(key);
+      wrote.current = null;
     }
   });
   // …unless the editor says a new version can only carry words it already
