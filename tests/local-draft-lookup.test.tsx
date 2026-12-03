@@ -7,7 +7,7 @@ import Composer from "../app/(dashboard)/newsletters/Composer";
 import { authoredFields, emptyDraft, type AuthoredFields } from "../app/(dashboard)/newsletters/composer-model";
 import type { ContactCard } from "../components/mail/types";
 import type { MessageDTO, TicketDTO } from "../lib/serialize";
-import { localDraftKey, type DraftScope } from "../lib/use-local-draft";
+import { localDraftKey, type DraftScope, type Kept } from "../lib/use-local-draft";
 
 /*
   Typing before the kept draft has been looked at (CodeRabbit on #56).
@@ -20,7 +20,9 @@ import { localDraftKey, type DraftScope } from "../lib/use-local-draft";
   once when there is none.
 
   That window is one render long in the browser. Here the render that ends it
-  is held, so what an editor does inside it can be seen.
+  is held, so what an editor does inside it can be seen. Every editor that
+  calls useLocalDraft must be typed into here: tests/local-draft-callers.test.ts
+  finds them and fails for one this file does not render.
 */
 const lookup = vi.hoisted(() => ({ held: false }));
 vi.mock("react", async (importOriginal) => {
@@ -35,7 +37,11 @@ vi.mock("react", async (importOriginal) => {
 });
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: () => {}, push: () => {}, replace: () => {} }),
+  useRouter: () =>
+    ({ refresh: () => {}, push: () => {}, replace: () => {} }) satisfies Pick<
+      ReturnType<typeof import("next/navigation").useRouter>,
+      "refresh" | "push" | "replace"
+    >,
   usePathname: () => "/inbox",
   useSearchParams: () => new URLSearchParams(),
 }));
@@ -46,7 +52,7 @@ const scope = { workspaceId: 5, userId: "user_lesleys_agent" } satisfies DraftSc
 function keep(entity: string, value: unknown, base: string | null) {
   window.localStorage.setItem(
     localDraftKey(scope, entity),
-    JSON.stringify({ v: 1, user: scope.userId, base, savedAt: Date.now() - 60_000, value }),
+    JSON.stringify({ v: 1, user: scope.userId, base, savedAt: Date.now() - 60_000, value } satisfies Kept),
   );
 }
 
@@ -81,13 +87,15 @@ afterEach(() => {
 describe("a reply", () => {
   const ticket = {
     id: 7,
+    ref: "TKT-7",
     customerName: "Lesley Calder",
     customerEmail: "lesley@example.com",
     subject: "Website contact form",
     status: "open",
     source: "contact_form",
     orderId: null,
-  } satisfies Partial<TicketDTO> as TicketDTO;
+    timeShort: "12m",
+  } satisfies TicketDTO;
   const contact = {
     name: "Lesley Calder",
     email: "lesley@example.com",

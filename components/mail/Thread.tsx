@@ -115,8 +115,20 @@ export default function Thread({
    * send with no answer says it again.
    */
   const [unsure, setUnsure] = useState<string | null>(null);
-  /** What the error region says: a failure, then that warning. */
-  const alertText = [error, unsure].filter((part) => part !== null).join(" ") || null;
+  /**
+   * What the error region says: a failure, then that warning. When either
+   * says to keep the page open, that is said once, at the end. A part with
+   * another sentence after it ends as one: the route's "Unauthorized" has no
+   * full stop.
+   */
+  const keepOpen = error?.endsWith(KEEP_OPEN) || unsure?.endsWith(KEEP_OPEN) ? KEEP_OPEN : "";
+  const alertParts = [error, unsure]
+    .filter((part) => part !== null)
+    .map((part) => (part.endsWith(KEEP_OPEN) ? part.slice(0, -KEEP_OPEN.length) : part))
+    .map((part, i, parts) =>
+      (i < parts.length - 1 || keepOpen !== "") && !/[.!?]$/.test(part) ? `${part}.` : part,
+    );
+  const alertText = alertParts.length > 0 ? `${alertParts.join(" ")}${keepOpen}` : null;
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const transcriptRef = useRef<HTMLElement>(null);
@@ -159,7 +171,9 @@ export default function Thread({
       if (failedOffline) {
         setFailedOffline(false);
         setUnsure(
-          "You’re back online. We couldn’t tell whether your reply was sent. Check the conversation for it before sending again.",
+          `You’re back online. We couldn’t tell whether your reply was sent. Check the conversation for it before sending again.${
+            keepingRef.current ? "" : KEEP_OPEN
+          }`,
         );
         return;
       }
@@ -181,6 +195,26 @@ export default function Thread({
     replyRef.current = replyText;
     keepingRef.current = local.keeping;
   });
+  /**
+   * The reply as it went, while its send waits for an answer, and whether
+   * every edit since only added to its end. Only then is the part that went
+   * taken out of the box once it is sent: "Yes" sent, then "Yesterday works"
+   * pasted over it, left "terday works" (CodeRabbit on #56).
+   */
+  const inFlightRef = useRef<{ sent: string; appendOnly: boolean } | null>(null);
+  /** Where the next edit starts, as the browser said before making it. */
+  const editStartRef = useRef<number | null>(null);
+  useEffect(() => {
+    const box = inputRef.current;
+    if (!box) return;
+    // Before every edit (typing, paste, cut, drop, a phone keyboard's own
+    // input), with the selection it will replace still in place.
+    const note = () => {
+      editStartRef.current = box.selectionStart;
+    };
+    box.addEventListener("beforeinput", note);
+    return () => box.removeEventListener("beforeinput", note);
+  }, []);
   /** The choice's buttons remove themselves; focus goes to the box (2.4.3). */
   function focusBox() {
     requestAnimationFrame(() => inputRef.current?.focus());
@@ -317,6 +351,8 @@ export default function Thread({
     setError(null);
     setNotice(null);
     setFailedOffline(false);
+    const flight = { sent: typed, appendOnly: true };
+    inFlightRef.current = flight;
     /*
       A dropped connection REJECTS. Until 28 Nov 2026 there was no try here,
       so it threw past setSending(false) and the button said "Sending…" for
@@ -348,6 +384,7 @@ export default function Thread({
       data = null;
     } finally {
       setSending(false);
+      inFlightRef.current = null;
     }
     if (!data) {
       /*
@@ -356,20 +393,34 @@ export default function Thread({
         and the reply route has no duplicate guard: "it hasn't been sent"
         would invite a second email to the customer (release review,
         3 Dec 2026). So with no answer it says it cannot tell, and to look
-        first. A refusal is the server's own answer, and stands as it is.
+        first. A refusal is the server's own answer, and is never replaced.
       */
+      // Read at the moment it failed, not from the render that started it.
+      // With nothing kept on the device a reload loses the reply, whatever
+      // the failure, so every one says to keep the page open. Above all the
+      // 401 that signing out in another tab answers the send with: that
+      // sign-out is the likeliest way to have nothing kept (3 Dec 2026).
+      const keeping = keepingRef.current;
       if (refusal === null && !navigator.onLine) {
-        // Read at the moment it failed, not from the render that started it.
         setFailedOffline(true);
         setUnsure(
-          keepingRef.current
+          keeping
             ? "You’re offline, so we couldn’t tell whether your reply was sent. It’s kept on this device. When you’re back online, check the conversation for it before sending again."
-            : "You’re offline, so we couldn’t tell whether your reply was sent. When you’re back online, check the conversation for it before sending again.",
+            : `You’re offline, so we couldn’t tell whether your reply was sent. It isn’t kept on this device. When you’re back online, check the conversation for it before sending again.${KEEP_OPEN}`,
         );
         return;
       }
-      if (refusal !== null) setError(refusal);
-      else setUnsure("We couldn’t tell whether your reply was sent. Check the conversation for it before sending again.");
+      if (refusal !== null) {
+        // Ended as a sentence so another can follow it: the route's own
+        // "Unauthorized" has no full stop.
+        setError(keeping ? refusal : `${/[.!?]$/.test(refusal) ? refusal : `${refusal}.`}${KEEP_OPEN}`);
+      } else {
+        setUnsure(
+          `We couldn’t tell whether your reply was sent. Check the conversation for it before sending again.${
+            keeping ? "" : KEEP_OPEN
+          }`,
+        );
+      }
       return;
     }
     // A reply went, so the person has settled what the last one did.
@@ -377,13 +428,24 @@ export default function Thread({
     // Sent. The box empties, and that is what removes the kept copy — except
     // for anything typed while it went, which was emptied too until the
     // 2 Dec review. A PS added after the sent text stays, without the part
-    // that went; anything else stays whole and is said to be unsent.
+    // that went. After any other edit the box stays whole, and is said to
+    // be able to hold words that went: a matching start is not enough, since
+    // "Yesterday works" pasted over "Yes" starts with it (CodeRabbit on #56).
     const now = replyRef.current;
-    const rest =
-      now === typed ? "" : now.startsWith(typed) ? now.slice(typed.length).trimStart() : now;
+    const added = now.slice(typed.length);
+    // Typed on from the last word with no break ("Yes", then "terday works",
+    // or a phone's suggestion finishing the word) is a change to that word.
+    const runsOn = /[\p{L}\p{M}\p{N}]$/u.test(typed) && /^[\p{L}\p{M}\p{N}]/u.test(added);
+    const appended = flight.appendOnly && now.startsWith(typed) && !runsOn;
+    const rest = now === typed ? "" : appended ? added.trimStart() : now;
     setReplyText(rest);
     if (rest === "" && inputRef.current) inputRef.current.style.height = "auto";
-    const unsentNote = rest === "" ? "" : " What’s in the box now was typed while it sent, and hasn’t been sent.";
+    const unsentNote =
+      rest === ""
+        ? ""
+        : appended
+          ? " What’s in the box now was typed while it sent, and hasn’t been sent."
+          : " What’s in the box now was changed while it sent, and may include words that were already sent.";
     // The refresh brings the reply into the transcript; follow it there.
     justSentRef.current = true;
     if (data.emailSent === false) {
@@ -576,7 +638,18 @@ export default function Thread({
               readOnly={deciding || local.checking}
               aria-describedby={alertText ? `pbm-reply-error-${ticket.id}` : undefined}
               onChange={(e) => {
-                setReplyText(e.target.value);
+                const next = e.target.value;
+                const flight = inFlightRef.current;
+                if (flight?.appendOnly) {
+                  // Where this edit began: where the browser said it would,
+                  // or the first character it changed, whichever is earlier.
+                  // Anywhere before the end of what went is not an addition.
+                  let same = 0;
+                  while (same < replyText.length && same < next.length && replyText[same] === next[same]) same += 1;
+                  if (Math.min(same, editStartRef.current ?? same) < flight.sent.length) flight.appendOnly = false;
+                }
+                editStartRef.current = null;
+                setReplyText(next);
                 e.target.style.height = "auto";
                 e.target.style.height = `${Math.min(Math.max(e.target.scrollHeight, 72), 200)}px`;
               }}
@@ -639,6 +712,12 @@ export default function Thread({
     </>
   );
 }
+
+/**
+ * Ends every failed send when the reply is not kept on this device, where a
+ * reload would lose it (CodeRabbit on #56).
+ */
+const KEEP_OPEN = " Keep this page open.";
 
 /** A kept reply is text; anything else in storage is not one of ours. */
 function parseReplyDraft(stored: unknown): string | null {

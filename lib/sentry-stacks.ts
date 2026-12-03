@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/nextjs";
+import type { EventHint } from "@sentry/nextjs";
 
 /**
  * What an exception's stack frames may carry, for every error the server and
@@ -20,7 +21,8 @@ import * as Sentry from "@sentry/nextjs";
  * where every one of those meets: the client builds each exception event in
  * eventFromException, whoever called captureException, and the LinkedErrors
  * integration reads its causes from the hint's originalException. Both are
- * given sentryCopyOf(error) in place of the error.
+ * given sentryCopyOf(error) in place of the error, and a capture that holds
+ * no error has the SDK's synthetic exception copied the same way (safeHint).
  *
  * The original is still what captureException receives, so it is what the
  * SDK checks and marks as reported (one error, one event, whichever path
@@ -52,9 +54,31 @@ const LINKED_LIMIT = 5;
  */
 const COPIES = new WeakSet<Error>();
 
-/** What the SDK takes for an error (isError in @sentry/core), from any realm. */
-function isError(value: unknown): value is Error {
-  return value instanceof Error || Object.prototype.toString.call(value) === "[object Error]";
+/** The tags isError in @sentry/core takes for an error, beside instanceof. */
+const SDK_ERROR_TAGS = new Set([
+  "[object Error]",
+  "[object Exception]",
+  "[object DOMException]",
+  "[object WebAssembly.Exception]",
+]);
+
+/**
+ * What the SDK takes for an error: isError in @sentry/core, which
+ * @sentry/nextjs does not re-export, so it is repeated here and pinned to the
+ * SDK's in tests/sentry-console.test.ts. Whatever the SDK takes for an error
+ * it parses the stack of, so this must take exactly that. An earlier copy
+ * knew only the first tag: a DOMException from another realm or a polyfill,
+ * which is not instanceof Error, was reported raw, and in an object before
+ * an ordinary Error the SDK reported it while the Error was copied
+ * (CodeRabbit on #56, 3 Dec 2026).
+ */
+export function isSdkError(value: unknown): value is Error {
+  if (SDK_ERROR_TAGS.has(Object.prototype.toString.call(value))) return true;
+  try {
+    return value instanceof Error;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -102,7 +126,7 @@ export function sentryCopyOf(error: Error): Error {
     const copy = new Error(original.message);
     copy.name = original.name;
     copy.stack = [String(copy.name).split("\n").join(" "), ...frameLinesOf(original)].join("\n");
-    if (left > 0 && isError(original.cause)) {
+    if (left > 0 && isSdkError(original.cause)) {
       left -= 1;
       copy.cause = copyOf(original.cause);
     }
@@ -111,7 +135,7 @@ export function sentryCopyOf(error: Error): Error {
       const linked: Error[] = [];
       for (const child of errors) {
         if (left <= 0) break;
-        if (!isError(child)) continue;
+        if (!isSdkError(child)) continue;
         left -= 1;
         linked.push(copyOf(child));
       }
@@ -131,15 +155,31 @@ export function sentryCopyOf(error: Error): Error {
  * copy of the object: the original is left as it was.
  */
 function safeInput(captured: unknown): unknown {
-  if (isError(captured)) return sentryCopyOf(captured);
+  if (isSdkError(captured)) return sentryCopyOf(captured);
   if (Object.prototype.toString.call(captured) !== "[object Object]") return captured;
   const fields = captured as Record<string, unknown>;
   for (const key in fields) {
     if (!Object.prototype.hasOwnProperty.call(fields, key)) continue;
     const value = fields[key];
-    if (isError(value)) return { ...fields, [key]: sentryCopyOf(value) };
+    if (isSdkError(value)) return { ...fields, [key]: sentryCopyOf(value) };
   }
   return captured;
+}
+
+/**
+ * The hint eventFromException is given, with its synthetic exception copied.
+ * When what was captured holds no error (an object without one, a string),
+ * the SDK reports the synthetic exception with its message changed to the
+ * captured value's text. V8 writes a stack's header when the stack is first
+ * read, which is after that change, so the text was written into the stack
+ * and its lines read as frames (3 Dec 2026). A copy's stack is written
+ * already. With no synthetic exception the SDK makes one from the text, so
+ * one is made here first.
+ */
+function safeHint(hint: EventHint | undefined): EventHint {
+  const synthetic = hint?.syntheticException;
+  const own = isSdkError(synthetic) ? synthetic : new Error("Sentry syntheticException");
+  return { ...hint, syntheticException: sentryCopyOf(own) };
 }
 
 /**
@@ -154,14 +194,20 @@ export function errorFramesIntegrations(): Integration[] {
       name: "PostboxErrorFrames",
       setup(client) {
         const build = client.eventFromException.bind(client);
-        client.eventFromException = (exception, hint) => build(safeInput(exception), hint);
+        client.eventFromException = (exception, hint) => {
+          const input = safeInput(exception);
+          // A copy means an error was found, and the SDK reports that one: it
+          // reads the synthetic exception only when there is none.
+          const found = input !== exception || isSdkError(input);
+          return build(input, found ? hint : safeHint(hint));
+        };
       },
     },
     {
       name: linked.name,
       preprocessEvent(event, hint, client) {
         const original = hint?.originalException;
-        const read = isError(original) ? { ...hint, originalException: sentryCopyOf(original) } : hint;
+        const read = isSdkError(original) ? { ...hint, originalException: sentryCopyOf(original) } : hint;
         linked.preprocessEvent?.(event, read, client);
       },
     },

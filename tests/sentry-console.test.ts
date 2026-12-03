@@ -8,7 +8,11 @@ import {
   sanitizeConsoleArgument,
   shapeConsoleBreadcrumb,
 } from "../lib/sentry-console";
-import { sentryCopyOf } from "../lib/sentry-stacks";
+import { runInNewContext } from "node:vm";
+// Not a dependency of ours: @sentry/nextjs pins it to its own version, and
+// this is the predicate lib/sentry-stacks.ts has to match.
+import { isError as sdkIsError } from "@sentry/core";
+import { isSdkError, sentryCopyOf } from "../lib/sentry-stacks";
 import { scrubText } from "../lib/sentry-scrub";
 import { authorizeCronRequest } from "../lib/campaign-cron";
 
@@ -123,6 +127,27 @@ describe("scrubText", () => {
     expect(scrubText("/newsletters/write?login_hint=jane.doe@example.com")).toBe("/newsletters/write?[email]");
   });
 
+  it("takes out an address percent-encoded in a URL's query, and leaves the path", () => {
+    // URLSearchParams writes the @ as %40; a URL inside another's query
+    // (a sign-in's redirect) carries it as %2540 (CodeRabbit on #56).
+    for (const [raw, want] of [
+      ["/newsletters/write?login_hint=jane.doe%40example.com", "/newsletters/write?[email]"],
+      ["/newsletters/write?login_hint=jane.doe%40example.com&x=1", "/newsletters/write?[email]&x=1"],
+      ["/sign-in?redirect=%2Fs%2Fcheck%3Fe%3Djane.doe%2540example.com", "/sign-in?[email]"],
+      ["/inbox?to=j%C3%BCrgen%40b%C3%BCcher.de", "/inbox?[email]"],
+      // A label of nine encoded characters (27 bytes, 81 characters of text),
+      // an encoded ending, and a double-encoded domain.
+      ["/inbox?to=jane%40%E6%9D%B1%E4%BA%AC%E9%83%BD%E5%8D%83%E4%BB%A3%E7%94%B0%E5%8C%BA%E5%BD%B9%E6%89%80.jp", "/inbox?[email]"],
+      ["/inbox?to=jane%40%E4%BE%8B%E3%81%88.%E4%B8%AD%E5%9B%BD", "/inbox?[email]"],
+      ["/sign-in?redirect=%3Fe%3Djane%2540b%25C3%25BCcher.de", "/sign-in?[email]"],
+      ["/inbox?to=jane%2Border%40example.co.uk%26x%3D1", "/inbox?[email]%26x%3D1"],
+    ]) {
+      expect(scrubText(raw), raw).toBe(want);
+    }
+    // Not an address: no ending of letters after the encoded @.
+    for (const keep of ["/api?pkg=next%4016.0.1", "/api?a=%40%40%40"]) expect(scrubText(keep)).toBe(keep);
+  });
+
   it("leaves package versions, scoped paths and ticket routes alone", () => {
     for (const keep of ["next@16.0.1", "node_modules/@sentry/core/build", "/api/tickets/41/reply"]) {
       expect(scrubText(keep)).toBe(keep);
@@ -156,6 +181,19 @@ describe("scrubText", () => {
       "=".repeat(200_000),
       `${"{|}~&!#".repeat(30_000)}@x`,
       "=@".repeat(100_000),
+      // The encoded @, alone, repeated, double-encoded, and before a domain
+      // of labels with % in them and no valid ending.
+      "%40".repeat(70_000),
+      "%2540".repeat(40_000),
+      "%25".repeat(70_000),
+      `jane%40${"b%C3.".repeat(50_000)}1`,
+      // An encoded @ every few labels, none with an ending: a domain that
+      // could run on through the next encoded @ scanned to the end from each
+      // one (the branch's review measured 5 s on the second).
+      "react%4019.0.0%2C".repeat(12_000),
+      "x%40y.".repeat(33_000),
+      "x%2540y.".repeat(33_000),
+      `jane%40b.${"%E4".repeat(70_000)}`,
     ];
     for (const run of runs) {
       const started = performance.now();
@@ -378,6 +416,42 @@ describe("sentryCopyOf", () => {
     };
     // The captured error and five linked: linkedErrorsIntegration's limit.
     expect(count(sentryCopyOf(group))).toBe(6);
+  });
+});
+
+describe("isSdkError", () => {
+  it("takes for an error exactly what the SDK does", () => {
+    // Whatever the SDK takes for an error it parses the stack of, so a value
+    // only one of the two accepts is a stack read raw.
+    const tagged = (tag: string) => ({ [Symbol.toStringTag]: tag, message: "m", stack: "m" });
+    const unreadable = new Proxy(
+      {},
+      {
+        getPrototypeOf() {
+          throw new Error("no prototype");
+        },
+      },
+    );
+    const values: [label: string, value: unknown][] = [
+      ["Error", new Error("x")],
+      ["TypeError", new TypeError("x")],
+      ["DOMException", new DOMException("x")],
+      ["another realm's Error", runInNewContext("new Error('x')")],
+      ["Error.prototype child", Object.create(Error.prototype)],
+      ...["Error", "Exception", "DOMException", "WebAssembly.Exception", "DOMError", "ErrorEvent", "Event", "Object"].map(
+        (tag): [string, unknown] => [`tagged ${tag}`, tagged(tag)],
+      ),
+      ["plain object", { message: "m", stack: "m" }],
+      ["unreadable prototype", unreadable],
+      ["string", "Error: x"],
+      ["null", null],
+      ["undefined", undefined],
+    ];
+    const accepted = values.filter(([, value]) => sdkIsError(value)).map(([label]) => label);
+    // Both ways, so a predicate that accepted everything would fail too.
+    expect(accepted).toContain("tagged DOMException");
+    expect(accepted).not.toContain("plain object");
+    for (const [label, value] of values) expect(isSdkError(value), label).toBe(sdkIsError(value));
   });
 });
 
@@ -731,6 +805,35 @@ describe("what a console line sends", () => {
   });
 });
 
+describe("what a URL in an event sends", () => {
+  it("has no address in its query, however it was encoded, and keeps the route", async () => {
+    const path = "/newsletters/write";
+    const queries = [
+      "login_hint=jane.doe%40example.com&x=1",
+      "redirect=%2Fs%2Fcheck%3Fe%3Djane.doe%2540example.com",
+      "to=j%C3%BCrgen%40b%C3%BCcher.de",
+    ];
+    const events = await eventsSentWhile((Sentry) => {
+      for (const query of queries) {
+        const url = `https://postbox.help${path}?${query}`;
+        Sentry.captureEvent({ message: `GET ${url} failed`, request: { url, query_string: query } });
+        Sentry.captureException(new Error(`fetch failed: GET ${url}`));
+      }
+    });
+    expect(events).toHaveLength(queries.length * 2);
+    // Everything sent but the source lines the SDK reads around each frame,
+    // which are this file's own literals.
+    const source = new Set(["pre_context", "context_line", "post_context"]);
+    const sent = JSON.stringify(events, (key, field: unknown) => (source.has(key) ? undefined : field));
+    for (const secret of ["jane", "rgen", "cher.de", "example.com"]) expect(sent, secret).not.toContain(secret);
+    const kept = `https://postbox.help${path}?[email]&x=1`;
+    const message = events.find((event) => event.message === `GET ${kept} failed`);
+    expect(message?.request).toMatchObject({ url: kept, query_string: "[email]&x=1" });
+    const values = events.flatMap((event) => event.exception?.values ?? []).map((value) => value.value);
+    expect(values).toContain(`fetch failed: GET ${kept}`);
+  });
+});
+
 /*
   A thrown error never passes through the console. Next hands it to
   onRequestError (instrumentation.ts), and Node to the SDK's own handlers for
@@ -850,6 +953,56 @@ describe("what a thrown error sends", () => {
       expect(frames.filter((frame) => frame.includes(secret)), secret).toEqual([]);
     }
     expect(frames.some((frame) => frame.includes("tests/sentry-console.test.ts"))).toBe(true);
+  });
+
+  it("copies the field the SDK reports, when an exception only its tag marks comes first", async () => {
+    // A DOMException from another realm or a polyfill is not instanceof
+    // Error, but the SDK's isError takes it by its tag, so it reports that
+    // field. Copying the ordinary Error after it instead left that one's
+    // stack to be parsed raw, into frames and extra (CodeRabbit on #56).
+    const real = new Error(BODY);
+    const foreign = {
+      name: real.name,
+      message: real.message,
+      stack: real.stack,
+      [Symbol.toStringTag]: "DOMException",
+    };
+    const events = await eventsSentWhile((Sentry) => {
+      Sentry.captureException({ first: foreign, second: new Error("timed out") });
+    });
+    expect(events).toHaveLength(1);
+    const frames = framesOf(events[0]);
+    for (const secret of BODY_SECRETS) {
+      expect(frames.filter((frame) => frame.includes(secret)), secret).toEqual([]);
+    }
+    expect(frames.some((frame) => frame.includes("tests/sentry-console.test.ts"))).toBe(true);
+    // The object goes to extra as the SDK serialised it: the reported field's
+    // stack there is the copy's too.
+    const serialized = events[0].extra?.__serialized__;
+    expect(serialized).toMatchObject({ first: { stack: expect.any(String) } });
+    const sentStack = String(Reflect.get(Reflect.get(Object(serialized), "first"), "stack"));
+    for (const secret of BODY_SECRETS) expect(sentStack, secret).not.toContain(secret);
+    // The object the caller holds is untouched.
+    expect(foreign.stack).toBe(real.stack);
+  });
+
+  it("takes a captured object's or string's frames from the call site, never from its text", async () => {
+    // Neither holds an Error, so the SDK reports its scope's synthetic
+    // exception with the message changed to the value's text. V8 writes a
+    // stack's header when the stack is first read, so that text was written
+    // into the stack and its lines read as frames.
+    const events = await eventsSentWhile((Sentry) => {
+      Sentry.captureException({ message: BODY, attempt: 2 });
+      Sentry.captureException(BODY);
+    });
+    expect(events).toHaveLength(2);
+    for (const event of events) {
+      const frames = framesOf(event);
+      for (const secret of BODY_SECRETS) {
+        expect(frames.filter((frame) => frame.includes(secret)), secret).toEqual([]);
+      }
+      expect(frames.some((frame) => frame.includes("tests/sentry-console.test.ts"))).toBe(true);
+    }
   });
 
   it("takes an uncaught exception's frames from its code", async () => {

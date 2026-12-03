@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import Thread from "../components/mail/Thread";
 import type { ContactCard } from "../components/mail/types";
 import type { TicketDTO } from "../lib/serialize";
+import type { ReplyRefused } from "../app/api/tickets/[id]/reply/route";
 
 /*
   28 Nov 2026. The reply route refuses a send when Postbox has paused the
@@ -14,7 +15,11 @@ import type { TicketDTO } from "../lib/serialize";
 */
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  useRouter: () =>
+    ({ refresh: vi.fn(), push: vi.fn() }) satisfies Pick<
+      ReturnType<typeof import("next/navigation").useRouter>,
+      "refresh" | "push"
+    >,
   usePathname: () => "/inbox",
 }));
 vi.mock("@/lib/use-inbox-live", () => ({ useInboxLive: () => undefined }));
@@ -22,6 +27,7 @@ vi.mock("@/lib/use-inbox-live", () => ({ useInboxLive: () => undefined }));
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  window.matchMedia = realMatchMedia;
 });
 
 const ticket = {
@@ -41,12 +47,28 @@ const contact = {
   ticketCount: 3,
 } satisfies ContactCard;
 
+/*
+  No draftScope here, so nothing is kept on the device and every failure ends
+  by saying to keep the page open (tests/reply-local-draft.test.tsx has both
+  arms).
+*/
+const KEEP_OPEN = " Keep this page open.";
+
+/** A phone-width window, stood in for happy-dom's matchMedia and put back after each test. */
+const realMatchMedia = window.matchMedia;
+const narrow = {
+  matches: false,
+  media: "(min-width: 1181px)",
+  onchange: null,
+  addEventListener: () => {},
+  removeEventListener: () => {},
+  addListener: () => {},
+  removeListener: () => {},
+  dispatchEvent: () => false,
+} satisfies MediaQueryList;
+
 function showThread() {
-  window.matchMedia = vi.fn().mockReturnValue({
-    matches: false,
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-  });
+  window.matchMedia = () => narrow;
   render(
     <Thread
       ticket={ticket}
@@ -81,9 +103,9 @@ describe("a refused reply", () => {
     const message =
       "Postbox has paused sending from this workspace, so replies, newsletters and automatic emails are not going out.";
     const text = await sendAndGetError(
-      new Response(JSON.stringify({ error: message }), { status: 403 }),
+      new Response(JSON.stringify({ error: message } satisfies ReplyRefused), { status: 403 }),
     );
-    expect(text).toBe(message);
+    expect(text).toBe(`${message}${KEEP_OPEN}`);
     expect((screen.getByLabelText("Reply to Lesley") as HTMLTextAreaElement).value).toBe("Thanks!");
   });
 
@@ -91,13 +113,15 @@ describe("a refused reply", () => {
     // Refused before anything was sent: an operator's reply that could not
     // be recorded in the client's access log (lib/operator-actions.ts).
     const message = "Could not record this in the client's access log, so it has not been done. Try again.";
-    const text = await sendAndGetError(new Response(JSON.stringify({ error: message }), { status: 503 }));
-    expect(text).toBe(message);
+    const text = await sendAndGetError(
+      new Response(JSON.stringify({ error: message } satisfies ReplyRefused), { status: 503 }),
+    );
+    expect(text).toBe(`${message}${KEEP_OPEN}`);
   });
 
   it("falls back to the general message for a refusal that gave no reason", async () => {
     const text = await sendAndGetError(new Response("Payload too large", { status: 413 }));
-    expect(text).toBe("Couldn't send your reply. Please try again.");
+    expect(text).toBe(`Couldn't send your reply. Please try again.${KEEP_OPEN}`);
   });
 
   /*
@@ -114,7 +138,7 @@ describe("a refused reply", () => {
     ]) {
       const text = await sendAndGetError(response);
       expect(text, String(response.status)).toBe(
-        "We couldn’t tell whether your reply was sent. Check the conversation for it before sending again.",
+        `We couldn’t tell whether your reply was sent. Check the conversation for it before sending again.${KEEP_OPEN}`,
       );
       expect((screen.getByLabelText("Reply to Lesley") as HTMLTextAreaElement).value).toBe("Thanks!");
       cleanup();

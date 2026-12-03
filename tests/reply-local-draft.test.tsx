@@ -4,7 +4,8 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import Thread from "../components/mail/Thread";
 import type { ContactCard } from "../components/mail/types";
 import type { MessageDTO, TicketDTO } from "../lib/serialize";
-import { localDraftKey, type DraftScope } from "../lib/use-local-draft";
+import { localDraftKey, type DraftScope, type Kept } from "../lib/use-local-draft";
+import type { ReplyRefused, ReplySent } from "../app/api/tickets/[id]/reply/route";
 
 /*
   The reply composer's unsent reply, kept on the device (2 Dec 2026). What
@@ -13,7 +14,11 @@ import { localDraftKey, type DraftScope } from "../lib/use-local-draft";
 */
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  useRouter: () =>
+    ({ refresh: vi.fn(), push: vi.fn() }) satisfies Pick<
+      ReturnType<typeof import("next/navigation").useRouter>,
+      "refresh" | "push"
+    >,
   usePathname: () => "/inbox",
 }));
 vi.mock("@/lib/use-inbox-live", () => ({ useInboxLive: () => undefined }));
@@ -37,6 +42,9 @@ const contact = {
   firstSeenIso: null,
   ticketCount: 3,
 } satisfies ContactCard;
+
+/** The reply route's answer to a sent reply, by the field Thread reads. */
+const SENT = { emailSent: true } satisfies Pick<ReplySent, "emailSent">;
 
 const message = (id: number, body: string) =>
   ({
@@ -98,7 +106,7 @@ function discard(answer: "Discard" | "Cancel") {
 function keepReply(text: string, base: string) {
   window.localStorage.setItem(
     KEY,
-    JSON.stringify({ v: 1, user: scope.userId, base, savedAt: Date.now() - 60_000, value: text }),
+    JSON.stringify({ v: 1, user: scope.userId, base, savedAt: Date.now() - 60_000, value: text } satisfies Kept),
   );
 }
 
@@ -150,7 +158,7 @@ describe("an unsent reply", () => {
   });
 
   it("is removed once the reply has been sent", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ emailSent: true }), { status: 201 })));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(SENT), { status: 201 })));
     show();
     fireEvent.change(box(), { target: { value: "Yes, we deliver on Saturdays." } });
     fireEvent.click(send());
@@ -231,12 +239,95 @@ describe("typing while it sends", () => {
     await vi.waitFor(() => expect(send().textContent).toContain("Sending…"));
     fireEvent.change(box(), { target: { value: "Yes, Saturdays. PS the van is blue." } });
     await act(async () => {
-      answer(new Response(JSON.stringify({ emailSent: true }), { status: 201 }));
+      answer(new Response(JSON.stringify(SENT), { status: 201 }));
     });
     await vi.waitFor(() => expect(said("status", /Reply sent/)).toBeTruthy());
     expect(box().value).toBe("PS the van is blue.");
     expect(said("status", /typed while it sent, and hasn’t been sent/)).toBeTruthy();
     expect(kept()?.value).toBe("PS the van is blue.");
+  });
+
+  /*
+    CodeRabbit on #56: the part that went was taken out whenever the box
+    still started with it. "Yes" sent, then "Yesterday works" pasted over it,
+    left "terday works"; and an edit near the start kept words that went
+    while saying none of it had been sent.
+  */
+  const appendedNote = /^Reply sent\. This conversation is now in Done\. What’s in the box now was typed while it sent, and hasn’t been sent\.$/;
+  const changedNote = /^Reply sent\. This conversation is now in Done\. What’s in the box now was changed while it sent, and may include words that were already sent\.$/;
+
+  /**
+   * Sends `sent`, makes each edit while it goes, and returns what is said
+   * once it has gone. An edit with a selection comes as a browser makes it:
+   * beforeinput with that selection in place, then the change. One with
+   * none comes as from a keyboard that sends no beforeinput.
+   */
+  async function editWhileSending(
+    sent: string,
+    edits: [next: string, selection: [number, number] | null][],
+  ): Promise<string> {
+    let answer!: (r: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((r) => (answer = r))));
+    show();
+    fireEvent.change(box(), { target: { value: sent } });
+    fireEvent.click(send());
+    await vi.waitFor(() => expect(send().textContent).toContain("Sending…"));
+    for (const [next, selection] of edits) {
+      if (selection) {
+        box().setSelectionRange(...selection);
+        fireEvent(box(), new InputEvent("beforeinput", { bubbles: true, cancelable: true }));
+      }
+      fireEvent.change(box(), { target: { value: next } });
+    }
+    await act(async () => {
+      answer(new Response(JSON.stringify(SENT), { status: 201 }));
+    });
+    const notice = await vi.waitFor(() => {
+      const found = said("status", /Reply sent/);
+      expect(found).toBeTruthy();
+      return found;
+    });
+    return notice?.textContent ?? "";
+  }
+
+  it("keeps a reply pasted over the one that went whole, though it starts the same", async () => {
+    expect(await editWhileSending("Yes", [["Yesterday works", [0, 3]]])).toMatch(changedNote);
+    expect(box().value).toBe("Yesterday works");
+    expect(kept()?.value).toBe("Yesterday works");
+  });
+
+  it("keeps it whole when the end of what went was rubbed out and typed over", async () => {
+    // With no beforeinput, the first character each edit changed is what
+    // shows the "s" of "Yes" went before "sterday works" was typed.
+    expect(await editWhileSending("Yes", [["Ye", null], ["Yesterday works", null]])).toMatch(changedNote);
+    expect(box().value).toBe("Yesterday works");
+  });
+
+  it("keeps it whole when what was typed at the end runs on from the last word", async () => {
+    // Every key at the end, so each edit was an addition; but "terday works"
+    // alone is not what anybody wrote (the branch's review).
+    expect(await editWhileSending("Yes", [["Yesterday works", [3, 3]]])).toMatch(changedNote);
+    expect(box().value).toBe("Yesterday works");
+    // After a space or a full stop it is a new sentence, and still taken out.
+    cleanup();
+    window.localStorage.clear();
+    expect(await editWhileSending("Yes.", [["Yes.Saturdays too.", [4, 4]]])).toMatch(appendedNote);
+    expect(box().value).toBe("Saturdays too.");
+  });
+
+  it("keeps the box whole after an edit near the start, and does not call it unsent", async () => {
+    // What this pins is the wording: the box was whole before as well, and
+    // said none of it had been sent.
+    expect(await editWhileSending("Yes, Saturdays.", [["Oh, Yes, Saturdays.", [0, 0]]])).toMatch(changedNote);
+    expect(box().value).toBe("Oh, Yes, Saturdays.");
+  });
+
+  it("still takes out the part that went when the edit was typed at its end", async () => {
+    const sent = "Yes, Saturdays.";
+    expect(
+      await editWhileSending(sent, [[`${sent} PS the van is blue.`, [sent.length, sent.length]]]),
+    ).toMatch(appendedNote);
+    expect(box().value).toBe("PS the van is blue.");
   });
 });
 
@@ -328,13 +419,13 @@ describe("offline, then online", () => {
     // A send the route refused, before sending anything, settles nothing
     // about the first one (the review's second pass).
     const busy = "Too many replies at once — try again in a minute.";
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: busy }), { status: 429 })));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: busy } satisfies ReplyRefused), { status: 429 })));
     fireEvent.click(send());
     await vi.waitFor(() => expect(said("alert", /Too many replies at once/)).toBeTruthy());
     expect(warned(), "a refused retry took the warning away").toBeTruthy();
 
     // A send that went settles it: the warning goes.
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ emailSent: true }), { status: 201 })));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(SENT), { status: 201 })));
     fireEvent.click(send());
     await vi.waitFor(() => expect(said("status", /Reply sent/)).toBeTruthy());
     expect(warned()).toBeUndefined();
@@ -371,7 +462,10 @@ describe("offline, then online", () => {
       expect(found).toBeTruthy();
       return found;
     });
-    expect(alert?.textContent).not.toMatch(/kept on this device/);
+    // It says the reply is NOT kept, so a reload would lose it (CodeRabbit on #56).
+    expect(alert?.textContent).toBe(
+      "You’re offline, so we couldn’t tell whether your reply was sent. It isn’t kept on this device. When you’re back online, check the conversation for it before sending again. Keep this page open.",
+    );
     expect(box().value).toBe("Yes, Saturdays.");
   });
 
@@ -391,7 +485,7 @@ describe("offline, then online", () => {
 
   it("a refusal that was not about the connection is still there when it comes back", async () => {
     const paused = "Postbox has paused sending from this workspace.";
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: paused }), { status: 403 })));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: paused } satisfies ReplyRefused), { status: 403 })));
     show();
     fireEvent.change(box(), { target: { value: "Yes, Saturdays." } });
     fireEvent.click(send());
@@ -405,5 +499,177 @@ describe("offline, then online", () => {
       window.dispatchEvent(new Event("online"));
     });
     expect(said("alert", /paused sending/)).toBeTruthy();
+  });
+});
+
+/*
+  CodeRabbit on #56: with nowhere to keep it (signed out in another tab), a
+  failed send never said that a reload would lose the reply. Signing out
+  answers the send with a 401, which said only "Unauthorized".
+*/
+describe("a failed send", () => {
+  const noAnswer = () => {
+    throw new TypeError("Failed to fetch");
+  };
+  const unsure = "We couldn’t tell whether your reply was sent\\. Check the conversation for it before sending again\\.";
+  const failedSends: { what: string; offline: boolean; answer: () => Response; kept: RegExp; unkept: RegExp }[] = [
+    {
+      what: "no answer",
+      offline: false,
+      answer: noAnswer,
+      kept: new RegExp(`^${unsure}$`),
+      unkept: new RegExp(`^${unsure} Keep this page open\\.$`),
+    },
+    {
+      what: "no answer, offline",
+      offline: true,
+      answer: noAnswer,
+      kept: /^You’re offline, so we couldn’t tell whether your reply was sent\. It’s kept on this device\. When you’re back online, check the conversation for it before sending again\.$/,
+      unkept: /^You’re offline, so we couldn’t tell whether your reply was sent\. It isn’t kept on this device\. When you’re back online, check the conversation for it before sending again\. Keep this page open\.$/,
+    },
+    {
+      what: "a 500 page",
+      offline: false,
+      answer: () => new Response("<html>Internal error</html>", { status: 500 }),
+      kept: new RegExp(`^${unsure}$`),
+      unkept: new RegExp(`^${unsure} Keep this page open\\.$`),
+    },
+    {
+      // What app/api/tickets/[id]/reply/route.ts answers once the session is gone.
+      what: "a 401",
+      offline: false,
+      answer: () => new Response(JSON.stringify({ error: "Unauthorized" } satisfies ReplyRefused), { status: 401 }),
+      kept: /^Unauthorized$/,
+      unkept: /^Unauthorized\. Keep this page open\.$/,
+    },
+  ];
+
+  /** Sends "Yes, Saturdays." and gets `answer`; returns what the alert says. */
+  async function failSend(
+    answer: () => Response,
+    { signOutElsewhere, offline }: { signOutElsewhere: boolean; offline: boolean },
+  ): Promise<string> {
+    vi.stubGlobal("fetch", vi.fn(async () => answer()));
+    show();
+    fireEvent.change(box(), { target: { value: "Yes, Saturdays." } });
+    if (signOutElsewhere) {
+      act(() => {
+        window.dispatchEvent(new StorageEvent("storage", { key: "pb:drafts-cleared", newValue: String(Date.now()) }));
+      });
+    }
+    expect(kept() === null, "kept on the device").toBe(signOutElsewhere);
+    if (offline) {
+      online = false;
+      act(() => {
+        window.dispatchEvent(new Event("offline"));
+      });
+    }
+    await act(async () => {
+      fireEvent.click(send());
+    });
+    const alert = await vi.waitFor(() => {
+      const found = said("alert", /tell whether|Unauthorized/);
+      expect(found).toBeTruthy();
+      return found;
+    });
+    expect(box().value).toBe("Yes, Saturdays.");
+    return alert?.textContent ?? "";
+  }
+
+  function reset() {
+    cleanup();
+    window.localStorage.clear();
+    online = true;
+  }
+
+  it("with nowhere to keep the reply, says to keep the page open", async () => {
+    for (const { what, offline, answer, unkept } of failedSends) {
+      expect(await failSend(answer, { signOutElsewhere: true, offline }), what).toMatch(unkept);
+      reset();
+    }
+  });
+
+  it("while the reply is kept, says what it said before", async () => {
+    for (const { what, offline, answer, kept: says } of failedSends) {
+      expect(await failSend(answer, { signOutElsewhere: false, offline }), what).toMatch(says);
+      reset();
+    }
+  });
+
+  it("still says to keep the page open once it is back online, only when nothing is kept", async () => {
+    const back = "You’re back online\\. We couldn’t tell whether your reply was sent\\. Check the conversation for it before sending again\\.";
+    for (const [signOutElsewhere, says] of [
+      [true, new RegExp(`^${back} Keep this page open\\.$`)],
+      [false, new RegExp(`^${back}$`)],
+    ] as const) {
+      await failSend(noAnswer, { signOutElsewhere, offline: true });
+      online = true;
+      act(() => {
+        window.dispatchEvent(new Event("online"));
+      });
+      expect(said("alert", /back online/)?.textContent, String(signOutElsewhere)).toMatch(says);
+      reset();
+    }
+  });
+
+  it("says it once when a refusal follows a send it could not tell about", async () => {
+    await failSend(noAnswer, { signOutElsewhere: true, offline: false });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ error: "Unauthorized" } satisfies ReplyRefused), { status: 401 })),
+    );
+    await act(async () => {
+      fireEvent.click(send());
+    });
+    const alert = await vi.waitFor(() => {
+      const found = said("alert", /Unauthorized/);
+      expect(found).toBeTruthy();
+      return found;
+    });
+    expect(alert?.textContent).toMatch(new RegExp(`^Unauthorized\\. ${unsure} Keep this page open\\.$`));
+  });
+
+  it("ends a kept refusal as a sentence when the warning follows it", async () => {
+    // Kept throughout: a session that ended without the sign-out signal
+    // answers the retry with a 401 and leaves the box keeping (the branch's
+    // second review: "Unauthorized We couldn't tell…").
+    await failSend(noAnswer, { signOutElsewhere: false, offline: false });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ error: "Unauthorized" } satisfies ReplyRefused), { status: 401 })),
+    );
+    await act(async () => {
+      fireEvent.click(send());
+    });
+    const alert = await vi.waitFor(() => {
+      const found = said("alert", /Unauthorized/);
+      expect(found).toBeTruthy();
+      return found;
+    });
+    expect(alert?.textContent).toMatch(new RegExp(`^Unauthorized\\. ${unsure}$`));
+  });
+
+  it("says it at the end when only the refusal says it", async () => {
+    // Kept when it could not tell, so that said nothing; signed out in
+    // another tab before the retry, so the refusal does (the branch's review:
+    // the advice landed between the two).
+    await failSend(noAnswer, { signOutElsewhere: false, offline: false });
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: "pb:drafts-cleared", newValue: String(Date.now()) }));
+    });
+    expect(kept()).toBeNull();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ error: "Unauthorized" } satisfies ReplyRefused), { status: 401 })),
+    );
+    await act(async () => {
+      fireEvent.click(send());
+    });
+    const alert = await vi.waitFor(() => {
+      const found = said("alert", /Unauthorized/);
+      expect(found).toBeTruthy();
+      return found;
+    });
+    expect(alert?.textContent).toMatch(new RegExp(`^Unauthorized\\. ${unsure} Keep this page open\\.$`));
   });
 });
