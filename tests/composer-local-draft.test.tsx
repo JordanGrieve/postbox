@@ -378,7 +378,12 @@ describe("offline, then online", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
     });
-    expect(said("alert", /You’re offline, so this may not have been saved/)).toBeTruthy();
+    // A first save: the campaign may exist now, so it never says "save
+    // again" (the branch's review; it said so until 3 Dec 2026).
+    expect(
+      said("alert", /You’re offline, so we couldn’t tell whether this draft was created\. When you’re back online, check the campaign list for it before you create it again\. Your changes are kept on this device\./),
+    ).toBeTruthy();
+    expect(said("alert", /save again/)).toBeUndefined();
     expect(kept(NEW_KEY)?.value.name).toBe("Spring menu");
 
     up = true;
@@ -386,7 +391,10 @@ describe("offline, then online", () => {
     await act(async () => {
       window.dispatchEvent(new Event("online"));
     });
-    expect(said("status", /back online\. Save the draft to keep your changes/)).toBeTruthy();
+    expect(
+      said("alert", /back online\. We couldn’t tell whether this draft was created\. Check the campaign list for it before you create it again/),
+    ).toBeTruthy();
+    expect(said("status", /Save the draft/)).toBeUndefined();
     const posts = fetchMock.mock.calls.filter(([url, init]) => url === "/api/campaigns" && init?.method === "POST");
     expect(posts, "the composer saved again by itself").toHaveLength(1);
     expect(kept(NEW_KEY)?.value.name, "the kept copy went before a confirmed save").toBe("Spring menu");
@@ -403,7 +411,9 @@ describe("offline, then online", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
     });
-    expect(said("alert", /Couldn’t reach the server\. Your changes are kept on this device — try saving again/)).toBeTruthy();
+    expect(
+      said("alert", /^We couldn’t tell whether this draft was created\. Check the campaign list for it before you create it again\. Your changes are kept on this device\.$/),
+    ).toBeTruthy();
     online = false;
     act(() => {
       window.dispatchEvent(new Event("offline"));

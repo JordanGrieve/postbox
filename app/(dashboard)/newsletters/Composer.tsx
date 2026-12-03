@@ -400,6 +400,16 @@ export default function Composer({
     // a save that failed offline gives way to that, so it is announced; any
     // other error stays.
     onReconnect: () => {
+      // A first save that failed offline may have made the campaign: being
+      // back does not settle that, so it says to look, and reads the list.
+      if (failedOffline && draft.id === null) {
+        setFailedOffline(false);
+        setError(
+          "You’re back online. We couldn’t tell whether this draft was created. Check the campaign list for it before you create it again.",
+        );
+        void refreshList();
+        return;
+      }
       if (failedOffline) {
         setFailedOffline(false);
         setError(null);
@@ -826,6 +836,19 @@ export default function Composer({
         // Whether the work is kept NOW, not when the save left: another tab
         // signing out meanwhile clears it and stops this one keeping any.
         const keptNow = latest.current.keeping;
+        // A first save may have made the campaign, so it is never "save
+        // again" (the branch's review, 3 Dec 2026): look first, as for a 5xx.
+        if (sent.id === null) {
+          const kept = keptNow ? " Your changes are kept on this device." : " Keep this page open.";
+          setError(
+            !navigator.onLine
+              ? `You’re offline, so we couldn’t tell whether this draft was created. When you’re back online, check the campaign list for it before you create it again.${kept}`
+              : `We couldn’t tell whether this draft was created. Check the campaign list for it before you create it again.${kept}`,
+          );
+          focusError();
+          if (navigator.onLine) await refreshList();
+          return;
+        }
         setError(
           !navigator.onLine
             ? keptNow
