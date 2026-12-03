@@ -286,28 +286,32 @@ describe("privacy", () => {
     expect(Object.keys(window.localStorage)).toEqual(["pb:onboarding-dismissed"]);
   });
 
-  it("an editor open at a clear never writes again, and one opened after it does", async () => {
+  it("an editor open at a clear never writes again, says so, and one opened after it does", async () => {
     render(<Editor />);
-    await clearLocalDrafts();
+    await act(() => clearLocalDrafts());
     type("Typed after the clear");
     expect(stored()).toBeNull();
+    // It promises no copy it will not make.
+    expect(screen.getByTestId("keeping").textContent).toBe("false");
     cleanup();
     render(<Editor />);
     type("A new sign-in");
     expect(stored()?.value).toBe("A new sign-in");
+    expect(screen.getByTestId("keeping").textContent).toBe("true");
   });
 
-  it("another tab's clear seals the editors open in this one", () => {
+  it("another tab's clear seals the editors open in this one, and takes what they wrote", () => {
     render(<Editor />);
+    // Written here after the other tab's clear, before its signal arrived.
     type("Thanks");
-    // What another tab's clearLocalDrafts does to this one: the drafts go,
-    // and the signal arrives as a storage event.
-    window.localStorage.removeItem(KEY);
+    expect(stored()?.value).toBe("Thanks");
     act(() => {
       window.dispatchEvent(
         new StorageEvent("storage", { key: "pb:drafts-cleared", newValue: String(Date.now()) }),
       );
     });
+    expect(stored()).toBeNull();
+    expect(screen.getByTestId("keeping").textContent).toBe("false");
     type("Thanks again");
     expect(stored()).toBeNull();
   });

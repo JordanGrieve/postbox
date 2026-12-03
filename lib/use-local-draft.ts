@@ -150,8 +150,8 @@ function setWritable(next: boolean): void {
 
 /** The text written, or null when storage refused it. */
 function writeKept(key: string, kept: Kept): string | null {
-  const raw = JSON.stringify(kept);
   try {
+    const raw = JSON.stringify(kept);
     window.localStorage.setItem(key, raw);
     setWritable(true);
     return raw;
@@ -269,7 +269,8 @@ function holds(key: string, value: unknown): boolean {
 // Clerk signs out without reloading the page, so this module outlives the
 // session. Hence editors, not users: one opened AFTER the sign-out is over
 // belongs to a new sign-in, the same person's or anybody's, and keeps drafts
-// as usual.
+// as usual. A sealed editor says so (`keeping` is false), so it promises no
+// copy it will not make, and the composer leaves its words on screen.
 
 /** Bumped by every clear. An editor born under an older one is sealed. */
 let clearEpoch = 0;
@@ -279,10 +280,29 @@ let signingOut = false;
 const SEALED = -1;
 /** Not under LOCAL_DRAFT_PREFIX: it is a signal, never a draft. */
 const CLEARED_SIGNAL = "pb:drafts-cleared";
+const sealListeners = new Set<() => void>();
+
+function sealChanged(): void {
+  for (const l of sealListeners) l();
+}
 
 function sealOpenEditors(): void {
   clearEpoch++;
+  sealChanged();
 }
+
+function setSigningOut(next: boolean): void {
+  signingOut = next;
+  sealChanged();
+}
+
+function subscribeSeal(onChange: () => void): () => void {
+  sealListeners.add(onChange);
+  return () => sealListeners.delete(onChange);
+}
+
+const readClearEpoch = () => clearEpoch;
+const readSigningOut = () => signingOut;
 
 /**
  * Forget every draft on this device, and keep none from the editors open
@@ -300,11 +320,11 @@ export async function clearLocalDrafts(whileSigningOut?: () => Promise<unknown>)
     // Other tabs go unsealed; this one is not.
   }
   if (!whileSigningOut) return;
-  signingOut = true;
+  setSigningOut(true);
   try {
     await whileSigningOut();
   } finally {
-    signingOut = false;
+    setSigningOut(false);
   }
 }
 
@@ -370,6 +390,9 @@ function subscribeWritable(onChange: () => void): () => void {
 }
 
 const readOnline = () => navigator.onLine;
+// Nothing is sealed on the server, nor while hydrating the first page.
+const noClearYet = () => 0;
+const notSigningOut = () => false;
 const readWritable = () => {
   if (writable === null) writable = probeWritable();
   return writable;
@@ -473,6 +496,11 @@ export function useLocalDraft<T>(o: LocalDraftOptions<T>): LocalDraft<T> {
 
   const online = useSyncExternalStore(subscribeOnline, readOnline, assumeTrue);
   const canWrite = useSyncExternalStore(subscribeWritable, readWritable, assumeTrue);
+  /** The clear this editor opened under; see "Signing out". */
+  const [born] = useState(() => (signingOut ? SEALED : clearEpoch));
+  const epoch = useSyncExternalStore(subscribeSeal, readClearEpoch, noClearYet);
+  const leaving = useSyncExternalStore(subscribeSeal, readSigningOut, notSigningOut);
+  const sealed = leaving || born !== epoch;
 
   let conflict: LocalDraft<T>["conflict"] = null;
   if (watching && userId !== null && stored && stored.key === storageKey) {
@@ -504,19 +532,20 @@ export function useLocalDraft<T>(o: LocalDraftOptions<T>): LocalDraft<T> {
   // last one this editor managed to write, and still its to remove.
   const isSettled = storageKey !== null && settled === storageKey;
   const wrote = useRef<{ key: string; raw: string } | null>(null);
-  /** The clear this editor opened under; see "Signing out". Before the mirror. */
-  const born = useRef<number | null>(null);
+  // Another tab cleared for a sign-out. A copy this editor wrote after that
+  // tab's clear and before this signal arrived would outlive it, so it goes.
   useEffect(() => {
-    born.current = signingOut ? SEALED : clearEpoch;
     const onStorage = (e: StorageEvent) => {
-      if (e.key === CLEARED_SIGNAL && e.newValue !== null) sealOpenEditors();
+      if (e.key !== CLEARED_SIGNAL || e.newValue === null) return;
+      sealOpenEditors();
+      if (wrote.current) removeKept(wrote.current.key);
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
   }, []);
   const mirror = useEffectEvent((key: string, user: string) => {
     if (o.unsaved) {
-      if (signingOut || born.current !== clearEpoch) return;
+      if (signingOut || born !== clearEpoch) return;
       const raw = writeKept(key, {
         v: 1,
         user,
@@ -551,7 +580,7 @@ export function useLocalDraft<T>(o: LocalDraftOptions<T>): LocalDraft<T> {
 
   return {
     online,
-    keeping: storageKey !== null && canWrite,
+    keeping: storageKey !== null && canWrite && !sealed,
     conflict,
     keepLocal: () => {
       if (conflict === null || storageKey === null) return;

@@ -753,6 +753,34 @@ describe("typing while Send now is on its way", () => {
     discard("Discard");
     expect(kept(KEY_7)).toBeNull();
   });
+
+  it("with nowhere to keep them (signed out in another tab), they stay on screen", async () => {
+    /*
+      The independent review: a sealed editor still said it was keeping a
+      copy, so the answer took the words off the screen with nothing kept.
+    */
+    let answer!: (r: Response) => void;
+    serve({
+      "GET /api/campaigns/7": () => json({ campaign: sendable, recipients: null }),
+      "GET /api/campaigns/7/audience": () => json(counted),
+      "GET /api/campaigns": () => json({ campaigns: [] }),
+      "POST /api/campaigns/7/schedule": () => new Promise<Response>((r) => (answer = r)),
+    });
+    await act(async () => show(7, { postalAddress: ADDRESS }));
+    await sendNow();
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: "pb:drafts-cleared", newValue: String(Date.now()) }),
+      );
+    });
+    fireEvent.change(field("Campaign name"), { target: { value: "Typed after signing out elsewhere" } });
+    expect(kept(KEY_7)).toBeNull();
+    const sent = { ...sendable, status: "sent", updatedAt: "2026-12-02T08:10:00.000Z" } satisfies CampaignJson;
+    await act(async () => {
+      answer(json({ campaign: sent, immediate: true, sent: null }));
+    });
+    expect(field("Campaign name").value).toBe("Typed after signing out elsewhere");
+  });
 });
 
 describe("typing while it saves", () => {

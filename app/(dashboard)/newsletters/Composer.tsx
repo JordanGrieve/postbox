@@ -332,14 +332,12 @@ export default function Composer({
   const serverVersion =
     known === null ? null : editable ? known.version : `locked:${known.version}`;
   /**
-   * The draft and its dirty flag as of the last commit, for the async
-   * handlers: a save or a schedule change answers after the person may have
-   * typed more, and the closure that sent it cannot see that.
+   * The draft, its dirty flag and whether a copy is being kept, as of the
+   * last commit, for the async handlers: a save or a schedule change answers
+   * after the person may have typed more (or signed out in another tab), and
+   * the closure that sent it cannot see that. Kept current below `local`.
    */
-  const latest = useRef({ draft, dirty });
-  useEffect(() => {
-    latest.current = { draft, dirty };
-  });
+  const latest = useRef({ draft, dirty, keeping: false });
   /*
     ── AN ANSWER IS FOR THE CAMPAIGN IT WAS ASKED ABOUT (3 Dec 2026 review) ──
     Bumped every time the editor is pointed at another campaign: New, or
@@ -395,6 +393,10 @@ export default function Composer({
           : "You’re back online.",
       );
     },
+  });
+  const keeping = local.keeping;
+  useEffect(() => {
+    latest.current = { draft, dirty, keeping };
   });
   /** Editable, and not waiting on the kept-changes question. */
   const canEdit = editable && local.conflict === null;
@@ -1088,7 +1090,7 @@ export default function Composer({
   function takeServerState(c: CampaignJson) {
     const fresh = draftFrom(c);
     const keepWords = latest.current.dirty;
-    if (keepWords && !isEditableStatus(c.status) && local.keeping) {
+    if (keepWords && !isEditableStatus(c.status) && latest.current.keeping) {
       setDraft(fresh);
       setDirty(false);
       setKnown((k) => adoptIfUnchanged(k, c));
