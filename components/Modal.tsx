@@ -198,16 +198,37 @@ export default function Modal({
     };
   }, [open]);
 
+  /*
+    ── THE BACKDROP CLICK IS HEARD AT THE DOCUMENT (2 Dec 2026) ──
+    A click on the backdrop lands on the <dialog> itself: it has no padding,
+    so a click on it rather than on its content can only be the backdrop.
+    That gesture used to be an onClick on the <dialog>, and NVDA said
+    "clickable" before the cross in every modal. React gives any element
+    with an onClick prop a no-op `onclick` (a Safari workaround), and Chrome
+    exposes any element with a click listener as clickable. A listener added
+    on the dialog by hand would be found the same way, so it is on the
+    document, only while open, and checks where the click landed. The
+    jsx-a11y disable that the onClick needed went with it. The keyboard
+    already had both ways out: Escape, and the cross.
+  */
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog || !open) return;
+    const onClick = (e: MouseEvent) => {
+      const target = e.target;
+      if (target === dialog) {
+        dialog.close();
+        return;
+      }
+      if (closeOnLinkClick && target instanceof Element && dialog.contains(target) && target.closest("a")) {
+        dialog.close();
+      }
+    };
+    document.addEventListener("click", onClick);
+    return () => document.removeEventListener("click", onClick);
+  }, [open, closeOnLinkClick]);
+
   return (
-    /*
-      The lint rules below ask for a keyboard twin of a click handler on a
-      non-interactive element. This one has two built in: Escape closes a
-      modal <dialog> natively, and the cross is the first control inside. The
-      click handler only adds the mouse-only backdrop gesture, which works
-      because the dialog has no padding: a click on it, rather than on its
-      content, can only be a click on the backdrop.
-    */
-    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions
     <dialog
       ref={dialogRef}
       className={className ? `pb-modal ${className}` : "pb-modal"}
@@ -222,15 +243,6 @@ export default function Modal({
       onClose={() => {
         setDragY(0);
         onClose();
-      }}
-      onClick={(e) => {
-        const target = e.target as Element;
-        if (
-          target === e.currentTarget ||
-          (closeOnLinkClick && target.closest("a"))
-        ) {
-          e.currentTarget.close();
-        }
       }}
     >
       {/* Hidden by CSS above the sheet width, so on a desktop it is neither

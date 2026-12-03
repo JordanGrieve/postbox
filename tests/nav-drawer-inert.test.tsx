@@ -242,6 +242,41 @@ describe("closing the drawer", () => {
     expect(main().hasAttribute("inert")).toBe(false);
   });
 
+  /*
+    Following a link closes it, but with no click handler on the <nav>
+    (NVDA, 2 Dec 2026). React gives an element with an onClick prop a no-op
+    `onclick`, and Chrome exposes anything with a click listener as
+    "clickable", so NVDA said it of the navigation landmark and of the
+    workspace name. The listener is on the document now.
+  */
+  it("when a link in it is followed, without taking focus back to the burger", () => {
+    const { nav, burger, main } = show();
+    fireEvent.click(burger());
+    const inbox = nav().querySelector<HTMLAnchorElement>('a[href="/inbox"]');
+    expect(inbox, "no Inbox link in the drawer").not.toBeNull();
+    // The link is where the person is going; nothing to hand focus back to.
+    inbox!.addEventListener("click", (e) => e.preventDefault());
+    fireEvent.click(inbox!.querySelector(".pbm-folder-label")!);
+    expect(nav().getAttribute("data-open")).toBe("false");
+    expect(main().hasAttribute("inert")).toBe(false);
+    expect(document.activeElement).not.toBe(burger());
+  });
+
+  it("not when something in it that is not a link is clicked", () => {
+    const { nav, burger } = show();
+    fireEvent.click(burger());
+    fireEvent.click(nav().querySelector(".pbm-brand-name")!);
+    expect(nav().getAttribute("data-open")).toBe("true");
+  });
+
+  it("with no click handler on the <nav> itself, which Chrome would announce as clickable", () => {
+    const { nav, burger } = show();
+    expect(nav().onclick, "the closed nav carries a click handler").toBeNull();
+    fireEvent.click(burger());
+    expect(nav().onclick, "the open drawer carries a click handler").toBeNull();
+    expect(nav().querySelector(".pbm-brand")!.onclick).toBeNull();
+  });
+
   it("leaves an element that was already inert alone", () => {
     const { burger, main } = show();
     main().setAttribute("inert", "");
