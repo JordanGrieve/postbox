@@ -63,6 +63,8 @@ describe("scrubText", () => {
       "x@bücher.de",
       "jürgen.müller@exämple.de",
       "o'brien@example.com",
+      // The typographic apostrophe a phone keyboard puts in.
+      "o’brien@example.com",
       "mary-o'connor+orders@example.co.uk",
       "用户@例子.广告",
       "почта@пример.рф",

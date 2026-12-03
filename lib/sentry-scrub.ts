@@ -87,7 +87,8 @@ export function scrubUrl(value: string): string {
  * pattern let "x@bücher.de" through whole, and kept "jü" of
  * "jürgen@example.de". Marks count because a decomposed "ü" is a "u" and a
  * combining mark. An apostrophe counts before the @, where the RFC allows it
- * and names have one: "o'brien@example.com" used to leave "o'" behind.
+ * and names have one: "o'brien@example.com" used to leave "o'" behind. So
+ * does the typographic one (U+2019) a phone keyboard types in its place.
  *
  * An address starts only where a run of the characters before an @ starts:
  * the start of the text, or just after a character that cannot be in one,
@@ -97,7 +98,7 @@ export function scrubUrl(value: string): string {
  * the @ still took 0.2 s on letters beyond ASCII). Labels stay bounded at the
  * RFC's 63. No lookbehind: this file runs in the browser too.
  */
-const EMAIL = /(^|[^\p{L}\p{M}\p{N}._%+'-])[\p{L}\p{M}\p{N}._%+'-]+@[\p{L}\p{M}\p{N}-]{1,63}(?:\.[\p{L}\p{M}\p{N}-]{1,63})*\.[\p{L}\p{M}]{2,63}/gu;
+const EMAIL = /(^|[^\p{L}\p{M}\p{N}._%+'’-])[\p{L}\p{M}\p{N}._%+'’-]+@[\p{L}\p{M}\p{N}-]{1,63}(?:\.[\p{L}\p{M}\p{N}-]{1,63})*\.[\p{L}\p{M}]{2,63}/gu;
 const QUERY_PARAMS = /(Failed query: [\s\S]*?\nparams: )[\s\S]*/g;
 
 /** scrubUrl, then a failed query's values and every email address. */
