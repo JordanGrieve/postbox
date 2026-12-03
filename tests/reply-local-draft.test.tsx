@@ -323,6 +323,41 @@ describe("offline, then online", () => {
     expect(warned()).toBeUndefined();
   });
 
+  /*
+    CodeRabbit on #56: whether the reply was kept was read when it was SENT.
+    Another tab signing out while it went clears the copy and stops this box
+    keeping one, and the failure still said "It’s kept on this device".
+  */
+  it("does not say the reply is kept when another tab signed out while it went", async () => {
+    let fail!: () => void;
+    vi.stubGlobal("fetch", vi.fn(
+      () =>
+        new Promise<Response>((_, reject) => {
+          fail = () => reject(new TypeError("Failed to fetch"));
+        }),
+    ));
+    show();
+    fireEvent.change(box(), { target: { value: "Yes, Saturdays." } });
+    expect(kept()?.value).toBe("Yes, Saturdays.");
+    fireEvent.click(send());
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: "pb:drafts-cleared", newValue: String(Date.now()) }));
+    });
+    expect(kept()).toBeNull();
+    online = false;
+    act(() => {
+      window.dispatchEvent(new Event("offline"));
+    });
+    await act(async () => fail());
+    const alert = await vi.waitFor(() => {
+      const found = said("alert", /You’re offline, so we couldn’t tell whether your reply was sent/);
+      expect(found).toBeTruthy();
+      return found;
+    });
+    expect(alert?.textContent).not.toMatch(/kept on this device/);
+    expect(box().value).toBe("Yes, Saturdays.");
+  });
+
   it("online, no answer does not claim the reply was not sent", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => {
       throw new TypeError("Failed to fetch");

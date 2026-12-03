@@ -160,8 +160,15 @@ export default function Thread({
   const deciding = local.conflict !== null;
   /** The box as of the last commit, for sendReply's answer (see there). */
   const replyRef = useRef(replyText);
+  /**
+   * Whether it is kept as of the last commit, for the same answer: another
+   * tab signing out while a reply goes clears the copy and stops this box
+   * keeping one, and the answer must not promise it (CodeRabbit on #56).
+   */
+  const keepingRef = useRef(local.keeping);
   useEffect(() => {
     replyRef.current = replyText;
+    keepingRef.current = local.keeping;
   });
   /** The choice's buttons remove themselves; focus goes to the box (2.4.3). */
   function focusBox() {
@@ -344,7 +351,7 @@ export default function Thread({
         // Read at the moment it failed, not from the render that started it.
         setFailedOffline(true);
         setError(
-          local.keeping
+          keepingRef.current
             ? "You’re offline, so we couldn’t tell whether your reply was sent. It’s kept on this device. When you’re back online, check the conversation for it before sending again."
             : "You’re offline, so we couldn’t tell whether your reply was sent. When you’re back online, check the conversation for it before sending again.",
         );
