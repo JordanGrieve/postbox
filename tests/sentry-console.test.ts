@@ -828,6 +828,22 @@ describe("what a thrown error sends", () => {
     });
   });
 
+  it("takes the frames of an Error inside a thrown object from its code", async () => {
+    // A rejection with { error } rather than an Error: the SDK reports the
+    // Error it finds on the object, and read that one's stack raw (the
+    // branch's review).
+    const { err } = failedInsert();
+    const events = await eventsSentWhile((Sentry) => {
+      Sentry.captureException({ error: err, attempt: 2 });
+    });
+    expect(events).toHaveLength(1);
+    const frames = framesOf(events[0]);
+    for (const secret of BODY_SECRETS) {
+      expect(frames.filter((frame) => frame.includes(secret)), secret).toEqual([]);
+    }
+    expect(frames.some((frame) => frame.includes("tests/sentry-console.test.ts"))).toBe(true);
+  });
+
   it("takes an uncaught exception's frames from its code", async () => {
     const { err } = failedInsert();
     const events = await eventsSentWhile(() => {

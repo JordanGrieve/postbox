@@ -124,6 +124,25 @@ export function sentryCopyOf(error: Error): Error {
 }
 
 /**
+ * What eventFromException is given in place of what was captured. An error
+ * becomes its copy. A plain object (a rejection with `{ error }`) is reported
+ * as the first Error among its own fields (getErrorPropertyFromObject in
+ * @sentry/core, the same walk), so that field is copied too, in a shallow
+ * copy of the object: the original is left as it was.
+ */
+function safeInput(captured: unknown): unknown {
+  if (isError(captured)) return sentryCopyOf(captured);
+  if (Object.prototype.toString.call(captured) !== "[object Object]") return captured;
+  const fields = captured as Record<string, unknown>;
+  for (const key in fields) {
+    if (!Object.prototype.hasOwnProperty.call(fields, key)) continue;
+    const value = fields[key];
+    if (isError(value)) return { ...fields, [key]: sentryCopyOf(value) };
+  }
+  return captured;
+}
+
+/**
  * The two integrations a server or edge config passes, in every build. The
  * second takes the SDK's own LinkedErrors' name, so it replaces it in place
  * rather than running beside it.
@@ -135,8 +154,7 @@ export function errorFramesIntegrations(): Integration[] {
       name: "PostboxErrorFrames",
       setup(client) {
         const build = client.eventFromException.bind(client);
-        client.eventFromException = (exception, hint) =>
-          build(isError(exception) ? sentryCopyOf(exception) : exception, hint);
+        client.eventFromException = (exception, hint) => build(safeInput(exception), hint);
       },
     },
     {
