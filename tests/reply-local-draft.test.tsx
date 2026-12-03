@@ -308,11 +308,38 @@ describe("typing while it sends", () => {
     // alone is not what anybody wrote (the branch's review).
     expect(await editWhileSending("Yes", [["Yesterday works", [3, 3]]])).toMatch(changedNote);
     expect(box().value).toBe("Yesterday works");
+    // Nor is "’t make it." alone (CodeRabbit on #56), or anything else glued
+    // on: it changes what went, whatever is on either side of the join.
+    for (const [went, tail] of [
+      ["I can", "’t make it."],
+      ["I can", "'t make it."],
+      ["I can", ", and Saturday."],
+      ["See you at 3", ":30."],
+      ["Yes,", "and Saturday."],
+      ["to-", "morrow works."],
+      ["I can'", "t make it."],
+    ]) {
+      cleanup();
+      window.localStorage.clear();
+      const now = `${went}${tail}`;
+      expect(await editWhileSending(went, [[now, [went.length, went.length]]]), now).toMatch(changedNote);
+      expect(box().value, now).toBe(now);
+    }
     // After a space or a full stop it is a new sentence, and still taken out.
     cleanup();
     window.localStorage.clear();
     expect(await editWhileSending("Yes.", [["Yes.Saturdays too.", [4, 4]]])).toMatch(appendedNote);
     expect(box().value).toBe("Saturdays too.");
+    cleanup();
+    window.localStorage.clear();
+    expect(await editWhileSending("I can", [["I can come too.", [5, 5]]])).toMatch(appendedNote);
+    expect(box().value).toBe("come too.");
+    // A new line is a break too: Enter writes one in this box, so a PS on
+    // its own line is the likeliest addition of all (the fix's review).
+    cleanup();
+    window.localStorage.clear();
+    expect(await editWhileSending("Thanks", [["Thanks\n\nPS the van is blue.", [6, 6]]])).toMatch(appendedNote);
+    expect(box().value).toBe("PS the van is blue.");
   });
 
   it("keeps the box whole after an edit near the start, and does not call it unsent", async () => {
