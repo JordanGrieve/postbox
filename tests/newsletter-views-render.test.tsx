@@ -84,19 +84,16 @@ const OUT = process.env.NEWSLETTER_HARNESS_OUT;
 const at = (h: number) => new Date(Date.UTC(2026, 8, 6, 11, 20) - h * 3600_000);
 
 /*
- * Every campaign has `listId: null`, and that is not laziness.
+ * What listCampaigns hands the page. The page maps each row to the
+ * composer's DTO (dates to ISO strings), and that mapping runs here; the
+ * composer keeps them in state but draws none of them on this route, since
+ * the list that showed them is the rail, and the rail is off.
  *
- * Two of these carried `listId: 1, listName: "Everyone"` until 11 Sep 2026.
- * Lists were retired, so no row in the database can look like that any more —
- * the fixtures described a state the product cannot produce. AGENTS.md calls
- * this out by name ("Fixtures invent impossible states as readily as wrong
- * ones"): `satisfies` checks the field NAMES and can say nothing about whether
- * the values could happen.
- *
- * It mattered. The composer's audience panel keyed off `listId === null`, so
- * the bug only showed on the one fixture that had it — id 2, the one no test
- * ever selected. The harness rendered two campaigns in a state that no longer
- * exists and reported clean.
+ * Every one has `listId: null`, because lists were retired on 11 Sep 2026
+ * and no row can have one any more. Two fixtures carried
+ * `listId: 1, listName: "Everyone"` until then, and the audience panel bug
+ * that keyed off `listId === null` hid behind them (AGENTS.md: "Fixtures
+ * invent impossible states as readily as wrong ones").
  */
 const campaigns = [
   {
@@ -199,8 +196,13 @@ async function writePage(workspace: Workspace) {
   return renderToStaticMarkup(await WriteNewsletterPage({ searchParams: Promise.resolve({}) }));
 }
 
-// The route returns its own `.pbm-page pb-scroll` wrapper, so the shell here
-// is the dashboard layout's and nothing more.
+/*
+  The route returns its own `.pbm-page pb-scroll` wrapper, so this adds only
+  the dashboard layout's `.pb-shell.pbm`. Not the layout's MailNav column or
+  its <main id="main">, which no harness draws: at 1280 the composer here is
+  262px wider than in the product, so a line-length reading at that width
+  overstates it.
+*/
 function page(title: string, body: string) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -230,6 +232,9 @@ describe("the newsletter composer renders", () => {
     expect(html).toMatch(/<a class="nl-back" href="\/newsletters">← Newsletters<\/a>/);
     expect(html.match(/<h1[\s>]/g)).toHaveLength(1);
     expect(html).toContain('<div class="pbm-page pb-scroll">');
+    // It read its own data, for this workspace, rather than being handed it.
+    expect(h.listCampaigns).toHaveBeenLastCalledWith(WORKSPACE.id);
+    expect(h.getWelcomeEmail).toHaveBeenLastCalledWith(WORKSPACE.id);
   });
 
   it("the not-editable note puts the status mid-sentence in lower case", () => {
