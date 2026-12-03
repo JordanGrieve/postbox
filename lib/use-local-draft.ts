@@ -4,6 +4,7 @@ import {
   useDeferredValue,
   useEffect,
   useEffectEvent,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -32,7 +33,8 @@ import {
  *    silently, in either direction.
  *  - It is removed when `unsaved` goes false — which the editors make happen
  *    only on a CONFIRMED save, or when the person empties the box themselves —
- *    and by `clear()` on a deliberate discard.
+ *    if it is still the copy this editor wrote: another tab's newer one stays.
+ *    And by `clear()` on a deliberate discard.
  *  - `online` follows the browser's online and offline events, and
  *    `onReconnect` runs when the connection comes back, so an editor that
  *    saves to the server can retry.
@@ -42,9 +44,10 @@ import {
  * and people), sitting in a browser that may be shared. So: it is keyed to
  * the signed-in user as well as the workspace, and a different user's drafts
  * are deleted the first time an editor mounts for somebody else; it expires
- * after LOCAL_DRAFT_TTL_DAYS; and `clearLocalDrafts()` empties the lot.
- * components/AuditedSignOutButton.tsx, the only way to sign out, calls it
- * before Clerk's sign-out (3 Dec 2026; tests/sign-out-clears-drafts.test.tsx).
+ * after LOCAL_DRAFT_TTL_DAYS; and `clearLocalDrafts()` empties the lot, and
+ * stops the editors open at the time from writing again (see "Signing out").
+ * components/AuditedSignOutButton.tsx, the only way to sign out, runs Clerk's
+ * sign-out through it (3 Dec 2026; tests/sign-out-clears-drafts.test.tsx).
  * A session that ends WITHOUT that button (expiry, revocation, a closed
  * browser) still leaves them until they expire or somebody else opens an
  * editor on that browser.
@@ -145,12 +148,16 @@ function setWritable(next: boolean): void {
   for (const l of writableListeners) l();
 }
 
-function writeKept(key: string, kept: Kept): void {
+/** The text written, or null when storage refused it. */
+function writeKept(key: string, kept: Kept): string | null {
   try {
-    window.localStorage.setItem(key, JSON.stringify(kept));
+    const raw = JSON.stringify(kept);
+    window.localStorage.setItem(key, raw);
     setWritable(true);
+    return raw;
   } catch {
     setWritable(false);
+    return null;
   }
 }
 
@@ -250,9 +257,75 @@ function holds(key: string, value: unknown): boolean {
   }
 }
 
-/** Forget every draft on this device. For sign-out. */
-export function clearLocalDrafts(): void {
+// ── Signing out ──────────────────────────────────────────────────
+// Clearing was not enough on its own (3 Dec 2026 review). An editor still on
+// screen writes again on its next change, and one did: a reply that finished
+// sending after the clear left what was typed while it went (Thread.tsx keeps
+// that) back in storage, for the next person at the machine. So a clear also
+// SEALS: no editor that was open when it ran writes again, and none opened
+// while the sign-out is under way writes at all. Other tabs hear of it
+// through a storage event and seal theirs.
+//
+// Clerk signs out without reloading the page, so this module outlives the
+// session. Hence editors, not users: one opened AFTER the sign-out is over
+// belongs to a new sign-in, the same person's or anybody's, and keeps drafts
+// as usual. A sealed editor says so (`keeping` is false), so it promises no
+// copy it will not make, and the composer leaves its words on screen.
+
+/** Bumped by every clear. An editor born under an older one is sealed. */
+let clearEpoch = 0;
+/** True while a sign-out started by clearLocalDrafts is under way. */
+let signingOut = false;
+/** Born during a sign-out: sealed whatever the epoch. */
+const SEALED = -1;
+/** Not under LOCAL_DRAFT_PREFIX: it is a signal, never a draft. */
+const CLEARED_SIGNAL = "pb:drafts-cleared";
+const sealListeners = new Set<() => void>();
+
+function sealChanged(): void {
+  for (const l of sealListeners) l();
+}
+
+function sealOpenEditors(): void {
+  clearEpoch++;
+  sealChanged();
+}
+
+function setSigningOut(next: boolean): void {
+  signingOut = next;
+  sealChanged();
+}
+
+function subscribeSeal(onChange: () => void): () => void {
+  sealListeners.add(onChange);
+  return () => sealListeners.delete(onChange);
+}
+
+const readClearEpoch = () => clearEpoch;
+const readSigningOut = () => signingOut;
+
+/**
+ * Forget every draft on this device, and keep none from the editors open
+ * now. For sign-out: given the sign-out itself, no editor that opens while
+ * it runs keeps anything either. Every storage error is swallowed, so it
+ * cannot stop anyone signing out.
+ */
+export async function clearLocalDrafts(whileSigningOut?: () => Promise<unknown>): Promise<void> {
+  sealOpenEditors();
   for (const key of draftKeys()) removeKept(key);
+  try {
+    window.localStorage.setItem(CLEARED_SIGNAL, String(Date.now()));
+    window.localStorage.removeItem(CLEARED_SIGNAL);
+  } catch {
+    // Other tabs go unsealed; this one is not.
+  }
+  if (!whileSigningOut) return;
+  setSigningOut(true);
+  try {
+    await whileSigningOut();
+  } finally {
+    setSigningOut(false);
+  }
 }
 
 /**
@@ -317,6 +390,9 @@ function subscribeWritable(onChange: () => void): () => void {
 }
 
 const readOnline = () => navigator.onLine;
+// Nothing is sealed on the server, nor while hydrating the first page.
+const noClearYet = () => 0;
+const notSigningOut = () => false;
 const readWritable = () => {
   if (writable === null) writable = probeWritable();
   return writable;
@@ -384,9 +460,19 @@ export type LocalDraft<T> = {
    * Forget the kept draft: a deliberate discard, or a confirmed save. Given
    * `expected`, only if the stored copy is still that value — after a save,
    * another tab on the same record (or the same new campaign) may have
-   * written something newer, and it is not this tab's to delete.
+   * written something newer, and it is not this tab's to delete. Given
+   * `entity`, that record's copy instead of the one being edited: a save
+   * confirmed after the editor had moved on to another record.
    */
-  clear: (expected?: T) => void;
+  clear: (expected?: T, entity?: string) => void;
+  /**
+   * Look at the kept copy again, as on arrival: for a record that has been
+   * locked under the editor (a campaign sent while it was being changed).
+   * The editor shows the server's copy; the kept one, still written against
+   * the version it was made to, comes back as `conflict`, and is neither
+   * rewritten nor removed until that is answered.
+   */
+  askAgain: () => void;
 };
 
 export function useLocalDraft<T>(o: LocalDraftOptions<T>): LocalDraft<T> {
@@ -410,6 +496,11 @@ export function useLocalDraft<T>(o: LocalDraftOptions<T>): LocalDraft<T> {
 
   const online = useSyncExternalStore(subscribeOnline, readOnline, assumeTrue);
   const canWrite = useSyncExternalStore(subscribeWritable, readWritable, assumeTrue);
+  /** The clear this editor opened under; see "Signing out". */
+  const [born] = useState(() => (signingOut ? SEALED : clearEpoch));
+  const epoch = useSyncExternalStore(subscribeSeal, readClearEpoch, noClearYet);
+  const leaving = useSyncExternalStore(subscribeSeal, readSigningOut, notSigningOut);
+  const sealed = leaving || born !== epoch;
 
   let conflict: LocalDraft<T>["conflict"] = null;
   if (watching && userId !== null && stored && stored.key === storageKey) {
@@ -433,18 +524,39 @@ export function useLocalDraft<T>(o: LocalDraftOptions<T>): LocalDraft<T> {
   // did until the 2 Dec review: a live refresh bringing the customer's "please
   // cancel my order" moved the base of an untouched reply forward, and the
   // next visit put the old reply back without asking.
+  //
+  // Removal takes only the copy THIS editor wrote (3 Dec 2026 review). Another
+  // tab on the same record may have written newer words since; `clear(expected)`
+  // already left them, and then `unsaved` going false deleted them anyway. A
+  // failed write leaves `wrote` where it was: the copy in storage is still the
+  // last one this editor managed to write, and still its to remove.
   const isSettled = storageKey !== null && settled === storageKey;
+  const wrote = useRef<{ key: string; raw: string } | null>(null);
+  // Another tab cleared for a sign-out. A copy this editor wrote after that
+  // tab's clear and before this signal arrived would outlive it, so it goes.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== CLEARED_SIGNAL || e.newValue === null) return;
+      sealOpenEditors();
+      if (wrote.current) removeKept(wrote.current.key);
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
   const mirror = useEffectEvent((key: string, user: string) => {
     if (o.unsaved) {
-      writeKept(key, {
+      if (signingOut || born !== clearEpoch) return;
+      const raw = writeKept(key, {
         v: 1,
         user,
         base: o.serverVersion,
         savedAt: Date.now(),
         value: o.value,
       });
-    } else {
-      removeKept(key);
+      if (raw !== null) wrote.current = { key, raw };
+    } else if (wrote.current?.key === key) {
+      if (readRaw(key) === wrote.current.raw) removeKept(key);
+      wrote.current = null;
     }
   });
   // …unless the editor says a new version can only carry words it already
@@ -468,7 +580,7 @@ export function useLocalDraft<T>(o: LocalDraftOptions<T>): LocalDraft<T> {
 
   return {
     online,
-    keeping: storageKey !== null && canWrite,
+    keeping: storageKey !== null && canWrite && !sealed,
     conflict,
     keepLocal: () => {
       if (conflict === null || storageKey === null) return;
@@ -480,9 +592,12 @@ export function useLocalDraft<T>(o: LocalDraftOptions<T>): LocalDraft<T> {
       removeKept(storageKey);
       setSettled(storageKey);
     },
-    clear: (expected) => {
-      if (storageKey === null) return;
-      if (expected === undefined || holds(storageKey, expected)) removeKept(storageKey);
+    clear: (expected, entity) => {
+      const key =
+        entity === undefined ? storageKey : o.scope === null ? null : localDraftKey(o.scope, entity);
+      if (key === null) return;
+      if (expected === undefined || holds(key, expected)) removeKept(key);
     },
+    askAgain: () => setSettled(null),
   };
 }

@@ -6,11 +6,12 @@ import {
   authoredFields,
   campaignVersion,
   emptyDraft,
+  type AudienceJson,
   type AuthoredFields,
   type CampaignJson,
   type CampaignRowDTO,
 } from "../app/(dashboard)/newsletters/composer-model";
-import { DEFAULT_TEMPLATE_KEY } from "../lib/newsletter";
+import { DEFAULT_TEMPLATE_KEY, TEMPLATE_KEYS, TEMPLATE_LABELS } from "../lib/newsletter";
 import { localDraftKey, type DraftScope } from "../lib/use-local-draft";
 
 /*
@@ -96,7 +97,11 @@ const row = {
 
 function show(
   initialOpenId: number | null = null,
-  { rail = false, campaigns = [] as CampaignRowDTO[] } = {},
+  {
+    rail = false,
+    campaigns = [] as CampaignRowDTO[],
+    postalAddress = null as string | null,
+  } = {},
 ) {
   render(
     <Composer
@@ -105,7 +110,7 @@ function show(
       showRail={rail}
       workspaceName="Open Door Bakery"
       legalName={null}
-      postalAddress={null}
+      postalAddress={postalAddress}
       brandAccentHex={null}
       brandSignOff={null}
       appUrl="https://postbox.help"
@@ -365,19 +370,49 @@ describe("an opened campaign", () => {
     expect(kept(KEY_7)).toBeNull();
   });
 
-  it("sent since: offers only what can be done", async () => {
+  it("sent since: offers only what can be done, and every kept field to copy", async () => {
     const sent = { ...server, status: "sent", updatedAt: "2026-12-02T09:00:00.000Z" } satisfies CampaignJson;
+    const layout = TEMPLATE_KEYS.find((k) => k !== DEFAULT_TEMPLATE_KEY) ?? DEFAULT_TEMPLATE_KEY;
+    const everything = {
+      ...mine,
+      preheader: "Fresh from Friday",
+      templateKey: layout,
+      heroImageUrl: "https://opendoorbakery.co.uk/loaf.jpg",
+      heroImageAlt: "A sourdough loaf on the counter",
+      products: [
+        {
+          id: 1,
+          name: "Seeded sourdough",
+          imageUrl: "https://opendoorbakery.co.uk/seeded.jpg",
+          price: "£4.50",
+          url: "https://opendoorbakery.co.uk/seeded",
+        },
+      ],
+    } satisfies AuthoredFields;
     serveCampaign(sent);
-    keepCampaign(KEY_7, mine, campaignVersion(server));
+    keepCampaign(KEY_7, everything, campaignVersion(server));
     await act(async () => show(7));
     await vi.waitFor(() => screen.getByRole("group", { name: /sent now and can’t take them/ }));
     expect(screen.queryByRole("button", { name: "Use my unsaved changes" })).toBeNull();
     expect(screen.getByRole("button", { name: "Discard my unsaved changes" })).toBeTruthy();
-    // And the words can be got out: whole, in a box they can be copied from.
-    const copy = screen.getByLabelText("Your unsaved subject and message, to copy") as HTMLTextAreaElement;
+    // And the work can be got out: all of it, in a box it can be copied
+    // from. It held the subject and message only until the 3 Dec review.
+    const copy = screen.getByLabelText("Your unsaved changes, to copy") as HTMLTextAreaElement;
     expect(copy.readOnly).toBe(true);
-    expect(copy.value).toContain("New loaves");
-    expect(copy.value).toContain("Hello all.");
+    for (const words of [
+      "Campaign name: Spring menu",
+      "Subject line: New loaves",
+      "Preheader: Fresh from Friday",
+      `Layout: ${TEMPLATE_LABELS[layout].name}`,
+      "Image: https://opendoorbakery.co.uk/loaf.jpg",
+      "Image description: A sourdough loaf on the counter",
+      "- Seeded sourdough, £4.50",
+      "Image: https://opendoorbakery.co.uk/seeded.jpg",
+      "Link: https://opendoorbakery.co.uk/seeded",
+      "Hello all.",
+    ]) {
+      expect(copy.value).toContain(words);
+    }
   });
 
   it("cancelling its schedule keeps unsaved edits, on screen and on the device", async () => {
@@ -418,6 +453,333 @@ describe("an opened campaign", () => {
     await act(async () => show(7));
     await vi.waitFor(() => expect(field("Campaign name").value).toBe("My careful edit"));
     expect(screen.queryByRole("group", { name: /never saved/ })).toBeNull();
+  });
+});
+
+/*
+  A saved draft that can be sent: recipients queued, an audience counted,
+  a postal address. What "Send now" needs before it can be pressed.
+*/
+const sendable = { ...server, recipientCount: 5 } satisfies CampaignJson;
+const counted = {
+  recipientCount: 5,
+  candidateCount: 5,
+  skipped: {
+    invalid_email: 0,
+    duplicate: 0,
+    no_consent: 0,
+    suppressed: 0,
+    unsubscribed: 0,
+    bounced: 0,
+    complained: 0,
+  },
+  skippedTotal: 0,
+} satisfies AudienceJson;
+const ADDRESS = "1 Mill Lane, Leith, EH6 6QA";
+
+/** Send now, and confirm it. */
+async function sendNow() {
+  await vi.waitFor(() =>
+    expect((screen.getByRole("button", { name: "Send now" }) as HTMLButtonElement).disabled).toBe(false),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Send now" }));
+  const dialog = screen.getByRole("dialog", { name: "Send this campaign now?" });
+  await act(async () => {
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send now" }));
+  });
+}
+
+describe("an answer that arrives after the editor has moved on", () => {
+  const copy = {
+    ...sendable,
+    id: 8,
+    name: "Copy of Christmas orders are open",
+    recipientCount: 0,
+    updatedAt: "2026-12-02T08:05:00.000Z",
+  } satisfies CampaignJson;
+  const KEY_8 = localDraftKey(scope, "campaign:8");
+
+  it("a save answered after Duplicate opened the copy changes nothing about the copy", async () => {
+    let answer!: (r: Response) => void;
+    const fetchMock = serve({
+      "GET /api/campaigns/7": () => json({ campaign: server, recipients: null }),
+      "GET /api/campaigns/8": () => json({ campaign: copy, recipients: null }),
+      "GET /api/campaigns/7/audience": () => json({ error: "Not counted in this test" }, 500),
+      "GET /api/campaigns/8/audience": () => json({ error: "Not counted in this test" }, 500),
+      "GET /api/campaigns": () => json({ campaigns: [] }),
+      "PATCH /api/campaigns/7": () => new Promise<Response>((r) => (answer = r)),
+      "POST /api/campaigns/7/duplicate": () => json({ campaign: { id: 8 } }, 201),
+      "PATCH /api/campaigns/8": () =>
+        json({ campaign: { ...copy, name: "The copy, my edit" } satisfies CampaignJson }),
+    });
+    await act(async () => show(7));
+    await vi.waitFor(() => expect(field("Campaign name").value).toBe("Christmas orders are open"));
+    fireEvent.change(field("Campaign name"), { target: { value: "Christmas orders (saving)" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    });
+    // Duplicate while that save is still on its way, and start on the copy.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Duplicate/ }));
+    });
+    await vi.waitFor(() => expect(field("Campaign name").value).toBe("Copy of Christmas orders are open"));
+    fireEvent.change(field("Campaign name"), { target: { value: "The copy, my edit" } });
+    expect(kept(KEY_8)?.value.name).toBe("The copy, my edit");
+
+    await act(async () => {
+      answer(
+        json({
+          campaign: {
+            ...server,
+            name: "Christmas orders (saving)",
+            updatedAt: "2026-12-02T08:10:00.000Z",
+          } satisfies CampaignJson,
+        }),
+      );
+    });
+    await vi.waitFor(() =>
+      expect((screen.getByRole("button", { name: "Save draft" }) as HTMLButtonElement).disabled).toBe(false),
+    );
+    // The copy is still the copy: its words, and the changes kept for it.
+    expect(field("Campaign name").value).toBe("The copy, my edit");
+    expect(kept(KEY_8)?.value.name).toBe("The copy, my edit");
+    // The saved campaign's kept copy held exactly what was saved, so it went.
+    expect(kept(KEY_7)).toBeNull();
+    // And saving the copy saves the copy, not the campaign it came from.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    });
+    const patched = fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH").map(([url]) => url);
+    expect(patched).toEqual(["/api/campaigns/7", "/api/campaigns/8"]);
+  });
+
+  it("Send now answered after Duplicate opened the copy leaves the copy on screen", async () => {
+    let answer!: (r: Response) => void;
+    serve({
+      "GET /api/campaigns/7": () => json({ campaign: sendable, recipients: null }),
+      "GET /api/campaigns/8": () => json({ campaign: copy, recipients: null }),
+      "GET /api/campaigns/7/audience": () => json(counted),
+      "GET /api/campaigns/8/audience": () => json(counted),
+      "GET /api/campaigns": () => json({ campaigns: [] }),
+      "POST /api/campaigns/7/schedule": () => new Promise<Response>((r) => (answer = r)),
+      "POST /api/campaigns/7/duplicate": () => json({ campaign: { id: 8 } }, 201),
+    });
+    await act(async () => show(7, { postalAddress: ADDRESS }));
+    await sendNow();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Duplicate/ }));
+    });
+    await vi.waitFor(() => expect(field("Campaign name").value).toBe("Copy of Christmas orders are open"));
+
+    await act(async () => {
+      answer(
+        json({
+          campaign: { ...sendable, status: "sent", updatedAt: "2026-12-02T08:10:00.000Z" } satisfies CampaignJson,
+          immediate: true,
+          sent: null,
+        }),
+      );
+    });
+    expect(field("Campaign name").value).toBe("Copy of Christmas orders are open");
+    expect(field("Campaign name").disabled).toBe(false);
+    expect(screen.queryByText(/can no\s+longer be edited/)).toBeNull();
+  });
+
+  /*
+    The independent review of this branch found the same thing in every
+    other answer that writes to the editor. Each case below was reproduced
+    first; each switches with the rail, the way somebody actually would.
+  */
+  const other = { ...server, id: 8, name: "Easter specials", updatedAt: "2026-12-02T08:05:00.000Z" } satisfies CampaignJson;
+  const rows = [row, { ...row, id: 8, name: other.name, updatedAtIso: other.updatedAt }] satisfies CampaignRowDTO[];
+  const notCounted = () => json({ error: "Not counted in this test" }, 500);
+
+  async function openFromRail(name: RegExp, expected: string) {
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name }));
+    });
+    await vi.waitFor(() => expect(field("Campaign name").value).toBe(expected));
+  }
+
+  it("Stop answered after another campaign was opened does not pull the editor back", async () => {
+    const sending = { ...server, status: "sending", recipientCount: 5 } satisfies CampaignJson;
+    let answer!: (r: Response) => void;
+    serve({
+      "GET /api/campaigns/7": () =>
+        json({ campaign: sending, recipients: { queued: 5, sending: 0, sent: 0, failed: 0, skipped: 0 } }),
+      "GET /api/campaigns/8": () => json({ campaign: other, recipients: null }),
+      "GET /api/campaigns/7/audience": notCounted,
+      "GET /api/campaigns/8/audience": notCounted,
+      "GET /api/campaigns": () => json({ campaigns: [] }),
+      "POST /api/campaigns/7/abort": () => new Promise<Response>((r) => (answer = r)),
+    });
+    show(null, { rail: true, campaigns: rows });
+    await openFromRail(/Christmas orders are open/, "Christmas orders are open");
+    fireEvent.click(screen.getByRole("button", { name: "Stop this campaign" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Stop it for good" }));
+    });
+    await openFromRail(/Easter specials/, "Easter specials");
+    fireEvent.change(field("Campaign name"), { target: { value: "Easter specials, my edit" } });
+    await act(async () => {
+      answer(json({ stopped: 5, alreadySent: 0 }));
+    });
+    expect(field("Campaign name").value).toBe("Easter specials, my edit");
+  });
+
+  it("Delete answered after another campaign was opened leaves that campaign on screen", async () => {
+    let answer!: (r: Response) => void;
+    serve({
+      "GET /api/campaigns/7": () => json({ campaign: server, recipients: null }),
+      "GET /api/campaigns/8": () => json({ campaign: other, recipients: null }),
+      "GET /api/campaigns/7/audience": notCounted,
+      "GET /api/campaigns/8/audience": notCounted,
+      "GET /api/campaigns": () => json({ campaigns: [] }),
+      "DELETE /api/campaigns/7": () => new Promise<Response>((r) => (answer = r)),
+    });
+    show(null, { rail: true, campaigns: rows });
+    await openFromRail(/Christmas orders are open/, "Christmas orders are open");
+    fireEvent.click(screen.getByRole("button", { name: "Delete Christmas orders are open" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Delete Christmas orders are open for good" }));
+    });
+    await openFromRail(/Easter specials/, "Easter specials");
+    fireEvent.change(field("Campaign name"), { target: { value: "Easter specials, my edit" } });
+    await act(async () => {
+      answer(new Response(null, { status: 204 }));
+    });
+    expect(field("Campaign name").value).toBe("Easter specials, my edit");
+    expect(kept(KEY_8)?.value.name).toBe("Easter specials, my edit");
+  });
+
+  it("Add your subscribers answered after another campaign was opened is not shown on it", async () => {
+    let answer!: (r: Response) => void;
+    serve({
+      "GET /api/campaigns/7": () => json({ campaign: server, recipients: null }),
+      "GET /api/campaigns/8": () => json({ campaign: other, recipients: null }),
+      "GET /api/campaigns/7/audience": notCounted,
+      "GET /api/campaigns/8/audience": notCounted,
+      "GET /api/campaigns": () => json({ campaigns: [] }),
+      "POST /api/campaigns/7/audience": () => new Promise<Response>((r) => (answer = r)),
+    });
+    show(null, { rail: true, campaigns: rows });
+    await openFromRail(/Christmas orders are open/, "Christmas orders are open");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Add your subscribers" }));
+    });
+    await openFromRail(/Easter specials/, "Easter specials");
+    await act(async () => {
+      answer(json({ inserted: 5000, total: 5000 }));
+    });
+    expect(screen.queryByText(/Added 5,000 people/)).toBeNull();
+    // Nobody has been added to this one, so there is nobody to remove.
+    expect((screen.getByRole("button", { name: "Remove everyone added" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("a save refused while the next campaign loads does not put its error on that one", async () => {
+    let answerSave!: (r: Response) => void;
+    let answerOpen!: (r: Response) => void;
+    serve({
+      "GET /api/campaigns/7": () => json({ campaign: server, recipients: null }),
+      "GET /api/campaigns/8": () => new Promise<Response>((r) => (answerOpen = r)),
+      "GET /api/campaigns/7/audience": notCounted,
+      "GET /api/campaigns/8/audience": notCounted,
+      "GET /api/campaigns": () => json({ campaigns: [] }),
+      "PATCH /api/campaigns/7": () => new Promise<Response>((r) => (answerSave = r)),
+    });
+    show(null, { rail: true, campaigns: rows });
+    await openFromRail(/Christmas orders are open/, "Christmas orders are open");
+    fireEvent.change(field("Campaign name"), { target: { value: "Christmas orders (saving)" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Easter specials/ }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    });
+    await act(async () => {
+      answerSave(json({ error: "Database unavailable" }, 503));
+    });
+    await act(async () => {
+      answerOpen(json({ campaign: other, recipients: null }));
+    });
+    await vi.waitFor(() => expect(field("Campaign name").value).toBe("Easter specials"));
+    expect(said("alert", /Database unavailable/)).toBeUndefined();
+  });
+});
+
+describe("typing while Send now is on its way", () => {
+  it("keeps the changes when it comes back sent, and asks about them — now and after a reload", async () => {
+    /*
+      3 Dec 2026 review: the answer locked the form, `unsaved` went false
+      with `editable`, and the kept copy was deleted — so a reload lost
+      what had been typed, with no way to get it out first.
+    */
+    let answer!: (r: Response) => void;
+    let current: CampaignJson = sendable;
+    serve({
+      "GET /api/campaigns/7": () => json({ campaign: current, recipients: null }),
+      "GET /api/campaigns/7/audience": () => json(counted),
+      "GET /api/campaigns": () => json({ campaigns: [] }),
+      "POST /api/campaigns/7/schedule": () => new Promise<Response>((r) => (answer = r)),
+    });
+    await act(async () => show(7, { postalAddress: ADDRESS }));
+    await sendNow();
+    fireEvent.change(field("Campaign name"), { target: { value: "Christmas orders (typed as it sent)" } });
+    expect(kept(KEY_7)?.value.name).toBe("Christmas orders (typed as it sent)");
+
+    const sent = { ...sendable, status: "sent", updatedAt: "2026-12-02T08:10:00.000Z" } satisfies CampaignJson;
+    current = sent;
+    await act(async () => {
+      answer(json({ campaign: sent, immediate: true, sent: null }));
+    });
+    // The screen shows what was sent, and asks about the rest.
+    await vi.waitFor(() => screen.getByRole("group", { name: /sent now and can’t take them/ }));
+    expect(field("Campaign name").value).toBe("Christmas orders are open");
+    expect(field("Campaign name").disabled).toBe(true);
+    expect(kept(KEY_7)?.value.name, "the kept changes went with the lock").toBe(
+      "Christmas orders (typed as it sent)",
+    );
+
+    // A reload asks the same question about the same changes.
+    cleanup();
+    await act(async () => show(7, { postalAddress: ADDRESS }));
+    await vi.waitFor(() => screen.getByRole("group", { name: /sent now and can’t take them/ }));
+    expect(kept(KEY_7)?.value.name).toBe("Christmas orders (typed as it sent)");
+
+    // And they go only when the person says so, confirmed.
+    discard("Discard");
+    expect(kept(KEY_7)).toBeNull();
+  });
+
+  it("with nowhere to keep them (signed out in another tab), they stay on screen", async () => {
+    /*
+      The independent review: a sealed editor still said it was keeping a
+      copy, so the answer took the words off the screen with nothing kept.
+    */
+    let answer!: (r: Response) => void;
+    serve({
+      "GET /api/campaigns/7": () => json({ campaign: sendable, recipients: null }),
+      "GET /api/campaigns/7/audience": () => json(counted),
+      "GET /api/campaigns": () => json({ campaigns: [] }),
+      "POST /api/campaigns/7/schedule": () => new Promise<Response>((r) => (answer = r)),
+    });
+    await act(async () => show(7, { postalAddress: ADDRESS }));
+    await sendNow();
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: "pb:drafts-cleared", newValue: String(Date.now()) }),
+      );
+    });
+    fireEvent.change(field("Campaign name"), { target: { value: "Typed after signing out elsewhere" } });
+    expect(kept(KEY_7)).toBeNull();
+    const sent = { ...sendable, status: "sent", updatedAt: "2026-12-02T08:10:00.000Z" } satisfies CampaignJson;
+    await act(async () => {
+      answer(json({ campaign: sent, immediate: true, sent: null }));
+    });
+    expect(field("Campaign name").value).toBe("Typed after signing out elsewhere");
   });
 });
 
