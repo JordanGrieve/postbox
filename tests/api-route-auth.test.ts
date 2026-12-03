@@ -862,7 +862,7 @@ function fieldRead(node: ts.Node, field: string): ts.PropertyAccessExpression | 
  * const ok = !!secret && guard() (a result object only on the right of &&),
  * const userId = (await auth()).userId, or
  * const limit = opts ? await guard(a, opts) : await guard(a) when BOTH
- * branches are the same guard. `fieldTaken`: the field was read on the way,
+ * branches are the same guard, read the same way. `fieldTaken`: the field was read on the way,
  * so the kept value is the answer itself. `awaited`: every way to the name
  * passes an await before any field is read, so it never holds a Promise.
  */
@@ -892,12 +892,15 @@ function keptIn(
       // away and the right operand is what gets kept: guard() && { ok: true }.
       if (parent.left === n && guard.field && !fieldTaken) return null;
       n = parent;
-    } else if (
-      ts.isConditionalExpression(parent) &&
-      parent.condition !== n &&
-      isSameGuard(parent.whenTrue === n ? parent.whenFalse : parent.whenTrue)
-    ) {
-      if (!ts.isAwaitExpression(strip(parent.whenTrue === n ? parent.whenFalse : parent.whenTrue))) branchUnawaited = true;
+    } else if (ts.isConditionalExpression(parent) && parent.condition !== n) {
+      // The other branch must hand back the same thing: the same guard, with
+      // its field read exactly when this branch reads it. c ? (await auth()).userId
+      // : await auth() keeps the whole session on one side, always truthy.
+      const other = strip(parent.whenTrue === n ? parent.whenFalse : parent.whenTrue);
+      const read = ts.isPropertyAccessExpression(other) && other.name.text === guard.field ? strip(other.expression) : null;
+      const call = fieldTaken ? read : other;
+      if (!call || !isSameGuard(call)) return null;
+      if (!ts.isAwaitExpression(call)) branchUnawaited = true;
       n = parent;
     } else if (guard.field && !fieldTaken && fieldRead(n, guard.field) === parent) {
       fieldTaken = true;
@@ -1540,6 +1543,53 @@ describe("the detector", () => {
       "auth() at line 24: its userId is never tested before the handler goes on",
       "line 26: lib/data#getTicket runs before any guard has passed",
     ]);
+  });
+
+  it("keeps a ?: only when both branches read the same part of the guard's answer", () => {
+    const result = check(`${IMPORTS}
+      import { authorizeCronRequest } from "@/lib/campaign-cron";
+      export async function GET(req: Request) {
+        const userId = req.headers.has("x-skip") ? (await auth()).userId : await auth();
+        if (!userId) return json({}, { status: 401 });
+        return json(await getTicket(1));
+      }
+      export async function POST(req: Request) {
+        const header = req.headers.get("authorization");
+        const ok = req.headers.has("x") ? authorizeCronRequest(header, "s").ok : authorizeCronRequest(header, "s");
+        if (!ok) return json({}, { status: 401 });
+        return json(await getTicket(1));
+      }
+      export async function PUT(req: Request) {
+        const userId = req.headers.has("x") ? (await auth()).userId : (await auth()).userId;
+        if (!userId) return json({}, { status: 401 });
+        return json(await getTicket(1));
+      }`);
+    // With the header, userId holds the whole session object, which is always truthy.
+    expect(result.GET).toEqual([
+      "auth() at line 9: its userId is neither kept nor tested",
+      "auth() at line 9: its userId is neither kept nor tested",
+      "line 11: lib/data#getTicket runs before any guard has passed",
+    ]);
+    expect(result.POST).toEqual([
+      "authorizeCronRequest() at line 15: its ok is neither kept nor tested",
+      "authorizeCronRequest() at line 15: its ok is neither kept nor tested",
+      "line 17: lib/data#getTicket runs before any guard has passed",
+    ]);
+    // Both branches read userId: a yes-or-no either way.
+    expect(result.PUT).toEqual([]);
+    const limitChoice = `
+      const target = await resolveIngestKey(id);
+      if (!target) {
+        await recordInvalidKey(id, null);
+        return json({}, { status: 401 });
+      }
+      const ok = id.length > 8 ? (await rateLimitDurable("a")).ok : await rateLimitDurable("b");
+      if (!ok) {
+        await recordIngestionFailure({ reason: "rate_limited" });
+        return json({}, { status: 429 });
+      }
+      await createTicket({ id });`;
+    expect(checkPublic(CONTACT, "POST", contact(limitChoice))).toContain("rateLimitDurable() never refuses anyone");
   });
 
   it("takes a session's userId as the proof in !a && !b, never the session object", () => {
