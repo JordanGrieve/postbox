@@ -21,6 +21,18 @@ updates:
       npm-minor-and-patch:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+    ignore:
+      # The types must describe the Node that runs the code: 22, in CI's
+      # node-version and on Vercel. A newer major type-checks calls that
+      # Node 22 does not have. Bump it by hand, with the runtime (PR #67).
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      # TypeScript 7's package has no compiler API. typescript-eslint, which
+      # every lint run uses through eslint-config-next, still needs it
+      # (8.74.0 accepts below 6.1), and so does tests/console-calls.test.ts.
+      # Remove this once typescript-eslint supports 7 (PR #70, 3 Dec 2026).
+      - dependency-name: "typescript"
+        versions: [">=7"]
 
   - package-ecosystem: "github-actions"
     directory: "/"

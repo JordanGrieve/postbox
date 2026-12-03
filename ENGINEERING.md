@@ -436,8 +436,11 @@ once it has merged into `staging` (feature branches get no Vercel preview).
 - **Dependencies:** run releases one to three months old, never the newest:
   Dependabot (`.github/dependabot.yml`) waits 30 days before proposing one, and
   a hand-made bump installs with `--before` a month back so what it pulls in
-  has settled too. `npm audit --omit=dev` before a release. Add one only when
-  nothing in `lib/` or the platform does the job, and say why in the PR.
+  has settled too. Two majors are held back on purpose, each with its reason
+  in that file: `@types/node` moves with the Node runtime, and TypeScript 7
+  waits for typescript-eslint. `npm audit --omit=dev` before a release. Add
+  one only when nothing in `lib/` or the platform does the job, and say why
+  in the PR.
 
 ## 9. Performance
 
