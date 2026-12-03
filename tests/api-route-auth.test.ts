@@ -67,10 +67,10 @@ import ts from "typescript";
  *
  * A PUBLIC entry's rate limit may sit inside an if or a loop, because the
  * real routes check one bucket per loop pass and skip the IP bucket when
- * there is no IP. What follows counts as limited, so a condition that skips
- * the limit for everyone, or a loop over no buckets, is not reported. (A
- * branch that always leaves, like the key check's own refusal, is not
- * carried past: nothing after it ran the limit.)
+ * there is no IP. What follows counts as limited, whatever the condition:
+ * one the caller controls (a header that skips the limit), or a loop over
+ * no buckets, is not reported. (A branch that always leaves, like the key
+ * check's own refusal, is not carried past: nothing after it ran the limit.)
  *
  * It proves authentication — a signed-in caller, a valid signature or the
  * cron secret — not tenancy, which tests/tenancy-invariants.test.ts and
@@ -479,7 +479,7 @@ function resolveValue(project: Project, ctx: FileCtx, expr: ts.Expression, depth
   if (ts.isCallExpression(e) && e.arguments.length === 1) {
     const callee = strip(e.expression);
     const origin = ts.isIdentifier(callee) ? originOf(ctx, callee) : null;
-    if (origin?.kind === "code" && !origin.mixed && origin.id === "react#cache") return resolveValue(project, ctx, e.arguments[0], depth + 1);
+    if (origin?.kind === "code" && origin.id === "react#cache") return resolveValue(project, ctx, e.arguments[0], depth + 1);
   }
   return {
     problem:
@@ -765,10 +765,10 @@ interface Gate {
    */
   toEnd: boolean;
   /**
-   * As ranges, but carried on past any if or loop around the check, so it
-   * also covers code that runs when the check was never reached. Only a rate
-   * limit is read this way: the real routes check one bucket per loop pass,
-   * and skip the IP bucket when there is no IP.
+   * As ranges, but carried on past an if or loop around the check that can
+   * fall through, so it also covers code that runs when the check was never
+   * reached. Only a rate limit is read this way: the real routes check one
+   * bucket per loop pass, and skip the IP bucket when there is no IP.
    */
   pastBranches: Array<[number, number]>;
   /** The branch a refused caller runs: if (!limit.ok) { this }. Empty unless the test is negative. */
@@ -1704,6 +1704,30 @@ describe("the detector", () => {
     expect(checkPublic(CONTACT, "POST", contact(limitChoice))).toContain("rateLimitDurable() never refuses anyone");
   });
 
+  it("reads an alternative in place only as its guard's own answer", () => {
+    const result = check(`${IMPORTS}
+      import { authorizeCronRequest } from "@/lib/campaign-cron";
+      export async function POST(req: Request) {
+        const { userId } = await auth();
+        if (!userId && !authorizeCronRequest(req.headers.get("authorization"), "s")) return json({}, { status: 401 });
+        return json(await getTicket(1));
+      }
+      export async function PUT() {
+        const { userId } = await auth();
+        if (!userId && !(await auth())) return json({}, { status: 401 });
+        return json(await getTicket(1));
+      }
+      export async function PATCH() {
+        const { userId } = await auth();
+        if (!userId && !(await auth()).userId) return json({}, { status: 401 });
+        return json(await getTicket(1));
+      }`);
+    // The cron result and the session are objects: always truthy, so neither test refuses anyone.
+    expect(result.POST).toContain("line 11: lib/data#getTicket runs before any guard has passed");
+    expect(result.PUT).toContain("line 16: lib/data#getTicket runs before any guard has passed");
+    expect(result.PATCH).toEqual([]);
+  });
+
   it("takes as a second proof only an answer that was certainly kept, and awaited", () => {
     // A var can be kept in a block that never ran, so ok may still be true.
     const { GET } = check(`${IMPORTS}
@@ -1963,6 +1987,22 @@ describe("the detector", () => {
         return json({ type: event.type });
       }`);
     expect(POST).toEqual(["line 7: lib/stripe#stripeClient runs before any guard has passed"]);
+    // A client that is only sometimes Stripe's: its constructEvent is not the signature check.
+    const chosen = check(`
+      import { stripeClient } from "@/lib/stripe";
+      import { json } from "@/lib/http";
+      export async function POST(req: Request) {
+        const stripe = req.headers.has("x") ? stripeClient() : { webhooks: { constructEvent: () => ({ type: "x" }) } };
+        const raw = await req.text();
+        let event;
+        try {
+          event = stripe.webhooks.constructEvent(raw, "sig", "secret");
+        } catch {
+          return new Response("Bad signature", { status: 400 });
+        }
+        return json({ type: event.type });
+      }`);
+    expect(chosen.POST[0]).toMatch(/^calls no guard/);
   });
 
   it("finds a handler however it is exported, and refuses one it cannot see inside", () => {
@@ -2185,6 +2225,28 @@ describe("the detector", () => {
     ]);
   });
 
+  it("reads an if/else that leaves either way, and a limit that wraps its work", () => {
+    const eitherWay = `
+      const target = await resolveIngestKey(id);
+      if (!target) {
+        const limit = await rateLimitDurable("guess");
+        if (!limit.ok) return json({}, { status: 429 });
+        await recordInvalidKey(id, null);
+        if (id.length > 8) return json({}, { status: 401 });
+        else return json({}, { status: 404 });
+      }
+      await createTicket({ id });`;
+    expect(checkPublic(CONTACT, "POST", contact(eitherWay))).toContain("line 18: lib/data#createTicket runs before rateLimitDurable() has passed");
+    const wraps = `
+      const limit = await rateLimitDurable("ingest");
+      if (limit.ok) {
+        await createTicket({ id });
+      }`;
+    expect(checkPublic(CONTACT, "POST", contact(`${keyCheck} ${wraps}`))).toEqual([
+      "lib/ingestion-log#recordIngestionFailure no longer runs without a rate limit's yes; take it out of unlimited",
+    ]);
+  });
+
   it("allows recording a refusal only inside the rate limit's refusal", () => {
     const flood = `
       for (let i = 0; i < 1000; i++) await recordIngestionFailure({ reason: "rate_limited" });`;
@@ -2257,6 +2319,34 @@ describe("the detector", () => {
       "resolveIngestKey() at line 10 is not awaited, so its answer is a Promise, which is always truthy",
       "resolveIngestKey() at line 10 is not awaited, so its answer is a Promise, which is always truthy",
       ...unguarded(10),
+    ]);
+  });
+
+  it("follows every way an expression can choose its callee", () => {
+    const result = check(`${IMPORTS}
+      export async function GET(req: Request) {
+        await (req.headers.get("x") || deleteWorkspace)(1);
+        await (req.headers.get("x") ?? deleteWorkspace)(2);
+        await (0, deleteWorkspace)(3);
+        let f;
+        await (f = deleteWorkspace)(4);
+        await [...[deleteWorkspace]][0](5);
+        await ({ ...{ wipe: deleteWorkspace } }).wipe(6);
+        await [fetch][0]("https://example.com");
+        await [deleteWorkspace, fetch][0](7);
+        const { userId } = await auth();
+        if (!userId) return json({}, { status: 401 });
+        return json({ ok: true });
+      }`);
+    expect(result.GET).toEqual([
+      "line 8: lib/data#deleteWorkspace runs before any guard has passed",
+      "line 9: lib/data#deleteWorkspace runs before any guard has passed",
+      "line 10: lib/data#deleteWorkspace runs before any guard has passed",
+      "line 12: lib/data#deleteWorkspace runs before any guard has passed",
+      "line 13: lib/data#deleteWorkspace runs before any guard has passed",
+      "line 14: lib/data#deleteWorkspace runs before any guard has passed",
+      "line 15: global#fetch runs before any guard has passed",
+      "line 16: lib/data#deleteWorkspace | global#fetch runs before any guard has passed",
     ]);
   });
 
