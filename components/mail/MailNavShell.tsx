@@ -272,8 +272,14 @@ export default function MailNavShell({
             <Icon name="mail" size={18} />
             <span className="pbm-folder-label">Inbox</span>
             {/* What is waiting on a reply, the number the list's "To reply"
-                tab shows. */}
+                tab shows. Read as "Inbox, 12 to reply" rather than
+                "Inbox12" (NVDA, 2 Dec 2026): the row is a flex row, Chrome
+                drops a space between flex items from what it reads out, and
+                a hidden no-break space is kept. The hidden words say what
+                the number counts, which the screen shows by position only. */}
+            <span className="pbm-sr">,&nbsp;</span>
             <span className="pbm-folder-count">{counts.inbox}</span>
+            <span className="pbm-sr">&nbsp;to reply</span>
           </Link>
           <Link prefetch={false}
             href="/newsletters"

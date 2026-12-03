@@ -1,9 +1,26 @@
 // @vitest-environment happy-dom
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { within } from "@testing-library/react";
 import Pricing from "../app/pricing/page";
+import MessageList from "../components/mail/MessageList";
+import MailNavShell from "../components/mail/MailNavShell";
 import { PLANS, formatPrice } from "../lib/pricing";
 import { INBOX_RIVALS, aboutGbp, teamMonthlyUsd } from "../lib/competitor-prices";
+import type { MailCountsDTO } from "../components/mail/types";
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/inbox",
+  useSearchParams: () => new URLSearchParams(),
+  useRouter: () => ({ push: () => {}, replace: () => {}, refresh: () => {} }),
+}));
+vi.mock("@/lib/use-inbox-live", () => ({ useInboxLive: () => undefined }));
+// Clerk, which has no business in a markup test.
+vi.mock("@/components/AuditedSignOutButton", () => ({
+  default: ({ children }: { children: React.ReactNode }) => <button type="button">{children}</button>,
+}));
+
+const parse = (html: string) => new DOMParser().parseFromString(html, "text/html");
 
 /*
   ── WORDS THAT RAN TOGETHER (NVDA 2026.3 run, 2 Dec 2026) ──
@@ -72,8 +89,45 @@ describe("spoken() is the reading Chrome gave, so these tests can fail", () => {
   });
 });
 
+describe("a count is read apart from its label", () => {
+  it("the list's tabs read 'To reply, 2' and 'Done, 1'", () => {
+    const doc = parse(
+      renderToStaticMarkup(
+        <MessageList rows={[]} view="inbox" counts={{ toReply: 2, done: 1 }} page={1} pageCount={1} total={2} />,
+      ),
+    );
+    const tabs = [...doc.querySelectorAll(".pbm-tab")];
+    expect(tabs.map(spoken)).toEqual(["To reply, 2", "Done, 1"]);
+    // And the accessible name a Tab onto each says carries the pause too.
+    // The computation spaces around the hidden span ("To reply , 2"), as
+    // Chrome's own did when measured; the comma is the part that matters.
+    const nav = within(doc.body).getByRole("navigation", { name: "Inbox" });
+    expect(within(nav).getAllByRole("link")).toHaveLength(2);
+    expect(within(nav).getByRole("link", { name: /^To reply\s*,\s+2$/ })).toBeTruthy();
+    expect(within(nav).getByRole("link", { name: /^Done\s*,\s+1$/ })).toBeTruthy();
+  });
+
+  it("the nav's Inbox row reads 'Inbox, 3 to reply'", () => {
+    const counts = { inbox: 3, closed: 1 } satisfies MailCountsDTO;
+    const doc = parse(
+      renderToStaticMarkup(
+        <MailNavShell
+          workspaceName="Open Door Bakery"
+          userLabel="emma@opendoorbakery.co.uk"
+          counts={counts}
+          billing={null}
+          contactEmail="hello@postbox.help"
+        />,
+      ),
+    );
+    const inbox = doc.querySelector('.pbm-folder[href="/inbox"]');
+    expect(inbox, "no Inbox row in the nav").not.toBeNull();
+    expect(spoken(inbox!)).toBe("Inbox, 3 to reply");
+  });
+});
+
 describe("the pricing page reads with its spaces", () => {
-  const doc = new DOMParser().parseFromString(renderToStaticMarkup(Pricing()), "text/html");
+  const doc = parse(renderToStaticMarkup(Pricing()));
 
   it("says each plan's price as '£12 per month', not '£12per month'", () => {
     const prices = [...doc.querySelectorAll(".prc-price")];

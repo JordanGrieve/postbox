@@ -110,6 +110,11 @@ export default function MessageList({
               aria-current={view === t.key ? "page" : undefined}
             >
               {t.label}
+              {/* "To reply, 0", not "To reply0" (NVDA, 2 Dec 2026). The
+                  tab is a flex row, and Chrome drops a space between flex
+                  items from what it reads out; a hidden no-break space is
+                  kept. tests/spoken-separators.test.tsx. */}
+              <span className="pbm-sr">,&nbsp;</span>
               <span className="pbm-tab-count">{t.count}</span>
             </Link>
           ))}
