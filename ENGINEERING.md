@@ -399,6 +399,7 @@ the probes), then use the change on the dev server or the Vercel preview.
   public): `auth()` or `resolveViewer`; for webhooks `verifySvixSignature`
   (`lib/svix.ts`) or Stripe's `constructEvent` on the raw body; for cron
   `authorizeCronRequest`.
+  `tests/api-route-auth.test.ts` checks `app/api`; exceptions go in its `PUBLIC`.
 - **Public endpoints** use `rateLimitDurable`, `readFields`, and
   `recordInvalidKey` for bad keys.
 - **Escape output.** HTML strings only from `lib/newsletter.ts`,
