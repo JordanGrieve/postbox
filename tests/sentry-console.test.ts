@@ -79,6 +79,26 @@ describe("scrubText", () => {
     expect(scrubText("<a@b.com>,c@d.org;\ne@f.net")).toBe("<[email]>,[email];\n[email]");
   });
 
+  it("takes out an address with any character a local part may hold, whole", () => {
+    // RFC 5322's atext. An address split at the first one the pattern did not
+    // know kept everything before it: "jane.doe=orders@…" sent "jane.doe=",
+    // a forwarding (SRS) address sent the original domain, and "{jane}@…"
+    // was not seen as an address at all (CodeRabbit on #56, 3 Dec 2026).
+    for (const address of [
+      "jane.doe=orders@example.com",
+      "SRS0=HHH=TT=example.com=jane@relay.example.net",
+      "jane&doe@example.com",
+      "jane!doe@example.com",
+      "jane#doe@example.com",
+      "jane/doe@example.com",
+      "{jane}@example.com",
+      "jane~doe@example.com",
+      "j*a$n?e^d`o|e@example.com",
+    ]) {
+      expect(scrubText(`bounced: ${address}.`), address).toBe("bounced: [email].");
+    }
+  });
+
   it("leaves package versions, scoped paths and ticket routes alone", () => {
     for (const keep of ["next@16.0.1", "node_modules/@sentry/core/build", "/api/tickets/41/reply"]) {
       expect(scrubText(keep)).toBe(keep);
@@ -108,6 +128,10 @@ describe("scrubText", () => {
       `jane@${"b.".repeat(100_000)}1`,
       `${"o'b".repeat(21)}@${"é.".repeat(100_000)}`,
       "a@b.a".repeat(40_000),
+      // The rest of a local part's characters, with no @ and with one at the end.
+      "=".repeat(200_000),
+      `${"{|}~&!#".repeat(30_000)}@x`,
+      "=@".repeat(100_000),
     ];
     for (const run of runs) {
       const started = performance.now();
@@ -609,12 +633,13 @@ describe("what a console line sends", () => {
     }
   });
 
-  it("takes out addresses beyond ASCII, and with an apostrophe, whole", async () => {
+  it("takes out addresses beyond ASCII, with an apostrophe, and forwarded, whole", async () => {
     const events = await eventsSentWhile(() => {
       console.error("[email] bounced: x@bücher.de");
       console.error("[email] bounced: o'brien@example.com");
+      console.error("[email] bounced: SRS0=HHH=TT=example.com=jane.doe@relay.example.net");
     });
-    expect(events).toHaveLength(2);
+    expect(events).toHaveLength(3);
     for (const event of events) {
       expect(event.message).toBe("[email] bounced: [email]");
       expect(event.fingerprint).toEqual(["console", "[email] bounced: [email]"]);
