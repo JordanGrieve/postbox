@@ -28,7 +28,6 @@ import { readinessSteps, readyToSend } from "@/lib/campaign-readiness";
 import type { RecipientStatus } from "@/db/schema";
 import { useDismiss } from "@/lib/use-dismiss";
 import {
-  draftExcerpt,
   formatKeptTime,
   useLocalDraft,
   type DraftScope,
@@ -38,13 +37,16 @@ import LiveRegion from "@/components/LiveRegion";
 import DraftConflict from "@/components/DraftConflict";
 import {
   STATUS_LABELS,
+  adoptIfUnchanged,
   authoredFields,
   blankProduct,
-  campaignVersion,
+  describeChanges,
   draftFrom,
   emptyDraft,
   parseAuthored,
   productFrom,
+  serverCopy,
+  type ServerCopy,
   type AbortState,
   type ArmTarget,
   type AudienceJson,
@@ -284,6 +286,7 @@ export default function Composer({
   const preheaderRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const errorRef = useRef<HTMLElement>(null);
+  const duplicateRef = useRef<HTMLButtonElement>(null);
   const lastFocused = useRef<FieldKey>("body");
   const router = useRouter();
 
@@ -301,17 +304,36 @@ export default function Composer({
        were made to puts them straight back, marked unsaved, and says so.
      - If the campaign has changed since (saved elsewhere, scheduled, sent),
        DraftConflict asks, and the form is read-only until it is answered.
-     - A save that never reached the server (offline, a dropped connection)
-       is tried again by itself when the browser comes back online.
+     - A save that failed because the browser was offline is tried again by
+       itself when it comes back online. Not one that failed while online:
+       that request may have landed with only its answer lost, and a second
+       POST would make a second campaign.
      - The kept copy is removed when a save is CONFIRMED — `dirty` goes
-       false — or when the person discards the changes.
+       false — or when the person discards the changes. Words typed while a
+       save was on its way are kept, on screen and on the device (2 Dec
+       review: the answer used to replace them with what had been sent).
 
-    `serverVersion` is what the server held when these edits began: set from
-    open() and save(), never from refreshDiagnosis(), because adopting a
-    newer stamp there without its content would make a colleague's newer
-    save look like the one these edits were made to.
+    `known` is what the server held when these edits began (ServerCopy in
+    composer-model.ts): set from open() and save(), and moved on by the
+    schedule actions and refreshDiagnosis() only when the words are the
+    same, so a colleague's newer save never looks like the one these edits
+    were made to.
   */
-  const [serverVersion, setServerVersion] = useState<string | null>(null);
+  const [known, setKnown] = useState<ServerCopy | null>(null);
+  // A campaign that can no longer be edited has a version no kept copy can
+  // match, so one is never put back into it silently: it always asks, and
+  // offers only what can be done (discard, or copy the words out).
+  const serverVersion =
+    known === null ? null : editable ? known.version : `locked:${known.version}`;
+  /**
+   * The draft and its dirty flag as of the last commit, for the async
+   * handlers: a save or a schedule change answers after the person may have
+   * typed more, and the closure that sent it cannot see that.
+   */
+  const latest = useRef({ draft, dirty });
+  useEffect(() => {
+    latest.current = { draft, dirty };
+  });
   /** A save that failed before reaching the server, to retry when back online. */
   const [retryOnline, setRetryOnline] = useState(false);
   /** What the draft status region says: a restore, coming back online. */
@@ -329,8 +351,9 @@ export default function Composer({
           : `campaign:${draft.id}`,
     serverVersion,
     value: authored,
-    unsaved: dirty,
+    unsaved: dirty && editable,
     parse: parseAuthored,
+    rebaseOnNewVersion: true,
     onRestore: (fields, savedAt) => {
       setDraft((d) => ({ ...d, ...fields }));
       setDirty(true);
@@ -480,7 +503,7 @@ export default function Composer({
     setDraft(emptyDraft());
     setStartedFrom("blank");
     setSavedId(null);
-    setServerVersion(null);
+    setKnown(null);
     setDirty(false);
     setSaved(false);
     setError(null);
@@ -624,7 +647,7 @@ export default function Composer({
       }
       setDraft(draftFrom(payload.campaign));
       setSavedId(payload.campaign.id);
-      setServerVersion(campaignVersion(payload.campaign));
+      setKnown(serverCopy(payload.campaign));
       setDraftNote(null);
       setRetryOnline(false);
       setRecipients(payload.recipients ?? null);
@@ -664,6 +687,8 @@ export default function Composer({
     setSaving(true);
     setError(null);
     setRetryOnline(false);
+    /** What this request sends, to tell afterwards whether more was typed. */
+    const sent = draft;
     try {
       const body = JSON.stringify({
         name: draft.name,
@@ -703,10 +728,11 @@ export default function Composer({
                 body,
               });
       } catch {
-        // It never reached the server. Tried again when the browser says it
-        // is back online (onReconnect above); a connection that is "online"
-        // but cannot reach Postbox gets no such event, so it says try again.
-        setRetryOnline(true);
+        // No answer. Offline, it never left, and is tried again when the
+        // browser is back (onReconnect above). Online, it may have landed
+        // with only the answer lost, so it is left to the person: a second
+        // POST would be a second campaign.
+        setRetryOnline(!navigator.onLine);
         setError(
           !navigator.onLine
             ? local.keeping
@@ -738,17 +764,29 @@ export default function Composer({
         return;
       }
 
-      // Confirmed, so the kept copy goes. Explicitly: a first save moves the
-      // key from campaign:new to the new id, and the writer only ever tends
-      // the current key — campaign:new would otherwise be offered back as an
-      // unsaved new campaign the next time somebody pressed New.
-      local.clear();
-      setDraft(draftFrom(payload.campaign));
+      // Confirmed, so the kept copy goes — if it is still this tab's. A
+      // first save moves the key from campaign:new to the new id, and the
+      // writer only tends the current key, so campaign:new would otherwise
+      // be offered back the next time somebody pressed New; and another tab
+      // writing the same key since is not this tab's to delete.
+      const now = latest.current.draft;
+      local.clear(authoredFields(now));
+      const fresh = draftFrom(payload.campaign);
       setSavedId(payload.campaign.id);
-      setServerVersion(campaignVersion(payload.campaign));
-      setDraftNote(null);
-      setDirty(false);
+      setKnown(serverCopy(payload.campaign));
       setSaved(true);
+      if (now === sent) {
+        setDraft(fresh);
+        setDraftNote(null);
+        setDirty(false);
+      } else {
+        // Typed while it saved. The server's answer is what was SENT, and
+        // replacing the screen with it threw the newer words away, from the
+        // screen and from the device. Keep them; they are unsaved, against
+        // the version just saved.
+        setDraft((cur) => ({ ...fresh, ...authoredFields(cur) }));
+        setDraftNote("Saved. You’ve changed it since — save again to keep that too.");
+      }
       await refreshList();
     } finally {
       setSaving(false);
@@ -762,6 +800,20 @@ export default function Composer({
   */
   function focusError() {
     requestAnimationFrame(() => errorRef.current?.focus());
+  }
+
+  /*
+    Both of the kept-changes buttons take themselves away when pressed, which
+    would drop the keyboard focus to <body> (2.4.3). It goes to the form
+    instead, once the fields are enabled again — or, on a campaign that can
+    no longer be edited, to Duplicate, which is the way forward from there.
+  */
+  function focusAfterChoice() {
+    requestAnimationFrame(() => {
+      const name = document.getElementById("nl-name");
+      if (name instanceof HTMLInputElement && !name.disabled) name.focus();
+      else duplicateRef.current?.focus();
+    });
   }
 
   /**
@@ -785,12 +837,17 @@ export default function Composer({
     try {
       const res = await fetch(`/api/campaigns/${id}`);
       const payload = (await res.json()) as {
+        campaign?: CampaignJson;
         health?: CampaignHealth;
         recipients?: Record<RecipientStatus, number>;
       };
       if (!res.ok) return;
       setHealth(payload.health ?? null);
       setRecipients(payload.recipients ?? null);
+      // Queueing and discarding recipients move updated_at; follow it when
+      // the words are the ones this screen holds (ServerCopy).
+      const campaign = payload.campaign;
+      if (campaign) setKnown((k) => adoptIfUnchanged(k, campaign));
     } catch {
       // Best effort, and deliberately silent: the action it follows has
       // already succeeded and said so. An error here would report a failure
@@ -923,7 +980,7 @@ export default function Composer({
         });
         return;
       }
-      setDraft(draftFrom(payload.campaign));
+      takeServerState(payload.campaign);
       setSchedule({
         kind: "armed",
         immediate: payload.immediate === true,
@@ -933,6 +990,21 @@ export default function Composer({
     } catch {
       setSchedule({ kind: "error", message: "Couldn’t reach the server." });
     }
+  }
+
+  /**
+   * The server's answer to a schedule change: its status, times and counts.
+   *
+   * Its words only when there are no unsaved ones. Cancelling a schedule
+   * with edits on screen used to replace them with the server's text, leave
+   * `dirty` set, and so overwrite the copy kept on the device with the very
+   * words it existed to protect (2 Dec 2026 review).
+   */
+  function takeServerState(c: CampaignJson) {
+    const fresh = draftFrom(c);
+    const keepWords = latest.current.dirty;
+    setDraft((cur) => (keepWords ? { ...fresh, ...authoredFields(cur) } : fresh));
+    setKnown((k) => adoptIfUnchanged(k, c));
   }
 
   /** Disarm it again: scheduled → draft. The recipient rows are left alone. */
@@ -954,7 +1026,7 @@ export default function Composer({
         });
         return;
       }
-      setDraft(draftFrom(payload.campaign));
+      takeServerState(payload.campaign);
       setSchedule({ kind: "cancelled" });
       await Promise.all([refreshList(), refreshDiagnosis(savedId)]);
     } catch {
@@ -1370,6 +1442,7 @@ export default function Composer({
             */}
             {draft.id !== null && (
               <button
+                ref={duplicateRef}
                 type="button"
                 className="nl-duplicate"
                 onClick={duplicate}
@@ -1413,11 +1486,31 @@ export default function Composer({
                 : `You have changes to this campaign from ${formatKeptTime(local.conflict.savedAt)} that were never saved, but it is ${STATUS_LABELS[draft.status].toLowerCase()} now and can’t take them. Duplicate it to make them again.`
               : null
           }
-          excerpt={local.conflict ? draftExcerpt(local.conflict.value.body) : undefined}
+          // What differs, by field: the body alone said nothing when only the
+          // name had changed (2 Dec 2026 review).
+          excerpt={local.conflict ? describeChanges(local.conflict.value, authored) : undefined}
+          // Sent since: the words cannot go back in, so they can be copied out.
+          copyText={
+            local.conflict && !editable
+              ? `${local.conflict.value.subject}\n\n${local.conflict.value.body}`
+              : undefined
+          }
+          copyLabel="Your unsaved subject and message, to copy"
           keepLocalLabel="Use my unsaved changes"
           keepServerLabel="Discard my unsaved changes"
-          onKeepLocal={editable ? local.keepLocal : undefined}
-          onKeepServer={local.keepServer}
+          discardTitle="Discard your unsaved changes?"
+          onKeepLocal={
+            editable
+              ? () => {
+                  local.keepLocal();
+                  focusAfterChoice();
+                }
+              : undefined
+          }
+          onKeepServer={() => {
+            local.keepServer();
+            focusAfterChoice();
+          }}
         />
 
         {draft.status === "imported" ? (

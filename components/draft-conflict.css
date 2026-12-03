@@ -56,6 +56,31 @@
   overflow-wrap: anywhere;
 }
 
+.pb-draft-conflict-copy {
+  display: grid;
+  gap: 6px;
+}
+
+.pb-draft-conflict-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.pb-draft-conflict-copytext {
+  width: 100%;
+  min-width: min(46ch, 100%);
+  min-height: var(--tap-min, 44px);
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+
 .pb-draft-conflict-actions {
   display: flex;
   flex-wrap: wrap;

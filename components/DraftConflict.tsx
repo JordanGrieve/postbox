@@ -1,5 +1,6 @@
 import { useId } from "react";
 import LiveRegion from "./LiveRegion";
+import ConfirmButton from "./ConfirmButton";
 import "./draft-conflict.css";
 
 /**
@@ -17,21 +18,38 @@ import "./draft-conflict.css";
  * Nothing here decides anything: the editor words the question for its own
  * record, and is read-only until one of the buttons is pressed — which is
  * what makes "never overwritten silently" true in both directions.
+ *
+ * ── DISCARDING ASKS FIRST ──
+ * The kept copy is the only copy, so throwing it away is an act that cannot
+ * be undone, and goes through ConfirmButton like every other one
+ * (STYLE-GUIDE.md, "Confirming what cannot be undone"; 2 Dec 2026 review).
  */
 export default function DraftConflict({
   question,
   excerpt,
+  copyText,
+  copyLabel = "Your unsaved text, to copy",
   keepLocalLabel,
   keepServerLabel,
+  discardTitle,
   onKeepLocal,
   onKeepServer,
 }: {
   /** What to ask, or null when there is no kept draft in question. */
   question: string | null;
-  /** The start of the kept text, so the choice is not made blind. */
+  /** What the kept copy holds, briefly, so the choice is not made blind. */
   excerpt?: string;
+  /**
+   * The kept text whole, in a read-only box it can be copied from. For when
+   * it cannot be put back (a campaign sent since): without it, the only way
+   * out of the question was to throw the work away.
+   */
+  copyText?: string;
+  copyLabel?: string;
   keepLocalLabel: string;
   keepServerLabel: string;
+  /** The confirmation's heading: "Discard your unsent reply?" */
+  discardTitle: string;
   /**
    * Absent when the kept copy cannot be used (a campaign that has been sent
    * since): then the only choice offered is the one that can be carried out.
@@ -40,6 +58,7 @@ export default function DraftConflict({
   onKeepServer: () => void;
 }) {
   const id = useId();
+  const copyId = useId();
   const open = question !== null;
   return (
     <div
@@ -53,6 +72,20 @@ export default function DraftConflict({
         {question}
       </LiveRegion>
       {open && excerpt && <blockquote className="pb-draft-conflict-excerpt">{excerpt}</blockquote>}
+      {open && copyText !== undefined && (
+        <div className="pb-draft-conflict-copy">
+          <label className="pb-draft-conflict-label" htmlFor={copyId}>
+            {copyLabel}
+          </label>
+          <textarea
+            id={copyId}
+            className="pb-draft-conflict-copytext"
+            readOnly
+            rows={6}
+            value={copyText}
+          />
+        </div>
+      )}
       {open && (
         <div className="pb-draft-conflict-actions">
           {onKeepLocal && (
@@ -60,10 +93,14 @@ export default function DraftConflict({
               {keepLocalLabel}
             </button>
           )}
-          {/* Danger: the kept copy is deleted, and nothing can bring it back. */}
-          <button type="button" className="stg-button stg-button--danger" onClick={onKeepServer}>
-            {keepServerLabel}
-          </button>
+          <ConfirmButton
+            label={keepServerLabel}
+            title={discardTitle}
+            confirmText="Discard"
+            onConfirm={onKeepServer}
+          >
+            It is deleted from this device, and can’t be brought back.
+          </ConfirmButton>
         </div>
       )}
     </div>

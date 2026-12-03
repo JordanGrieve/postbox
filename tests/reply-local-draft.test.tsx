@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import Thread from "../components/mail/Thread";
 import type { ContactCard } from "../components/mail/types";
 import type { MessageDTO, TicketDTO } from "../lib/serialize";
@@ -52,13 +52,24 @@ const SECOND = message(42, "Actually, Sunday works too.");
 
 let online = true;
 
-function show(messages: MessageDTO[] = [FIRST]) {
-  window.matchMedia = vi.fn().mockReturnValue({
-    matches: false,
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-  });
-  render(
+/* The two browser APIs Thread and the shared Modal reach for, stood in and
+   put back after each test: happy-dom's matchMedia and <dialog> fall short. */
+const realMatchMedia = window.matchMedia;
+const realShowModal = HTMLDialogElement.prototype.showModal;
+const realClose = HTMLDialogElement.prototype.close;
+const narrow = {
+  matches: false,
+  media: "(min-width: 1181px)",
+  onchange: null,
+  addEventListener: () => {},
+  removeEventListener: () => {},
+  addListener: () => {},
+  removeListener: () => {},
+  dispatchEvent: () => false,
+} satisfies MediaQueryList;
+
+function thread(messages: MessageDTO[]) {
+  return (
     <Thread
       ticket={ticket}
       messages={messages}
@@ -69,8 +80,19 @@ function show(messages: MessageDTO[] = [FIRST]) {
       deleteNote={vi.fn()}
       backHref="/inbox"
       draftScope={scope}
-    />,
+    />
   );
+}
+
+function show(messages: MessageDTO[] = [FIRST]) {
+  return render(thread(messages));
+}
+
+/** Press the Discard button, then answer the confirmation it opens. */
+function discard(answer: "Discard" | "Cancel") {
+  fireEvent.click(screen.getByRole("button", { name: "Discard my unsent reply" }));
+  const dialog = screen.getByRole("dialog", { name: "Discard your unsent reply?" });
+  fireEvent.click(within(dialog).getByRole("button", { name: answer }));
 }
 
 function keepReply(text: string, base: string) {
@@ -92,12 +114,23 @@ const said = (role: "status" | "alert", pattern: RegExp) =>
 beforeEach(() => {
   online = true;
   Object.defineProperty(window.navigator, "onLine", { configurable: true, get: () => online });
+  window.matchMedia = () => narrow;
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+    this.setAttribute("open", "");
+  };
+  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+    this.removeAttribute("open");
+    this.dispatchEvent(new Event("close"));
+  };
   window.localStorage.clear();
 });
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  window.matchMedia = realMatchMedia;
+  HTMLDialogElement.prototype.showModal = realShowModal;
+  HTMLDialogElement.prototype.close = realClose;
   window.localStorage.clear();
 });
 
@@ -157,13 +190,52 @@ describe("a conversation that moved on while the reply sat here", () => {
     expect(kept()).toMatchObject({ value: "Yes, Saturdays.", base: "42" });
   });
 
-  it("Discard my unsent reply throws it away", () => {
+  it("Discard my unsent reply asks first, and Cancel keeps it", () => {
     keepReply("Yes, Saturdays.", "41");
     show([FIRST, SECOND]);
-    fireEvent.click(screen.getByRole("button", { name: "Discard my unsent reply" }));
+    discard("Cancel");
+    expect(kept()?.value).toBe("Yes, Saturdays.");
+    expect(screen.getByRole("button", { name: "Put my reply back" })).toBeTruthy();
+  });
+
+  it("Discard, confirmed, throws it away and puts the keyboard in the box", async () => {
+    keepReply("Yes, Saturdays.", "41");
+    show([FIRST, SECOND]);
+    discard("Discard");
     expect(box().value).toBe("");
     expect(box().readOnly).toBe(false);
     expect(kept()).toBeNull();
+    // The buttons are gone; focus is not left on <body>.
+    await vi.waitFor(() => expect(document.activeElement).toBe(box()));
+  });
+
+  it("a new message arriving does not re-date a reply nobody touched", () => {
+    const { rerender } = show([FIRST]);
+    fireEvent.change(box(), { target: { value: "Yes, Saturdays." } });
+    expect(kept()?.base).toBe("41");
+    // The customer writes again while the reply sits there untouched…
+    rerender(thread([FIRST, SECOND]));
+    // …so it is still a reply to 41, and coming back would ask.
+    expect(kept()?.base).toBe("41");
+  });
+});
+
+describe("typing while it sends", () => {
+  it("keeps what was added, without the part that went, and says it is unsent", async () => {
+    let answer!: (r: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((r) => (answer = r))));
+    show();
+    fireEvent.change(box(), { target: { value: "Yes, Saturdays." } });
+    fireEvent.click(send());
+    await vi.waitFor(() => expect(send().textContent).toContain("Sending…"));
+    fireEvent.change(box(), { target: { value: "Yes, Saturdays. PS the van is blue." } });
+    await act(async () => {
+      answer(new Response(JSON.stringify({ emailSent: true }), { status: 201 }));
+    });
+    await vi.waitFor(() => expect(said("status", /Reply sent/)).toBeTruthy());
+    expect(box().value).toBe("PS the van is blue.");
+    expect(said("status", /typed while it sent, and hasn’t been sent/)).toBeTruthy();
+    expect(kept()?.value).toBe("PS the van is blue.");
   });
 });
 

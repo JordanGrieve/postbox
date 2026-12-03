@@ -154,6 +154,15 @@ export default function Thread({
     },
   });
   const deciding = local.conflict !== null;
+  /** The box as of the last commit, for sendReply's answer (see there). */
+  const replyRef = useRef(replyText);
+  useEffect(() => {
+    replyRef.current = replyText;
+  });
+  /** The choice's buttons remove themselves; focus goes to the box (2.4.3). */
+  function focusBox() {
+    requestAnimationFrame(() => inputRef.current?.focus());
+  }
   /** Said while the browser is offline, in the region results are said in. */
   const offlineNote = local.online
     ? null
@@ -277,6 +286,8 @@ export default function Thread({
   }
 
   async function sendReply() {
+    /** The box as sent, to tell afterwards what was typed while it went. */
+    const typed = replyText;
     const message = replyText.trim();
     // Also covers Ctrl/⌘+Enter, which does not go through the button.
     if (!message || sending || busy || deciding) return;
@@ -326,22 +337,27 @@ export default function Thread({
       setError(refusal ?? "Couldn't send your reply. Check your connection and try again.");
       return;
     }
-    // Sent: the kept copy has done its job. Emptying the box below would
-    // remove it too; saying so here keeps the order obvious.
-    local.clear();
-    setReplyText("");
-    if (inputRef.current) inputRef.current.style.height = "auto";
+    // Sent. The box empties, and that is what removes the kept copy — except
+    // for anything typed while it went, which was emptied too until the
+    // 2 Dec review. A PS added after the sent text stays, without the part
+    // that went; anything else stays whole and is said to be unsent.
+    const now = replyRef.current;
+    const rest =
+      now === typed ? "" : now.startsWith(typed) ? now.slice(typed.length).trimStart() : now;
+    setReplyText(rest);
+    if (rest === "" && inputRef.current) inputRef.current.style.height = "auto";
+    const unsentNote = rest === "" ? "" : " What’s in the box now was typed while it sent, and hasn’t been sent.";
     // The refresh brings the reply into the transcript; follow it there.
     justSentRef.current = true;
     if (data.emailSent === false) {
       // Not sent, so not done: the route leaves it in To reply.
       if (status !== "closed") setStatus("in_progress");
-      setError("Saved to the thread, but email delivery isn't configured yet.");
+      setError(`Saved to the thread, but email delivery isn't configured yet.${unsentNote}`);
     } else {
       // Sent: the route moved it to Done. Said aloud as well as shown: the
       // box clearing is the only other sign, and a screen reader hears none.
       setStatus("closed");
-      setNotice("Reply sent. This conversation is now in Done.");
+      setNotice(`Reply sent. This conversation is now in Done.${unsentNote}`);
     }
     router.refresh();
   }
@@ -459,8 +475,15 @@ export default function Thread({
               excerpt={local.conflict ? draftExcerpt(local.conflict.value) : undefined}
               keepLocalLabel="Put my reply back"
               keepServerLabel="Discard my unsent reply"
-              onKeepLocal={local.keepLocal}
-              onKeepServer={local.keepServer}
+              discardTitle="Discard your unsent reply?"
+              onKeepLocal={() => {
+                local.keepLocal();
+                focusBox();
+              }}
+              onKeepServer={() => {
+                local.keepServer();
+                focusBox();
+              }}
             />
             <label className="pbm-reply-label" htmlFor={`pbm-reply-${ticket.id}`}>
               Reply to {firstName(ticket.customerName)}
