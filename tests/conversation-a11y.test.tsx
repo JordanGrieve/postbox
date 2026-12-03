@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
-import { render, cleanup, fireEvent, screen, act } from "@testing-library/react";
+import { render, cleanup, fireEvent, screen, act, within } from "@testing-library/react";
 import Thread from "../components/mail/Thread";
 import ContactRail from "../components/mail/ContactRail";
 import type { ContactCard } from "../components/mail/types";
-import type { MessageDTO, TicketDTO } from "../lib/serialize";
+import { formatDateTime, type MessageDTO, type TicketDTO } from "../lib/serialize";
 
 /**
  * The conversation, for somebody who cannot see it (28 Nov 2026 review).
@@ -140,6 +140,51 @@ describe("sending a reply", () => {
     expect(box.value).toBe("Of course.");
     // The box is described by the error, so returning to it reads it.
     expect(box.getAttribute("aria-describedby")).toBe(spoke()!.id);
+  });
+});
+
+describe("the transcript, message by message (NVDA 2026.3 run, 2 Dec 2026)", () => {
+  const sent = {
+    id: 2,
+    direction: "outbound",
+    body: "Of course, they're yours.",
+    sentAtIso: "2026-11-19T09:40:00.000Z",
+    deliveryStatus: "delivered",
+  } satisfies MessageDTO;
+
+  it("is a named region, so a Tab onto the scroller says what it is instead of reading every message", () => {
+    const { container } = render(<Thread {...props} messages={[first, sent]} />);
+    const region = screen.getByRole("region", { name: "Messages with Lesley" });
+    // The scroller itself: it is the element Chrome makes a Tab stop.
+    expect(region).toBe(container.querySelector(".pbm-transcript"));
+  });
+
+  it("is a list with one item per message, each starting with a heading that says who and when", () => {
+    render(<Thread {...props} messages={[first, sent]} />);
+    const region = screen.getByRole("region", { name: "Messages with Lesley" });
+    const items = within(within(region).getByRole("list")).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+
+    const heads = items.map((li) => within(li).getByRole("heading", { level: 2 }));
+    expect(heads[0]!.textContent).toBe(`Lesley · ${formatDateTime(first.sentAtIso)}`);
+    expect(heads[1]!.textContent).toBe(`You · ${formatDateTime(sent.sentAtIso)} · Delivered`);
+    // Each message's words belong to its own item, after its heading.
+    expect(items[0]!.textContent).toContain(first.body);
+    expect(items[1]!.textContent).toContain(sent.body);
+    expect(items[0]!.textContent).not.toContain(sent.body);
+  });
+
+  it("keeps one h1, the customer's name", () => {
+    render(<Thread {...props} messages={[first, sent]} />);
+    const h1s = screen.getAllByRole("heading", { level: 1 });
+    expect(h1s.map((h) => h.textContent)).toEqual(["Lesley Calder"]);
+  });
+
+  it("has no empty list when there are no messages", () => {
+    render(<Thread {...props} messages={[]} />);
+    const region = screen.getByRole("region", { name: "Messages with Lesley" });
+    expect(within(region).queryByRole("list")).toBeNull();
+    expect(region.textContent).toContain("This conversation has no messages yet.");
   });
 });
 

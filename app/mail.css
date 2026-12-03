@@ -1085,6 +1085,14 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
   flex-direction: column;
   gap: 14px;
 }
+/* The messages, as a list (Thread.tsx, 2 Dec 2026). The rows were the
+   transcript's own children; the list takes over its column and its gap, so
+   they sit exactly where they did. */
+.pbm-transcript-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
 .pbm-transcript-note {
   text-align: center;
   font-size: 0.71875rem;
