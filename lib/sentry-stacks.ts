@@ -194,7 +194,13 @@ export function errorFramesIntegrations(): Integration[] {
       name: "PostboxErrorFrames",
       setup(client) {
         const build = client.eventFromException.bind(client);
-        client.eventFromException = (exception, hint) => build(safeInput(exception), safeHint(hint));
+        client.eventFromException = (exception, hint) => {
+          const input = safeInput(exception);
+          // A copy means an error was found, and the SDK reports that one: it
+          // reads the synthetic exception only when there is none.
+          const found = input !== exception || isSdkError(input);
+          return build(input, found ? hint : safeHint(hint));
+        };
       },
     },
     {
