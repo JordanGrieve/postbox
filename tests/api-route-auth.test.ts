@@ -737,12 +737,36 @@ function isTransparent(node: ts.Node): boolean {
   );
 }
 
+/**
+ * A break or continue in `node` that can land past it: in a loop, `if (x)
+ * continue;` inside a refusal skips its return. One aimed at a loop or a
+ * switch of its own does not count; a labelled one always does.
+ */
+function jumpsOut(node: ts.Node): boolean {
+  let found = false;
+  const visit = (n: ts.Node, inLoop: boolean, inSwitch: boolean) => {
+    if (found || ts.isFunctionLike(n)) return;
+    if (ts.isBreakStatement(n) && (n.label || !(inLoop || inSwitch))) found = true;
+    if (ts.isContinueStatement(n) && (n.label || !inLoop)) found = true;
+    const loop = inLoop || ts.isIterationStatement(n, false);
+    const choice = inSwitch || ts.isSwitchStatement(n);
+    ts.forEachChild(n, (child) => visit(child, loop, choice));
+  };
+  visit(node, false, false);
+  return found;
+}
+
+/** How `stmt` always leaves the function, or null when it can carry on. */
 function exits(stmt: ts.Statement): "return" | "throw" | null {
+  return jumpsOut(stmt) ? null : leavesAtEnd(stmt);
+}
+
+function leavesAtEnd(stmt: ts.Statement): "return" | "throw" | null {
   if (ts.isReturnStatement(stmt)) return "return";
   if (ts.isThrowStatement(stmt)) return "throw";
-  if (ts.isBlock(stmt) && stmt.statements.length > 0) return exits(stmt.statements[stmt.statements.length - 1]);
+  if (ts.isBlock(stmt) && stmt.statements.length > 0) return leavesAtEnd(stmt.statements[stmt.statements.length - 1]);
   if (ts.isIfStatement(stmt) && stmt.elseStatement) {
-    const [then, otherwise] = [exits(stmt.thenStatement), exits(stmt.elseStatement)];
+    const [then, otherwise] = [leavesAtEnd(stmt.thenStatement), leavesAtEnd(stmt.elseStatement)];
     if (!then || !otherwise) return null;
     return then === "throw" && otherwise === "throw" ? "throw" : "return";
   }
@@ -774,10 +798,13 @@ function rangesAfter(stmt: ts.Statement, fn: ts.FunctionLikeDeclaration, pastBra
     if (rest.length > 0) ranges.push([rest[0].getStart(), rest[rest.length - 1].end]);
     if (block === fn.body) return { ranges, toEnd: true };
     const holder = block.parent;
-    if (
-      (ts.isTryStatement(holder) && holder.tryBlock === block && (!holder.catchClause || exits(holder.catchClause.block))) ||
-      leavesBranch(block, holder)
-    ) {
+    const tryLeaves =
+      ts.isTryStatement(holder) &&
+      holder.tryBlock === block &&
+      (!holder.catchClause || exits(holder.catchClause.block)) &&
+      // A finally that can continue or break overrides the refusal it follows.
+      !(holder.finallyBlock && jumpsOut(holder.finallyBlock));
+    if (tryLeaves || leavesBranch(block, holder)) {
       current = holder;
       continue;
     }
@@ -1998,6 +2025,41 @@ describe("the detector", () => {
       }
       await createTicket({ id });`;
     expect(checkPublic(CONTACT, "POST", contact(`${keyCheck} ${perBucket}`))).toEqual([]);
+  });
+
+  it("does not count a refusal that can continue or break out of its loop", () => {
+    const loop = (refusal: string) => `
+      for (const bucket of ["ingest", "ingest:ip"]) {
+        const limit = await rateLimitDurable(bucket);
+        if (!limit.ok) {
+          ${refusal}
+          await recordIngestionFailure({ reason: "rate_limited" });
+          return json({}, { status: 429 });
+        }
+      }
+      await createTicket({ id });`;
+    const skipped = ["rateLimitDurable() at line 16: its ok is never tested before the handler goes on", "rateLimitDurable() never refuses anyone"];
+    expect(checkPublic(CONTACT, "POST", contact(`${keyCheck} ${loop(`if (id.length > 8) continue;`)}`))).toEqual(skipped);
+    expect(checkPublic(CONTACT, "POST", contact(`${keyCheck} ${loop(`if (id.length > 8) break;`)}`))).toEqual(skipped);
+    // A break aimed at a switch of its own is not a way out.
+    expect(checkPublic(CONTACT, "POST", contact(`${keyCheck} ${loop(`switch (id) { case "a": break; }`)}`))).toEqual([]);
+    // A finally that continues overrides the refusal's return.
+    const inFinally = `
+      for (const bucket of ["ingest", "ingest:ip"]) {
+        try {
+          const limit = await rateLimitDurable(bucket);
+          if (!limit.ok) {
+            await recordIngestionFailure({ reason: "rate_limited" });
+            return json({}, { status: 429 });
+          }
+        } finally {
+          if (id.length > 8) continue;
+        }
+      }
+      await createTicket({ id });`;
+    expect(checkPublic(CONTACT, "POST", contact(`${keyCheck} ${inFinally}`))).toEqual([
+      "line 26: lib/data#createTicket runs before rateLimitDurable() has passed",
+    ]);
   });
 
   it("allows recording a refusal only inside the rate limit's refusal", () => {
