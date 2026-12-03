@@ -433,9 +433,12 @@ export default function Thread({
     // "Yesterday works" pasted over "Yes" starts with it (CodeRabbit on #56).
     const now = replyRef.current;
     const added = now.slice(typed.length);
-    // Typed on from the last word with no break ("Yes", then "terday works",
-    // or a phone's suggestion finishing the word) is a change to that word.
-    const runsOn = /[\p{L}\p{M}\p{N}]$/u.test(typed) && /^[\p{L}\p{M}\p{N}]/u.test(added);
+    // Typed on with no break is a change to the last word or its sentence:
+    // "Yes", then "terday works"; "I can", then "’t make it." (CodeRabbit on
+    // #56); "Yes,", then "and Saturday"; "to-", then "morrow"; a phone's
+    // suggestion finishing the word. Only an addition after a space, a new
+    // line or a sentence's end ("Yes.", then "Saturdays too.") stands alone.
+    const runsOn = /\S$/u.test(typed) && !/[.!?。！？…]$/u.test(typed) && /^\S/u.test(added);
     const appended = flight.appendOnly && now.startsWith(typed) && !runsOn;
     const rest = now === typed ? "" : appended ? added.trimStart() : now;
     setReplyText(rest);
