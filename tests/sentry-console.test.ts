@@ -58,6 +58,25 @@ describe("scrubText", () => {
     expect(scrubText(`ticket+TKT-4821@inbound.postbox.help`)).toBe("[email]");
   });
 
+  it("takes out an address with letters beyond ASCII, or an apostrophe, whole", () => {
+    for (const address of [
+      "x@bücher.de",
+      "jürgen.müller@exämple.de",
+      "o'brien@example.com",
+      "mary-o'connor+orders@example.co.uk",
+      "用户@例子.广告",
+      "почта@пример.рф",
+      // Decomposed: u then a combining diaeresis, as some clients send it.
+      "jane@bücher.de",
+      // Longer before the @ than the RFC allows: none of it is left behind.
+      `${"x".repeat(80)}@example.com`,
+    ]) {
+      expect(scrubText(`bounced: ${address}.`), address).toBe("bounced: [email].");
+    }
+    // What stands before an address stays, and so do neighbours.
+    expect(scrubText("<a@b.com>,c@d.org;\ne@f.net")).toBe("<[email]>,[email];\n[email]");
+  });
+
   it("leaves package versions, scoped paths and ticket routes alone", () => {
     for (const keep of ["next@16.0.1", "node_modules/@sentry/core/build", "/api/tickets/41/reply"]) {
       expect(scrubText(keep)).toBe(keep);
@@ -71,6 +90,28 @@ describe("scrubText", () => {
     const started = performance.now();
     expect(scrubText(blob)).toBe(blob);
     expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it("stays linear on long runs of letters beyond ASCII and of address-like text", () => {
+    // Each is 200 kB or more of what the address pattern's parts accept: a
+    // local part with no @ or with one only at its end (two-byte text, where
+    // a pattern that could start anywhere was slowest), apostrophes, a domain
+    // of 100,000 labels with no valid ending, and an @ every few characters.
+    const runs = [
+      "ü".repeat(200_000),
+      "ü".repeat(100_000),
+      `${"ü".repeat(100_000)}@x`,
+      `${"例".repeat(200_000)}@x`,
+      "'".repeat(200_000),
+      `jane@${"b.".repeat(100_000)}1`,
+      `${"o'b".repeat(21)}@${"é.".repeat(100_000)}`,
+      "a@b.a".repeat(40_000),
+    ];
+    for (const run of runs) {
+      const started = performance.now();
+      scrubText(run);
+      expect(performance.now() - started, run.slice(0, 12)).toBeLessThan(500);
+    }
   });
 
   it("takes out a failed query's values and keeps its SQL", () => {
@@ -519,6 +560,19 @@ describe("what a console line sends", () => {
     for (const event of events) {
       expect(event.fingerprint).toEqual(["console", "[import] stopped: [email] is not a valid row"]);
       expect(event.message).toBe("[import] stopped: [email] is not a valid row");
+    }
+  });
+
+  it("takes out addresses beyond ASCII, and with an apostrophe, whole", async () => {
+    const events = await eventsSentWhile(() => {
+      console.error("[email] bounced: x@bücher.de");
+      console.error("[email] bounced: o'brien@example.com");
+    });
+    expect(events).toHaveLength(2);
+    for (const event of events) {
+      expect(event.message).toBe("[email] bounced: [email]");
+      expect(event.fingerprint).toEqual(["console", "[email] bounced: [email]"]);
+      expect(event.exception?.values?.map((value) => value.value)).toEqual(["[email] bounced: [email]"]);
     }
   });
 
