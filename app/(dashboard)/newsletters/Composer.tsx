@@ -1043,10 +1043,25 @@ export default function Composer({
    * with edits on screen used to replace them with the server's text, leave
    * `dirty` set, and so overwrite the copy kept on the device with the very
    * words it existed to protect (2 Dec 2026 review).
+   *
+   * ── SENT WHILE IT WAS BEING CHANGED (3 Dec 2026 review) ──
+   * Typing while "Send now" is on its way, then the answer saying it went:
+   * the campaign can no longer take those words, `unsaved` went false with
+   * `editable`, and the kept copy was deleted with the form locked over it.
+   * Now the screen shows what was sent, and the changes are asked about the
+   * way a reload would ask (DraftConflict: copy them out, or discard them,
+   * confirmed). With nowhere to keep them, they stay on screen as before.
    */
   function takeServerState(c: CampaignJson) {
     const fresh = draftFrom(c);
     const keepWords = latest.current.dirty;
+    if (keepWords && !isEditableStatus(c.status) && local.keeping) {
+      setDraft(fresh);
+      setDirty(false);
+      setKnown((k) => adoptIfUnchanged(k, c));
+      local.askAgain();
+      return;
+    }
     setDraft((cur) => (keepWords ? { ...fresh, ...authoredFields(cur) } : fresh));
     setKnown((k) => adoptIfUnchanged(k, c));
   }

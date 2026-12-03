@@ -551,6 +551,51 @@ describe("an answer that arrives after the editor has moved on", () => {
   });
 });
 
+describe("typing while Send now is on its way", () => {
+  it("keeps the changes when it comes back sent, and asks about them — now and after a reload", async () => {
+    /*
+      3 Dec 2026 review: the answer locked the form, `unsaved` went false
+      with `editable`, and the kept copy was deleted — so a reload lost
+      what had been typed, with no way to get it out first.
+    */
+    let answer!: (r: Response) => void;
+    let current: CampaignJson = sendable;
+    serve({
+      "GET /api/campaigns/7": () => json({ campaign: current, recipients: null }),
+      "GET /api/campaigns/7/audience": () => json(counted),
+      "GET /api/campaigns": () => json({ campaigns: [] }),
+      "POST /api/campaigns/7/schedule": () => new Promise<Response>((r) => (answer = r)),
+    });
+    await act(async () => show(7, { postalAddress: ADDRESS }));
+    await sendNow();
+    fireEvent.change(field("Campaign name"), { target: { value: "Christmas orders (typed as it sent)" } });
+    expect(kept(KEY_7)?.value.name).toBe("Christmas orders (typed as it sent)");
+
+    const sent = { ...sendable, status: "sent", updatedAt: "2026-12-02T08:10:00.000Z" } satisfies CampaignJson;
+    current = sent;
+    await act(async () => {
+      answer(json({ campaign: sent, immediate: true, sent: null }));
+    });
+    // The screen shows what was sent, and asks about the rest.
+    await vi.waitFor(() => screen.getByRole("group", { name: /sent now and can’t take them/ }));
+    expect(field("Campaign name").value).toBe("Christmas orders are open");
+    expect(field("Campaign name").disabled).toBe(true);
+    expect(kept(KEY_7)?.value.name, "the kept changes went with the lock").toBe(
+      "Christmas orders (typed as it sent)",
+    );
+
+    // A reload asks the same question about the same changes.
+    cleanup();
+    await act(async () => show(7, { postalAddress: ADDRESS }));
+    await vi.waitFor(() => screen.getByRole("group", { name: /sent now and can’t take them/ }));
+    expect(kept(KEY_7)?.value.name).toBe("Christmas orders (typed as it sent)");
+
+    // And they go only when the person says so, confirmed.
+    discard("Discard");
+    expect(kept(KEY_7)).toBeNull();
+  });
+});
+
 describe("typing while it saves", () => {
   it("keeps what was typed after the request left, on screen and on the device", async () => {
     let answer!: (r: Response) => void;

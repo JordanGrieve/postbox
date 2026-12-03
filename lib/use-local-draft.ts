@@ -442,6 +442,14 @@ export type LocalDraft<T> = {
    * confirmed after the editor had moved on to another record.
    */
   clear: (expected?: T, entity?: string) => void;
+  /**
+   * Look at the kept copy again, as on arrival: for a record that has been
+   * locked under the editor (a campaign sent while it was being changed).
+   * The editor shows the server's copy; the kept one, still written against
+   * the version it was made to, comes back as `conflict`, and is neither
+   * rewritten nor removed until that is answered.
+   */
+  askAgain: () => void;
 };
 
 export function useLocalDraft<T>(o: LocalDraftOptions<T>): LocalDraft<T> {
@@ -561,5 +569,6 @@ export function useLocalDraft<T>(o: LocalDraftOptions<T>): LocalDraft<T> {
       if (key === null) return;
       if (expected === undefined || holds(key, expected)) removeKept(key);
     },
+    askAgain: () => setSettled(null),
   };
 }

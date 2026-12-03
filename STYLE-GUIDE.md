@@ -225,6 +225,8 @@ text simply returns and the editor's `LiveRegion` says so. Coming back to a
 record that changed on the server since, the editor asks through
 `components/DraftConflict.tsx`: the question names what differs, shows the
 start of the kept text, and the editor is read-only until it is answered.
+A campaign sent while it is being changed asks the same question there and
+then, instead of locking the form over the changes (3 Dec 2026).
 Keeping the server's copy discards the kept one, so it confirms first like
 any other act that cannot be undone. Offline, the editor says so; it never
 saves or sends on its own, even when the connection comes back, because a
