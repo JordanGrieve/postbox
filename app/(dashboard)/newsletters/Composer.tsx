@@ -43,6 +43,7 @@ import {
   describeChanges,
   draftFrom,
   emptyDraft,
+  keptCopyText,
   parseAuthored,
   productFrom,
   serverCopy,
@@ -1556,13 +1557,10 @@ export default function Composer({
           // What differs, by field: the body alone said nothing when only the
           // name had changed (2 Dec 2026 review).
           excerpt={local.conflict ? describeChanges(local.conflict.value, authored) : undefined}
-          // Sent since: the words cannot go back in, so they can be copied out.
-          copyText={
-            local.conflict && !editable
-              ? `${local.conflict.value.subject}\n\n${local.conflict.value.body}`
-              : undefined
-          }
-          copyLabel="Your unsaved subject and message, to copy"
+          // Sent since: the words cannot go back in, so they can be copied
+          // out — every field, not only the subject and message.
+          copyText={local.conflict && !editable ? keptCopyText(local.conflict.value) : undefined}
+          copyLabel="Your unsaved changes, to copy"
           keepLocalLabel="Use my unsaved changes"
           keepServerLabel="Discard my unsaved changes"
           discardTitle="Discard your unsaved changes?"

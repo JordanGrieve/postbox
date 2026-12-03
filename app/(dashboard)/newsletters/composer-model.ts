@@ -3,6 +3,7 @@ import type { SweepSummary } from "@/lib/campaign-cron";
 import {
   DEFAULT_TEMPLATE_KEY,
   STARTER_CAMPAIGN_BODY,
+  TEMPLATE_LABELS,
   isTemplateKey,
   lookFor,
   type AudienceSkipReason,
@@ -344,6 +345,44 @@ export function describeChanges(kept: AuthoredFields, server: AuthoredFields): s
   const list =
     names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
   return `Changed on this device: ${list}.`;
+}
+
+/**
+ * Every kept field written out, for the box a campaign that can no longer
+ * take them offers to copy from. It held the subject and message only, so a
+ * changed name, preheader, image or product could not be got out at all;
+ * Duplicate copies the server's campaign, not these (3 Dec 2026 review).
+ * Each field is named, so a new one does not compile until it is here too.
+ * In the order the form shows them; empty optional ones are left out.
+ */
+export function keptCopyText(a: AuthoredFields): string {
+  const products = a.products.filter((p) =>
+    [p.name, p.imageUrl, p.price, p.url].some((v) => v.trim()),
+  );
+  const parts = {
+    name: `Campaign name: ${a.name}`,
+    subject: `Subject line: ${a.subject}`,
+    preheader: a.preheader.trim() ? `Preheader: ${a.preheader}` : null,
+    heroImageUrl: a.heroImageUrl.trim() ? `Image: ${a.heroImageUrl}` : null,
+    heroImageAlt: a.heroImageAlt.trim() ? `Image description: ${a.heroImageAlt}` : null,
+    products:
+      products.length === 0
+        ? null
+        : [
+            "",
+            "Products:",
+            ...products.flatMap((p) => [
+              `- ${p.name.trim() || "(no name)"}${p.price.trim() ? `, ${p.price}` : ""}`,
+              ...(p.imageUrl.trim() ? [`  Image: ${p.imageUrl}`] : []),
+              ...(p.url.trim() ? [`  Link: ${p.url}`] : []),
+            ]),
+          ].join("\n"),
+    templateKey: `Layout: ${TEMPLATE_LABELS[a.templateKey].name}`,
+    body: `\nMessage:\n${a.body}`,
+  } satisfies Record<keyof AuthoredFields, string | null>;
+  return Object.values(parts)
+    .filter((part) => part !== null)
+    .join("\n");
 }
 
 // ── Labels ───────────────────────────────────────────────────────

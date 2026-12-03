@@ -11,7 +11,7 @@ import {
   type CampaignJson,
   type CampaignRowDTO,
 } from "../app/(dashboard)/newsletters/composer-model";
-import { DEFAULT_TEMPLATE_KEY } from "../lib/newsletter";
+import { DEFAULT_TEMPLATE_KEY, TEMPLATE_KEYS, TEMPLATE_LABELS } from "../lib/newsletter";
 import { localDraftKey, type DraftScope } from "../lib/use-local-draft";
 
 /*
@@ -370,19 +370,49 @@ describe("an opened campaign", () => {
     expect(kept(KEY_7)).toBeNull();
   });
 
-  it("sent since: offers only what can be done", async () => {
+  it("sent since: offers only what can be done, and every kept field to copy", async () => {
     const sent = { ...server, status: "sent", updatedAt: "2026-12-02T09:00:00.000Z" } satisfies CampaignJson;
+    const layout = TEMPLATE_KEYS.find((k) => k !== DEFAULT_TEMPLATE_KEY) ?? DEFAULT_TEMPLATE_KEY;
+    const everything = {
+      ...mine,
+      preheader: "Fresh from Friday",
+      templateKey: layout,
+      heroImageUrl: "https://opendoorbakery.co.uk/loaf.jpg",
+      heroImageAlt: "A sourdough loaf on the counter",
+      products: [
+        {
+          id: 1,
+          name: "Seeded sourdough",
+          imageUrl: "https://opendoorbakery.co.uk/seeded.jpg",
+          price: "£4.50",
+          url: "https://opendoorbakery.co.uk/seeded",
+        },
+      ],
+    } satisfies AuthoredFields;
     serveCampaign(sent);
-    keepCampaign(KEY_7, mine, campaignVersion(server));
+    keepCampaign(KEY_7, everything, campaignVersion(server));
     await act(async () => show(7));
     await vi.waitFor(() => screen.getByRole("group", { name: /sent now and can’t take them/ }));
     expect(screen.queryByRole("button", { name: "Use my unsaved changes" })).toBeNull();
     expect(screen.getByRole("button", { name: "Discard my unsaved changes" })).toBeTruthy();
-    // And the words can be got out: whole, in a box they can be copied from.
-    const copy = screen.getByLabelText("Your unsaved subject and message, to copy") as HTMLTextAreaElement;
+    // And the work can be got out: all of it, in a box it can be copied
+    // from. It held the subject and message only until the 3 Dec review.
+    const copy = screen.getByLabelText("Your unsaved changes, to copy") as HTMLTextAreaElement;
     expect(copy.readOnly).toBe(true);
-    expect(copy.value).toContain("New loaves");
-    expect(copy.value).toContain("Hello all.");
+    for (const words of [
+      "Campaign name: Spring menu",
+      "Subject line: New loaves",
+      "Preheader: Fresh from Friday",
+      `Layout: ${TEMPLATE_LABELS[layout].name}`,
+      "Image: https://opendoorbakery.co.uk/loaf.jpg",
+      "Image description: A sourdough loaf on the counter",
+      "- Seeded sourdough, £4.50",
+      "Image: https://opendoorbakery.co.uk/seeded.jpg",
+      "Link: https://opendoorbakery.co.uk/seeded",
+      "Hello all.",
+    ]) {
+      expect(copy.value).toContain(words);
+    }
   });
 
   it("cancelling its schedule keeps unsaved edits, on screen and on the device", async () => {
