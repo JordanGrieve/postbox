@@ -828,6 +828,13 @@ describe("the signed-in screens that had no harness", () => {
     expect(rendered.length).toBeGreaterThanOrEqual(10);
     if (!OUT) return;
     mkdirSync(OUT, { recursive: true });
+    /*
+      The banner and the pill each import a stylesheet of their own, and until
+      2 Dec 2026 neither was here: both were rendered and swept unstyled, so
+      the pill's 5.24:1 "not recorded" chip passed as default black on white.
+      tests/harness-stylesheets.test.ts now fails when a rendered module's
+      stylesheet is missing from this list.
+    */
     const sheets = [
       "app/globals.css",
       "app/mail.css",
@@ -835,6 +842,8 @@ describe("the signed-in screens that had no harness", () => {
       "app/subscribers.css",
       "app/(dashboard)/settings/forms/forms.css",
       "components/mail/onboarding.css",
+      "components/trial-banner.css",
+      "app/(admin)/impersonation-banner.css",
     ];
     for (const src of sheets) {
       copyFileSync(join(process.cwd(), src), join(OUT, src.split("/").pop()!));
