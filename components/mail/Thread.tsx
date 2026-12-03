@@ -117,12 +117,17 @@ export default function Thread({
   const [unsure, setUnsure] = useState<string | null>(null);
   /**
    * What the error region says: a failure, then that warning. When either
-   * says to keep the page open, that is said once, at the end.
+   * says to keep the page open, that is said once, at the end. A part with
+   * another sentence after it ends as one: the route's "Unauthorized" has no
+   * full stop.
    */
   const keepOpen = error?.endsWith(KEEP_OPEN) || unsure?.endsWith(KEEP_OPEN) ? KEEP_OPEN : "";
   const alertParts = [error, unsure]
     .filter((part) => part !== null)
-    .map((part) => (part.endsWith(KEEP_OPEN) ? part.slice(0, -KEEP_OPEN.length) : part));
+    .map((part) => (part.endsWith(KEEP_OPEN) ? part.slice(0, -KEEP_OPEN.length) : part))
+    .map((part, i, parts) =>
+      (i < parts.length - 1 || keepOpen !== "") && !/[.!?]$/.test(part) ? `${part}.` : part,
+    );
   const alertText = alertParts.length > 0 ? `${alertParts.join(" ")}${keepOpen}` : null;
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
