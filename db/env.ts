@@ -5,5 +5,7 @@
  */
 import { config } from "dotenv";
 
-config({ path: ".env.local" });
-config(); // fall back to .env
+// quiet: dotenv 18 writes its "injected env" line to stderr, and a script's
+// stderr is for errors (tests/local-proxy.test.ts asserts it stays empty).
+config({ path: ".env.local", quiet: true });
+config({ quiet: true }); // fall back to .env

@@ -1,0 +1,40 @@
+# Dependabot version updates. ENGINEERING.md section 8 has the policy:
+# run releases that have settled, one to three months old, never the newest.
+#
+# cooldown.default-days is the "settled" half. Dependabot proposes nothing
+# until it is 30 days old. It applies to version updates only; GitHub's
+# security updates ignore it, and always target the default branch.
+#
+# Pull requests go to staging, not main, because main deploys straight to
+# production. Dependabot reads this file from the default branch, so none
+# of it runs until it reaches main.
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    target-branch: "staging"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 30
+    groups:
+      npm-minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    target-branch: "staging"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 30
+    groups:
+      actions-minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      # v6.4.0 is a tag on a January commit that was never released and
+      # still runs on Node 20. The real latest is 6.3.1, from March.
+      - dependency-name: "neondatabase/create-branch-action"
+        versions: ["6.4.0"]
