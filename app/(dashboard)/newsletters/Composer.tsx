@@ -159,6 +159,9 @@ const SUBJECT_DISPLAY_LIMIT = 70;
 
 type FieldKey = "subject" | "preheader" | "body";
 
+/** What a campaign's unsaved changes are kept under (lib/use-local-draft.ts). */
+const keptEntity = (id: number | null) => (id === null ? "campaign:new" : `campaign:${id}`);
+
 // ── Component ────────────────────────────────────────────────────
 
 export default function Composer({
@@ -336,6 +339,18 @@ export default function Composer({
   useEffect(() => {
     latest.current = { draft, dirty };
   });
+  /*
+    ── AN ANSWER IS FOR THE CAMPAIGN IT WAS ASKED ABOUT (3 Dec 2026 review) ──
+    Bumped every time the editor is pointed at another campaign: New, or
+    open() — which Duplicate, a row in the rail and "Discard changes" all
+    reach while a save or a schedule change may still be on its way. Each of
+    those notes the number it started under, and an answer that arrives under
+    a different one changes nothing on screen. Duplicate during a save used
+    to merge campaign A's answer into the copy: the editor held A's id with
+    the copy's words, the next save overwrote A, and the copy's kept changes
+    were deleted.
+  */
+  const opened = useRef(0);
   /**
    * The last save failed while the browser was offline. Only so that coming
    * back online can replace that error with "save again": nothing is ever
@@ -349,12 +364,7 @@ export default function Composer({
   const authored = useMemo(() => authoredFields(draft), [draft]);
   const local = useLocalDraft({
     scope: draftScope,
-    entity:
-      arriving || loadingId !== null
-        ? null
-        : draft.id === null
-          ? "campaign:new"
-          : `campaign:${draft.id}`,
+    entity: arriving || loadingId !== null ? null : keptEntity(draft.id),
     serverVersion,
     value: authored,
     unsaved: dirty && editable,
@@ -510,6 +520,7 @@ export default function Composer({
   /** `force` is the panel replaying a parked call after "Discard changes". */
   function startNew(force = false) {
     if (!force && !guardNavigation({ kind: "new" })) return;
+    opened.current++;
     setDraft(emptyDraft());
     setStartedFrom("blank");
     setSavedId(null);
@@ -655,6 +666,7 @@ export default function Composer({
         setError(payload.error ?? "Couldn’t open that campaign.");
         return;
       }
+      opened.current++;
       setDraft(draftFrom(payload.campaign));
       setSavedId(payload.campaign.id);
       setKnown(serverCopy(payload.campaign));
@@ -699,6 +711,7 @@ export default function Composer({
     setFailedOffline(false);
     /** What this request sends, to tell afterwards whether more was typed. */
     const sent = draft;
+    const mine = opened.current;
     try {
       const body = JSON.stringify({
         name: draft.name,
@@ -738,6 +751,9 @@ export default function Composer({
                 body,
               });
       } catch {
+        // About a campaign no longer on screen, whose kept copy still holds
+        // the work (see `opened`).
+        if (opened.current !== mine) return;
         // No answer. Offline or not, it may have landed with only the answer
         // lost, so it is left to the person and never sent again by itself:
         // a second POST would be a second campaign.
@@ -762,6 +778,17 @@ export default function Composer({
         campaign?: CampaignJson;
         error?: string;
       };
+      if (opened.current !== mine) {
+        // Saved or refused, it is not the campaign on screen any more
+        // (`opened`), so nothing on screen changes. A confirmed save still
+        // takes its own kept copy, if that holds exactly what was sent:
+        // otherwise opening it again would ask about changes that are saved.
+        if (res.ok && payload.campaign) {
+          local.clear(authoredFields(sent), keptEntity(sent.id));
+          await refreshList();
+        }
+        return;
+      }
       if (!res.ok || !payload.campaign) {
         const refusal = payload.error ?? "Couldn’t save this campaign.";
         setError(
@@ -970,6 +997,7 @@ export default function Composer({
     const scheduledAt = target.iso;
 
     setSchedule({ kind: "working" });
+    const mine = opened.current;
     try {
       const res = await fetch(`/api/campaigns/${savedId}/schedule`, {
         method: "POST",
@@ -982,6 +1010,11 @@ export default function Composer({
         sent?: SweepSummary | null;
         error?: string;
       };
+      // About a campaign no longer on screen (`opened`): the rail shows it.
+      if (opened.current !== mine) {
+        await refreshList();
+        return;
+      }
       if (!res.ok || !payload.campaign) {
         setSchedule({
           kind: "error",
@@ -997,7 +1030,9 @@ export default function Composer({
       });
       await Promise.all([refreshList(), refreshDiagnosis(savedId)]);
     } catch {
-      setSchedule({ kind: "error", message: "Couldn’t reach the server." });
+      if (opened.current === mine) {
+        setSchedule({ kind: "error", message: "Couldn’t reach the server." });
+      }
     }
   }
 
@@ -1020,6 +1055,7 @@ export default function Composer({
   async function cancelSchedule() {
     if (savedId === null || schedule.kind === "working") return;
     setSchedule({ kind: "working" });
+    const mine = opened.current;
     try {
       const res = await fetch(`/api/campaigns/${savedId}/schedule`, {
         method: "DELETE",
@@ -1028,6 +1064,11 @@ export default function Composer({
         campaign?: CampaignJson;
         error?: string;
       };
+      // About a campaign no longer on screen (`opened`): the rail shows it.
+      if (opened.current !== mine) {
+        await refreshList();
+        return;
+      }
       if (!res.ok || !payload.campaign) {
         setSchedule({
           kind: "error",
@@ -1039,7 +1080,9 @@ export default function Composer({
       setSchedule({ kind: "cancelled" });
       await Promise.all([refreshList(), refreshDiagnosis(savedId)]);
     } catch {
-      setSchedule({ kind: "error", message: "Couldn’t reach the server." });
+      if (opened.current === mine) {
+        setSchedule({ kind: "error", message: "Couldn’t reach the server." });
+      }
     }
   }
 

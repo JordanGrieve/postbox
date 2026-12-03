@@ -437,9 +437,11 @@ export type LocalDraft<T> = {
    * Forget the kept draft: a deliberate discard, or a confirmed save. Given
    * `expected`, only if the stored copy is still that value — after a save,
    * another tab on the same record (or the same new campaign) may have
-   * written something newer, and it is not this tab's to delete.
+   * written something newer, and it is not this tab's to delete. Given
+   * `entity`, that record's copy instead of the one being edited: a save
+   * confirmed after the editor had moved on to another record.
    */
-  clear: (expected?: T) => void;
+  clear: (expected?: T, entity?: string) => void;
 };
 
 export function useLocalDraft<T>(o: LocalDraftOptions<T>): LocalDraft<T> {
@@ -553,9 +555,11 @@ export function useLocalDraft<T>(o: LocalDraftOptions<T>): LocalDraft<T> {
       removeKept(storageKey);
       setSettled(storageKey);
     },
-    clear: (expected) => {
-      if (storageKey === null) return;
-      if (expected === undefined || holds(storageKey, expected)) removeKept(storageKey);
+    clear: (expected, entity) => {
+      const key =
+        entity === undefined ? storageKey : o.scope === null ? null : localDraftKey(o.scope, entity);
+      if (key === null) return;
+      if (expected === undefined || holds(key, expected)) removeKept(key);
     },
   };
 }
