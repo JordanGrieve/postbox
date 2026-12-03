@@ -4,8 +4,8 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import Thread from "../components/mail/Thread";
 import type { ContactCard } from "../components/mail/types";
 import type { MessageDTO, TicketDTO } from "../lib/serialize";
-import { localDraftKey, type DraftScope } from "../lib/use-local-draft";
-import type { ReplySent } from "../app/api/tickets/[id]/reply/route";
+import { localDraftKey, type DraftScope, type Kept } from "../lib/use-local-draft";
+import type { ReplyRefused, ReplySent } from "../app/api/tickets/[id]/reply/route";
 
 /*
   The reply composer's unsent reply, kept on the device (2 Dec 2026). What
@@ -14,7 +14,11 @@ import type { ReplySent } from "../app/api/tickets/[id]/reply/route";
 */
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  useRouter: () =>
+    ({ refresh: vi.fn(), push: vi.fn() }) satisfies Pick<
+      ReturnType<typeof import("next/navigation").useRouter>,
+      "refresh" | "push"
+    >,
   usePathname: () => "/inbox",
 }));
 vi.mock("@/lib/use-inbox-live", () => ({ useInboxLive: () => undefined }));
@@ -39,9 +43,8 @@ const contact = {
   ticketCount: 3,
 } satisfies ContactCard;
 
-/** The reply route's answers: a sent reply, by the field Thread reads, and a refusal. */
+/** The reply route's answer to a sent reply, by the field Thread reads. */
 const SENT = { emailSent: true } satisfies Pick<ReplySent, "emailSent">;
-type ErrorBody = { error: string };
 
 const message = (id: number, body: string) =>
   ({
@@ -103,7 +106,7 @@ function discard(answer: "Discard" | "Cancel") {
 function keepReply(text: string, base: string) {
   window.localStorage.setItem(
     KEY,
-    JSON.stringify({ v: 1, user: scope.userId, base, savedAt: Date.now() - 60_000, value: text }),
+    JSON.stringify({ v: 1, user: scope.userId, base, savedAt: Date.now() - 60_000, value: text } satisfies Kept),
   );
 }
 
@@ -333,7 +336,7 @@ describe("offline, then online", () => {
     // A send the route refused, before sending anything, settles nothing
     // about the first one (the review's second pass).
     const busy = "Too many replies at once — try again in a minute.";
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: busy } satisfies ErrorBody), { status: 429 })));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: busy } satisfies ReplyRefused), { status: 429 })));
     fireEvent.click(send());
     await vi.waitFor(() => expect(said("alert", /Too many replies at once/)).toBeTruthy());
     expect(warned(), "a refused retry took the warning away").toBeTruthy();
@@ -396,7 +399,7 @@ describe("offline, then online", () => {
 
   it("a refusal that was not about the connection is still there when it comes back", async () => {
     const paused = "Postbox has paused sending from this workspace.";
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: paused } satisfies ErrorBody), { status: 403 })));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: paused } satisfies ReplyRefused), { status: 403 })));
     show();
     fireEvent.change(box(), { target: { value: "Yes, Saturdays." } });
     fireEvent.click(send());
@@ -449,7 +452,7 @@ describe("a failed send", () => {
       // What app/api/tickets/[id]/reply/route.ts answers once the session is gone.
       what: "a 401",
       offline: false,
-      answer: () => new Response(JSON.stringify({ error: "Unauthorized" } satisfies ErrorBody), { status: 401 }),
+      answer: () => new Response(JSON.stringify({ error: "Unauthorized" } satisfies ReplyRefused), { status: 401 }),
       kept: /^Unauthorized$/,
       unkept: /^Unauthorized\. Keep this page open\.$/,
     },
@@ -527,7 +530,7 @@ describe("a failed send", () => {
     await failSend(noAnswer, { signOutElsewhere: true, offline: false });
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response(JSON.stringify({ error: "Unauthorized" } satisfies ErrorBody), { status: 401 })),
+      vi.fn(async () => new Response(JSON.stringify({ error: "Unauthorized" } satisfies ReplyRefused), { status: 401 })),
     );
     await act(async () => {
       fireEvent.click(send());

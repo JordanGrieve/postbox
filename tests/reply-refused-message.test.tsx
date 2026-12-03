@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import Thread from "../components/mail/Thread";
 import type { ContactCard } from "../components/mail/types";
 import type { TicketDTO } from "../lib/serialize";
+import type { ReplyRefused } from "../app/api/tickets/[id]/reply/route";
 
 /*
   28 Nov 2026. The reply route refuses a send when Postbox has paused the
@@ -14,7 +15,11 @@ import type { TicketDTO } from "../lib/serialize";
 */
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  useRouter: () =>
+    ({ refresh: vi.fn(), push: vi.fn() }) satisfies Pick<
+      ReturnType<typeof import("next/navigation").useRouter>,
+      "refresh" | "push"
+    >,
   usePathname: () => "/inbox",
 }));
 vi.mock("@/lib/use-inbox-live", () => ({ useInboxLive: () => undefined }));
@@ -40,9 +45,6 @@ const contact = {
   firstSeenIso: null,
   ticketCount: 3,
 } satisfies ContactCard;
-
-/** What the reply route answers a refusal with (app/api/tickets/[id]/reply/route.ts). */
-type ErrorBody = { error: string };
 
 /*
   No draftScope here, so nothing is kept on the device and every failure ends
@@ -91,7 +93,7 @@ describe("a refused reply", () => {
     const message =
       "Postbox has paused sending from this workspace, so replies, newsletters and automatic emails are not going out.";
     const text = await sendAndGetError(
-      new Response(JSON.stringify({ error: message } satisfies ErrorBody), { status: 403 }),
+      new Response(JSON.stringify({ error: message } satisfies ReplyRefused), { status: 403 }),
     );
     expect(text).toBe(`${message}${KEEP_OPEN}`);
     expect((screen.getByLabelText("Reply to Lesley") as HTMLTextAreaElement).value).toBe("Thanks!");
@@ -102,7 +104,7 @@ describe("a refused reply", () => {
     // be recorded in the client's access log (lib/operator-actions.ts).
     const message = "Could not record this in the client's access log, so it has not been done. Try again.";
     const text = await sendAndGetError(
-      new Response(JSON.stringify({ error: message } satisfies ErrorBody), { status: 503 }),
+      new Response(JSON.stringify({ error: message } satisfies ReplyRefused), { status: 503 }),
     );
     expect(text).toBe(`${message}${KEEP_OPEN}`);
   });

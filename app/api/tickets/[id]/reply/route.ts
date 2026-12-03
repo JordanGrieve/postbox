@@ -11,10 +11,11 @@ import { buildReplyTo } from "@/lib/tickets";
 import { EMAIL_FROM_ADDRESS } from "@/lib/config";
 
 /**
- * What a saved reply answers with (201). Every refusal is `{ error }`.
- * components/mail/Thread.tsx reads `emailSent`; its tests type the answers
- * they stand in for by this.
+ * What every refusal answers with, and what a saved reply answers with (201).
+ * components/mail/Thread.tsx reads `error` and `emailSent`; its tests type
+ * the answers they stand in for by these.
  */
+export type ReplyRefused = { error: string };
 export type ReplySent = {
   ok: true;
   message: Awaited<ReturnType<typeof addMessage>>;
@@ -34,12 +35,12 @@ export async function POST(
   ctx: RouteContext<"/api/tickets/[id]/reply">,
 ) {
   const { userId } = await auth();
-  if (!userId) return json({ error: "Unauthorized" }, { status: 401 });
+  if (!userId) return json({ error: "Unauthorized" } satisfies ReplyRefused, { status: 401 });
 
   // int4 digits only (lib/ids.ts): 99999999999 used to reach Postgres and 500.
   const ticketId = parseId((await ctx.params).id);
   if (ticketId === null) {
-    return json({ error: "Invalid ticket id" }, { status: 400 });
+    return json({ error: "Invalid ticket id" } satisfies ReplyRefused, { status: 400 });
   }
 
   let body: { message?: string };
@@ -50,18 +51,18 @@ export async function POST(
   }
   const message = (body.message ?? "").trim();
   if (!message) {
-    return json({ error: "Message is required." }, { status: 400 });
+    return json({ error: "Message is required." } satisfies ReplyRefused, { status: 400 });
   }
   if (message.length > 10_000) {
     return json(
-      { error: "Message is too long (10,000 character max)." },
+      { error: "Message is too long (10,000 character max)." } satisfies ReplyRefused,
       { status: 400 },
     );
   }
 
   const workspace = await activeWorkspace();
   if (!workspace) {
-    return json({ error: "Select a client workspace first." }, { status: 400 });
+    return json({ error: "Select a client workspace first." } satisfies ReplyRefused, { status: 400 });
   }
 
   // Replies send real email from our domain — cap the blast radius of a
@@ -69,7 +70,7 @@ export async function POST(
   const limit = await rateLimitDurable(`reply:${workspace.id}`, { max: 30 });
   if (!limit.ok) {
     return json(
-      { error: "Too many replies at once — try again in a minute." },
+      { error: "Too many replies at once — try again in a minute." } satisfies ReplyRefused,
       {
         status: 429,
         headers: { "Retry-After": String(limit.retryAfterSeconds) },
@@ -77,7 +78,7 @@ export async function POST(
     );
   }
   const ticket = await getTicket(workspace.id, ticketId);
-  if (!ticket) return json({ error: "Not found" }, { status: 404 });
+  if (!ticket) return json({ error: "Not found" } satisfies ReplyRefused, { status: 404 });
 
   /*
     The one question every send asks (lib/outbound-gate-store.ts). For a
@@ -91,7 +92,7 @@ export async function POST(
   */
   const gate = await checkOutbound(workspace.id, "reply");
   if (!gate.ok) {
-    return json({ error: gate.message }, { status: gate.status });
+    return json({ error: gate.message } satisfies ReplyRefused, { status: gate.status });
   }
 
   // A Postbox operator replying as the client is recorded first, or refused.
@@ -99,7 +100,7 @@ export async function POST(
     "operator_replied",
     `Replied in conversation TKT-${ticket.id}`,
   );
-  if (unrecorded) return json({ error: unrecorded }, { status: 503 });
+  if (unrecorded) return json({ error: unrecorded } satisfies ReplyRefused, { status: 503 });
 
   // Threading: reference only REAL delivered Message-IDs — the customer's own
   // (captured by the inbound webhook) and ours learned from their replies'
