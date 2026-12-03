@@ -432,8 +432,12 @@ export default function Thread({
     // be able to hold words that went: a matching start is not enough, since
     // "Yesterday works" pasted over "Yes" starts with it (CodeRabbit on #56).
     const now = replyRef.current;
-    const appended = flight.appendOnly && now.startsWith(typed);
-    const rest = now === typed ? "" : appended ? now.slice(typed.length).trimStart() : now;
+    const added = now.slice(typed.length);
+    // Typed on from the last word with no break ("Yes", then "terday works",
+    // or a phone's suggestion finishing the word) is a change to that word.
+    const runsOn = /[\p{L}\p{M}\p{N}]$/u.test(typed) && /^[\p{L}\p{M}\p{N}]/u.test(added);
+    const appended = flight.appendOnly && now.startsWith(typed) && !runsOn;
+    const rest = now === typed ? "" : appended ? added.trimStart() : now;
     setReplyText(rest);
     if (rest === "" && inputRef.current) inputRef.current.style.height = "auto";
     const unsentNote =

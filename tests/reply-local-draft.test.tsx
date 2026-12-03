@@ -303,7 +303,21 @@ describe("typing while it sends", () => {
     expect(box().value).toBe("Yesterday works");
   });
 
+  it("keeps it whole when what was typed at the end runs on from the last word", async () => {
+    // Every key at the end, so each edit was an addition; but "terday works"
+    // alone is not what anybody wrote (the branch's review).
+    expect(await editWhileSending("Yes", [["Yesterday works", [3, 3]]])).toMatch(changedNote);
+    expect(box().value).toBe("Yesterday works");
+    // After a space or a full stop it is a new sentence, and still taken out.
+    cleanup();
+    window.localStorage.clear();
+    expect(await editWhileSending("Yes.", [["Yes.Saturdays too.", [4, 4]]])).toMatch(appendedNote);
+    expect(box().value).toBe("Saturdays too.");
+  });
+
   it("keeps the box whole after an edit near the start, and does not call it unsent", async () => {
+    // What this pins is the wording: the box was whole before as well, and
+    // said none of it had been sent.
     expect(await editWhileSending("Yes, Saturdays.", [["Oh, Yes, Saturdays.", [0, 0]]])).toMatch(changedNote);
     expect(box().value).toBe("Oh, Yes, Saturdays.");
   });
