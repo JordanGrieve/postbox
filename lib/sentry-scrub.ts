@@ -74,15 +74,17 @@ export function scrubUrl(value: string): string {
  * the text of a logged error is not ours to choose. A provider's refusal can
  * quote the address it refused. Drizzle's DrizzleQueryError reads
  * "Failed query: <sql>\nparams: <values>", and the values are the row: an
- * address, a name, a message body. Those values run to the end of the message
- * or to the first stack frame, and may contain newlines of their own.
+ * address, a name, a message body. Everything after "params: " goes, to the
+ * end of the string. A body can contain anything, so no stopping point inside
+ * it can be trusted: an earlier version stopped at the next stack frame line,
+ * and a blank line followed by "at 3pm tomorrow" ended the filter there.
  *
  * The address pattern's parts are bounded at the RFC's own limits (64 before
  * the @, 63 a label) so a long run with no @ in it costs a scan, not a scan
  * from every position in it. No lookbehind: this file runs in the browser too.
  */
 const EMAIL = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})*\.[A-Za-z]{2,63}/g;
-const QUERY_PARAMS = /(Failed query: [\s\S]*?\nparams: )[\s\S]*?(?=\n\s+at |$)/g;
+const QUERY_PARAMS = /(Failed query: [\s\S]*?\nparams: )[\s\S]*/g;
 
 /** scrubUrl, then a failed query's values and every email address. */
 export function scrubText(value: string): string {
@@ -91,12 +93,17 @@ export function scrubText(value: string): string {
     .replace(EMAIL, "[email]");
 }
 
-/** Every string inside a value, scrubbed; objects and arrays walked. */
+/**
+ * Every string inside a value, scrubbed; objects and arrays walked. An Error
+ * keeps its name and message, which are not own enumerable fields and were
+ * otherwise lost (a console breadcrumb carries the raw arguments).
+ */
 function scrubDeep(value: unknown, depth = 0): unknown {
   if (typeof value === "string") return scrubText(value);
   if (depth > 8 || value === null || typeof value !== "object") return value;
   if (Array.isArray(value)) return value.map((v) => scrubDeep(v, depth + 1));
-  const out: Record<string, unknown> = {};
+  const out: Record<string, unknown> =
+    value instanceof Error ? { name: value.name, message: scrubText(value.message) } : {};
   for (const [k, v] of Object.entries(value)) out[k] = scrubDeep(v, depth + 1);
   return out;
 }
@@ -107,6 +114,8 @@ type Scrubbable = {
   // A parameterized message (Sentry.parameterize, the logger) arrives here
   // instead of in `message`.
   logentry?: unknown;
+  // A console line's fingerprint is its own text (lib/sentry-console.ts).
+  fingerprint?: unknown;
   transaction?: unknown;
   request?: unknown;
   breadcrumbs?: unknown;
@@ -140,6 +149,7 @@ export function scrubEvent<T>(event: T): T {
   for (const key of [
     "message",
     "logentry",
+    "fingerprint",
     "transaction",
     "request",
     "breadcrumbs",

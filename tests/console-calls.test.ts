@@ -2,13 +2,18 @@ import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
+import { REPORTED_ELSEWHERE } from "../lib/sentry-console";
 
 /**
- * Two rules for every console call under app/ and lib/, read from the source:
+ * Rules for every console call under app/ and lib/, read from the source:
  *  1. It logs no address, name, IP or anything somebody wrote.
  *  2. A console.error starts with an "[area]" prefix, or it never reaches
  *     Sentry: lib/sentry-console.ts captures only those lines, so that Next's
  *     own request-error log is left to onRequestError.
+ *  3. A catch block does not log its error and then throw it. The capture
+ *     marks the error reported, and onRequestError then skips the crash.
+ *  4. An area that lib/sentry-console.ts leaves to the Sentry call beside its
+ *     lines (REPORTED_ELSEWHERE) still has that call beside each line.
  *
  * ── WHY (1) ──
  * console.error has reached Sentry since 2 Dec 2026 (lib/sentry-console.ts),
@@ -166,6 +171,45 @@ function consoleCalls(fileName: string, source: string): ConsoleCall[] {
   return calls;
 }
 
+/**
+ * Catch blocks that pass their own error to console.error and also throw it,
+ * as "line: reason". Only the catch variable itself counts; wrapping it in a
+ * new error is a new error, and logging a message string carries no Error.
+ */
+function logThenRethrow(fileName: string, source: string): string[] {
+  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true);
+  const found: string[] = [];
+  const visit = (node: ts.Node) => {
+    const binding = ts.isCatchClause(node) ? node.variableDeclaration?.name : undefined;
+    if (ts.isCatchClause(node) && binding && ts.isIdentifier(binding)) {
+      let logged = false;
+      let thrown = false;
+      const scan = (inner: ts.Node) => {
+        // A nested function or catch block is somebody else's decision.
+        if (ts.isFunctionLike(inner) || (inner !== node && ts.isCatchClause(inner))) return;
+        if (
+          ts.isCallExpression(inner) &&
+          inner.expression.getText(file) === "console.error" &&
+          inner.arguments.some((arg) => ts.isIdentifier(arg) && arg.text === binding.text)
+        ) {
+          logged = true;
+        }
+        if (ts.isThrowStatement(inner) && inner.expression && ts.isIdentifier(inner.expression) && inner.expression.text === binding.text) {
+          thrown = true;
+        }
+        ts.forEachChild(inner, scan);
+      };
+      scan(node.block);
+      if (logged && thrown) {
+        found.push(`${fileName}:${file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1}`);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return found;
+}
+
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     if (entry.isDirectory()) {
@@ -261,6 +305,42 @@ describe("console calls under app/ and lib/", () => {
     // Each exception is still in use; a stale one would excuse a new call.
     for (const expression of Object.keys(AREA_FROM_ELSEWHERE)) {
       expect(errors.some((c) => !c.lead.literal && c.lead.text === expression), expression).toBe(true);
+    }
+  });
+
+  it("never log an error and then throw it", () => {
+    expect(files.flatMap((file) => logThenRethrow(file, readFileSync(file, "utf8")))).toEqual([]);
+  });
+
+  it("leave an area to Sentry only where a Sentry call sits beside each line", () => {
+    expect(REPORTED_ELSEWHERE.length).toBeGreaterThan(0);
+    for (const area of REPORTED_ELSEWHERE) {
+      const lines = calls.filter((c) => c.level === "error" && c.lead.literal && c.lead.text.startsWith(`[${area}]`));
+      expect(lines.length, area).toBeGreaterThan(0);
+      for (const call of lines) {
+        // The call and the eight lines after it: the health route puts its
+        // Sentry.withScope or captureMessage directly under each log line.
+        const near = readFileSync(call.file, "utf8").split("\n").slice(call.line - 1, call.line + 8).join("\n");
+        expect(near, `${call.file}:${call.line}`).toMatch(/Sentry\.(captureMessage|captureException|withScope)/);
+      }
+    }
+  });
+});
+
+describe("the log-then-throw check", () => {
+  it("finds a catch block that logs its error and throws it", () => {
+    const both = `try { a(); } catch (err) { console.error("[x] failed:", err); throw err; }`;
+    expect(logThenRethrow("snippet.ts", both)).toEqual(["snippet.ts:1"]);
+  });
+
+  it("passes logging alone, throwing alone, and a new error", () => {
+    for (const snippet of [
+      `try { a(); } catch (err) { console.error("[x] failed:", err); return null; }`,
+      `try { a(); } catch (err) { if (gone(err)) return null; throw err; }`,
+      `try { a(); } catch (err) { console.error("[x] failed:", err); throw new Error("wrapped"); }`,
+      `try { a(); } catch (err) { console.warn("[x] retrying:", err); throw err; }`,
+    ]) {
+      expect(logThenRethrow("snippet.ts", snippet), snippet).toEqual([]);
     }
   });
 });

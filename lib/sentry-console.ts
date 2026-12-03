@@ -27,8 +27,17 @@ import type { Breadcrumb } from "@sentry/nextjs";
  *    handled console line with no route. Libraries' lines are left out for
  *    the same reason: what matters from them is thrown, and is reported there.
  *  - Not EXPECTED_REFUSALS, the error-level lines that are a refusal working.
+ *  - Not an area in REPORTED_ELSEWHERE, whose lines sit beside their own
+ *    Sentry call with its own fingerprint and level.
  *  - Not in development, where React and Next report dev-only warnings
  *    through console.error.
+ *
+ * ── DO NOT LOG AN ERROR AND THEN THROW IT ──
+ * Capturing a logged Error marks it captured, which is how the SDK avoids
+ * reporting one error twice. Rethrown into Next, it then reaches
+ * onRequestError, which skips it: the crash arrives as a handled console line
+ * with no route. Log it or throw it. tests/console-calls.test.ts fails on a
+ * catch block that does both with its own error.
  *
  * ── WHAT AN EVENT CARRIES ──
  * A logged Drizzle error carries its query's bound values (an address, a
@@ -62,6 +71,18 @@ type Integration = Extract<NonNullable<SentryInitOptions["integrations"]>, reado
 export const EXPECTED_REFUSALS: readonly RegExp[] = [
   /rejected an invocation with a missing or wrong bearer token/,
 ];
+
+/**
+ * Areas whose console.error lines are already reported by a Sentry call beside
+ * them, so capturing the line as well would send each finding twice, at error
+ * level, under one shared fingerprint.
+ *
+ * - The daily health check (app/api/cron/health/route.ts) raises each alert
+ *   with its own fingerprint and level: "near the daily cap" is a warning on
+ *   purpose. tests/console-calls.test.ts checks every such line still has its
+ *   Sentry call within a few lines.
+ */
+export const REPORTED_ELSEWHERE: readonly string[] = ["cron/health"];
 
 /** The keys of a logged object or error that are kept. None are personal. */
 const KEPT_KEYS = ["name", "message", "code", "status", "statusCode"] as const;
@@ -133,6 +154,7 @@ export function consoleCaptureOf(args: readonly unknown[]): ConsoleCapture | nul
   if (typeof line !== "string") return null;
   const area = AREA.exec(line)?.[1];
   if (!area) return null;
+  if (REPORTED_ELSEWHERE.includes(area)) return null;
   if (EXPECTED_REFUSALS.some((pattern) => pattern.test(line))) return null;
 
   const kept = args.map(sanitizeConsoleArgument);
@@ -181,6 +203,9 @@ export function consoleErrorCaptureIntegration(): Integration {
           try {
             const capture = consoleCaptureOf(args);
             if (capture) send(capture);
+          } catch {
+            // Reporting never stops the line printing or throws into the
+            // caller: lib/cron-monitor.ts logs an SDK failure through here.
           } finally {
             sending = false;
           }
@@ -191,7 +216,11 @@ export function consoleErrorCaptureIntegration(): Integration {
   };
 }
 
-/** The argument cut on a console breadcrumb, in place. */
+/**
+ * The argument cut on a console breadcrumb, in place. It runs after the
+ * config's beforeBreadcrumb, so an Error argument has already been copied to
+ * a plain object by scrubEvent, which keeps its name and message.
+ */
 export function shapeConsoleBreadcrumb(crumb: Breadcrumb): void {
   if (crumb.category !== "console") return;
   const args: unknown = crumb.data?.arguments;

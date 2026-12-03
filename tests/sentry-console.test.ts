@@ -81,11 +81,25 @@ describe("scrubText", () => {
     expect(message).toBe(
       "Failed query: insert into contacts (email, name, body) values ($1, $2, $3)\nparams: [Filtered]",
     );
-    // The stack starts with the message: the values go, the frames stay.
     const stack = scrubText(err.stack ?? "");
-    expect(stack).toContain("params: [Filtered]\n");
-    expect(stack).toMatch(/\n\s+at /);
+    expect(stack).toMatch(/params: \[Filtered\]$/);
     for (const secret of ["Jane Doe", "second line", ADDRESS]) expect(stack).not.toContain(secret);
+  });
+
+  it("does not stop at a body line that looks like a stack frame", () => {
+    // A blank line, then "at …": what an earlier version took for the stack.
+    for (const body of ["Hi there\n\nat 3pm tomorrow works", "Hi\r\n\r\nat 3pm works", "Hi\n    at noon"]) {
+      const err = new DrizzleQueryError("insert into messages (body, name) values ($1, $2)", [body, "Jane Doe"]);
+      const scrubbed = scrubText(err.message);
+      expect(scrubbed, body).toBe("Failed query: insert into messages (body, name) values ($1, $2)\nparams: [Filtered]");
+    }
+  });
+
+  it("stays linear on a long run of whitespace in a query's values", () => {
+    const err = new DrizzleQueryError("insert into messages (body) values ($1)", ["\n ".repeat(100_000)]);
+    const started = performance.now();
+    expect(scrubText(err.message)).toMatch(/params: \[Filtered\]$/);
+    expect(performance.now() - started).toBeLessThan(500);
   });
 });
 
@@ -130,6 +144,13 @@ describe("consoleCaptureOf", () => {
     expect(consoleCaptureOf([" ⨯", new Error("route handler failed")])).toBeNull();
     expect(consoleCaptureOf([new Error("bare")])).toBeNull();
     expect(consoleCaptureOf(["Clerk: something a library said"])).toBeNull();
+  });
+
+  it("leaves the health check's lines to the Sentry calls beside them", () => {
+    expect(consoleCaptureOf(["[cron/health] %s", "Transactional email is near the daily cap"])).toBeNull();
+    expect(consoleCaptureOf(["[cron/health] could not send trial notices:", new Error("x")])).toBeNull();
+    // The prefix is matched whole: a neighbouring area is still captured.
+    expect(consoleCaptureOf(["[cron/healthy] x"])?.kind).toBe("message");
   });
 
   it("drops the cron routes' wrong-bearer refusal, by the text the routes really log", () => {
@@ -262,6 +283,18 @@ describe("the server config, end to end", () => {
       const unique = new NeonDbError("duplicate key value violates unique constraint");
       unique.detail = "Key (workspace_id, name)=(3, Jane Doe) already exists.";
       console.error("[contacts] could not save:", unique);
+      // A line whose own text carries an address: its fingerprint is that text.
+      console.error(`[import] stopped: ${ADDRESS} is not a valid row`);
+      // Already reported by the health check's own captureMessage.
+      console.error("[cron/health] %s", "Transactional email is near the daily cap");
+      // An argument that throws when looked at: the line still prints.
+      const revocable = Proxy.revocable({}, {});
+      revocable.revoke();
+      expect(() => console.error("[odd] unreadable:", revocable.proxy)).not.toThrow();
+      // By identity: an equality matcher would itself trip on the proxy.
+      const printed = quietError.mock.lastCall ?? [];
+      expect(printed[0]).toBe("[odd] unreadable:");
+      expect(printed[1] === revocable.proxy).toBe(true);
 
       // What Next does with a request error in production: logs it, then
       // calls onRequestError (instrumentation.ts), which reports it unhandled.
@@ -277,9 +310,10 @@ describe("the server config, end to end", () => {
       quietWarn.mockRestore();
     }
 
-    // No warn, no cron refusal, no second copy of the crash: two outbound
-    // lines, two database errors and onRequestError's report.
-    expect(events).toHaveLength(5);
+    // No warn, no cron refusal, no health-check line, no unreadable line, no
+    // second copy of the crash: two outbound lines, two database errors, the
+    // import line and onRequestError's report.
+    expect(events).toHaveLength(6);
     // Stack frames carry the source lines around each call (frameContextLines),
     // which here are this file's own literals. Code, not data, so set aside.
     const everything = JSON.stringify(
@@ -316,7 +350,9 @@ describe("the server config, end to end", () => {
     const title =
       "[outbound] could not decide team_invite for workspace 41; refusing: validation_error: Invalid `to` field: [email]";
     expect(first.message).toBe(title);
-    for (const value of first.exception?.values ?? []) expect(value.value).toBe(title);
+    // The Node SDK attaches the call's stack as a synthetic exception, and the
+    // issue title is read from it: it carries the formatted line too.
+    expect(first.exception?.values?.map((v) => v.value)).toEqual([title]);
     expect(first.fingerprint).toEqual(["console", "[outbound] could not decide %s for workspace %d; refusing:"]);
     expect(second.fingerprint).toEqual(first.fingerprint);
 
@@ -331,16 +367,26 @@ describe("the server config, end to end", () => {
       "[contacts] could not save:",
       { name: "NeonDbError", message: "duplicate key value violates unique constraint" },
     ]);
+    const imported = only(events.filter((e) => e.tags?.log_area === "import"));
+    expect(imported.fingerprint).toEqual(["console", "[import] stopped: [email] is not a valid row"]);
 
     // The warn still rides along as a breadcrumb, and console breadcrumbs
-    // carry only the cut-down arguments.
-    const crumbs = unique.breadcrumbs ?? [];
+    // carry only the cut-down arguments, an error's name and message included.
+    const crumbs = imported.breadcrumbs ?? [];
     expect(crumbs.some((c) => c.message === "[subscribe] confirmation rejected: expired")).toBe(true);
-    const outboundCrumb = crumbs.find((c) => c.message?.startsWith("[outbound]"));
-    expect(outboundCrumb?.data?.arguments?.[3]).toEqual({
+    const crumbArgument = (lead: string) => crumbs.find((c) => c.message?.startsWith(lead))?.data?.arguments;
+    expect(crumbArgument("[outbound]")?.[3]).toEqual({
       name: "validation_error",
       message: "Invalid `to` field: [email]",
       statusCode: 422,
+    });
+    expect(crumbArgument("[subscribe] confirmation send")?.[1]).toEqual({
+      name: "Error",
+      message: expect.stringMatching(/params: \[Filtered\]$/),
+    });
+    expect(crumbArgument("[contacts]")?.[1]).toEqual({
+      name: "NeonDbError",
+      message: "duplicate key value violates unique constraint",
     });
   });
 });
