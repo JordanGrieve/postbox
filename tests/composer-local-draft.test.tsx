@@ -491,51 +491,75 @@ describe("an opened campaign", () => {
   /*
     CodeRabbit on #56: with nowhere to keep them (signed out in another tab),
     a failed save of an opened campaign said "check your connection and
-    retry", or gave a 5xx's reason alone, and never that a reload would lose
-    the changes.
+    retry", or gave the route's reason alone, and never that a reload would
+    lose the changes. The review of the fix: signing out answers the save
+    with a 401, which still said only "Unauthorized".
   */
-  it("a failed save with nowhere to keep the changes says to keep the page open", async () => {
-    const cases: { answer: () => Response; says: RegExp }[] = [
-      {
-        answer: () => {
-          throw new TypeError("Failed to fetch");
-        },
-        says: /^Couldn’t reach the server\. Keep this page open and try saving again\.$/,
+  const failedSaves: { what: string; answer: () => Response; kept: RegExp; unkept: RegExp }[] = [
+    {
+      what: "no answer",
+      answer: () => {
+        throw new TypeError("Failed to fetch");
       },
-      {
-        answer: () => new Response("<html>Bad gateway</html>", { status: 502 }),
-        says: /^Couldn’t save this campaign\. Keep this page open and try saving again\.$/,
-      },
-      {
-        answer: () => json({ error: "The database is busy. Try again in a minute." } satisfies ErrorBody, 503),
-        says: /^The database is busy\. Try again in a minute\. Keep this page open and try saving again\.$/,
-      },
-    ];
-    for (const { answer, says } of cases) {
-      serve({
-        "GET /api/campaigns/7": () => json({ campaign: server, recipients: none } satisfies Partial<CampaignBody>),
-        "GET /api/campaigns/7/audience": () => json({ error: "Not counted in this test" } satisfies ErrorBody, 500),
-        "PATCH /api/campaigns/7": async () => answer(),
-      });
-      await act(async () => show(7));
-      await vi.waitFor(() => expect(field("Campaign name").value).toBe("Christmas orders are open"));
+      kept: /^Couldn’t reach the server\. Your changes are kept on this device — try saving again\.$/,
+      unkept: /^Couldn’t reach the server\. Keep this page open and try saving again\.$/,
+    },
+    {
+      // 500 itself, so the line between "try again" and "refused" is pinned.
+      what: "a 500 page",
+      answer: () => new Response("<html>Internal error</html>", { status: 500 }),
+      kept: /^Couldn’t save this campaign\. Your changes are kept on this device — try saving again\.$/,
+      unkept: /^Couldn’t save this campaign\. Keep this page open and try saving again\.$/,
+    },
+    {
+      // What app/api/campaigns/[id]/route.ts answers once the session is gone.
+      what: "a 401",
+      answer: () => json({ error: "Unauthorized" } satisfies ErrorBody, 401),
+      kept: /^Unauthorized$/,
+      unkept: /^Unauthorized\. Keep this page open\.$/,
+    },
+  ];
+
+  async function failSave(answer: () => Response, { signOutElsewhere }: { signOutElsewhere: boolean }) {
+    serve({
+      "GET /api/campaigns/7": () => json({ campaign: server, recipients: none } satisfies Partial<CampaignBody>),
+      "GET /api/campaigns/7/audience": () => json({ error: "Not counted in this test" } satisfies ErrorBody, 500),
+      "PATCH /api/campaigns/7": async () => answer(),
+    });
+    await act(async () => show(7));
+    await vi.waitFor(() => expect(field("Campaign name").value).toBe("Christmas orders are open"));
+    if (signOutElsewhere) {
       act(() => {
         window.dispatchEvent(
           new StorageEvent("storage", { key: "pb:drafts-cleared", newValue: String(Date.now()) }),
         );
       });
-      fireEvent.change(field("Campaign name"), { target: { value: "Christmas orders (my edit)" } });
-      expect(kept(KEY_7)).toBeNull();
-      await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
-      });
-      const alert = await vi.waitFor(() => {
-        const found = said("alert", /save|reach the server|busy/i);
-        expect(found).toBeTruthy();
-        return found;
-      });
-      expect(alert?.textContent, alert?.textContent ?? "").toMatch(says);
-      expect(field("Campaign name").value).toBe("Christmas orders (my edit)");
+    }
+    fireEvent.change(field("Campaign name"), { target: { value: "Christmas orders (my edit)" } });
+    expect(kept(KEY_7) === null, "kept on the device").toBe(signOutElsewhere);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    });
+    const alert = await vi.waitFor(() => {
+      const found = said("alert", /save|reach the server|unauthorized/i);
+      expect(found).toBeTruthy();
+      return found;
+    });
+    expect(field("Campaign name").value).toBe("Christmas orders (my edit)");
+    return alert?.textContent ?? "";
+  }
+
+  it("a failed save with nowhere to keep the changes says to keep the page open", async () => {
+    for (const { what, answer, unkept } of failedSaves) {
+      expect(await failSave(answer, { signOutElsewhere: true }), what).toMatch(unkept);
+      cleanup();
+      window.localStorage.clear();
+    }
+  });
+
+  it("a failed save while the changes are kept says so, or gives the refusal alone", async () => {
+    for (const { what, answer, kept: says } of failedSaves) {
+      expect(await failSave(answer, { signOutElsewhere: false }), what).toMatch(says);
       cleanup();
       window.localStorage.clear();
     }

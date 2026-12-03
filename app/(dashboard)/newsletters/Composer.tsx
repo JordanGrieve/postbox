@@ -906,14 +906,21 @@ export default function Composer({
           return;
         }
         const refusal = payload.error ?? "Couldn’t save this campaign.";
-        // A 5xx is worth another try; a 4xx is the route's reason, which the
-        // person answers on this page anyway.
+        // Ended as a sentence so another can follow it: the routes' own
+        // "Unauthorized" has no full stop.
+        const reason = /[.!?]$/.test(refusal) ? refusal : `${refusal}.`;
+        // A 5xx is worth another try; a 4xx would only be refused again. And
+        // with nothing kept on the device, a reload loses the work whatever
+        // the status — including the 401 that signing out in another tab
+        // brings, the likeliest way to have nothing kept (3 Dec 2026).
         setError(
-          res.status < 500
-            ? refusal
+          res.status >= 500
+            ? keptNow
+              ? `${reason} Your changes are kept on this device — try saving again.`
+              : `${reason} Keep this page open and try saving again.`
             : keptNow
-              ? `${refusal} Your changes are kept on this device — try saving again.`
-              : `${refusal} Keep this page open and try saving again.`,
+              ? refusal
+              : `${reason} Keep this page open.`,
         );
         focusError();
         return;
