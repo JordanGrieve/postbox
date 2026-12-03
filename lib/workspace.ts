@@ -544,7 +544,7 @@ async function _resolveWorkspace(): Promise<ResolvedWorkspace | null> {
     windowMs: 60 * 60_000,
   });
   if (!created.ok) {
-    console.warn(`[workspace] self-serve signup rate limited for ip=${ip ?? "unknown"}`);
+    console.warn(`[workspace] self-serve signup rate limited (${ip ? "per IP" : "no client IP"})`);
     /*
       Null, so the caller shows /no-access.
 

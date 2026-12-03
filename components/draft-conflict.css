@@ -1,0 +1,88 @@
+/*
+  ── A KEPT DRAFT ON A RECORD THAT HAS MOVED ON (2 Dec 2026) ──
+
+  components/DraftConflict.tsx, for every editor that keeps unsaved work on
+  the device (lib/use-local-draft.ts).
+
+  An opaque neutral ground with a warning border, not the translucent
+  warning fill: the Discard button is the danger pair, itself translucent in
+  dark, and stacked on --warn-bg it measured 6.26:1 against AAA's 7. On
+  --surface-2 both buttons are the pairs the token guard already measures,
+  and the question is --text.
+*/
+
+.pb-draft-conflict {
+  display: grid;
+  gap: 12px;
+  /* As wide as the question, not the page: the composer's column is
+     1220px at 1280, and a mostly empty box reads as a banner. */
+  width: fit-content;
+  max-width: 100%;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--warn-fg);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+/* With nothing to ask, the wrapper is not a box at all: an empty block in a
+   flex column still takes the column's gap, and opened a stray 16px above
+   the composer's form and 6px in the reply card. */
+.pb-draft-conflict-idle {
+  display: contents;
+}
+
+.pb-draft-conflict-text {
+  margin: 0;
+  max-width: 46ch;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+/* Their own words, so pre-line: the line breaks they typed are the shape
+   they will recognise. A long unbroken link still wraps at 320px. */
+.pb-draft-conflict-excerpt {
+  margin: 0;
+  max-width: 46ch;
+  padding-left: 12px;
+  border-left: 3px solid var(--border-strong);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--text-2);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.pb-draft-conflict-copy {
+  display: grid;
+  gap: 6px;
+}
+
+.pb-draft-conflict-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.pb-draft-conflict-copytext {
+  width: 100%;
+  min-width: min(46ch, 100%);
+  min-height: var(--tap-min, 44px);
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.pb-draft-conflict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

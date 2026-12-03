@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { auth } from "@clerk/nextjs/server";
 import Thread from "@/components/mail/Thread";
 import { parseId } from "@/lib/ids";
 import { currentImpersonation, resolveViewer } from "@/lib/viewer";
@@ -91,6 +92,10 @@ export default async function TicketThreadSlot({
     listContactNotes(workspace.id, ticket.customerEmail),
   ]);
 
+  // Whose unsent reply this browser may keep: the signed-in person, in this
+  // workspace (an operator inside a client's workspace is themself).
+  const { userId } = await auth();
+
   const pageCount = Math.max(1, Math.ceil(counts[view] / TICKETS_PAGE_SIZE));
   const now = new Date();
   const viewQuery = view === "closed" ? "folder=closed&" : "";
@@ -114,6 +119,7 @@ export default async function TicketThreadSlot({
       addNote={addContactNoteAction}
       deleteNote={deleteContactNoteAction}
       backHref={backHref}
+      draftScope={userId ? { workspaceId: workspace.id, userId } : null}
     />
   );
 }

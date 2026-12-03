@@ -2,6 +2,7 @@
 
 import { useRef, type CSSProperties, type ReactNode } from "react";
 import { useClerk } from "@clerk/nextjs";
+import { clearLocalDrafts } from "@/lib/use-local-draft";
 
 /**
  * The only way to sign out of Postbox.
@@ -63,6 +64,13 @@ export default function AuditedSignOutButton({
       // Deliberately empty. The endpoint logs its own failures server-side;
       // a client that cannot reach it must still get signed out.
     }
+
+    // Unsent replies and newsletter text kept on this device
+    // (lib/use-local-draft.ts) hold customer data, and the next person at a
+    // shared computer is not entitled to them. Cleared before Clerk's
+    // sign-out, which navigates away. clearLocalDrafts swallows every storage
+    // error itself, so it cannot trap anyone here either.
+    clearLocalDrafts();
 
     // ClerkProvider sets no afterSignOutUrl, so "/" is stated here rather than
     // left to a default that a later provider change could quietly move.

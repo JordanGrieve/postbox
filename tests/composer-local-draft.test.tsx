@@ -1,0 +1,442 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import Composer from "../app/(dashboard)/newsletters/Composer";
+import {
+  authoredFields,
+  campaignVersion,
+  emptyDraft,
+  type AuthoredFields,
+  type CampaignJson,
+  type CampaignRowDTO,
+} from "../app/(dashboard)/newsletters/composer-model";
+import { DEFAULT_TEMPLATE_KEY } from "../lib/newsletter";
+import { localDraftKey, type DraftScope } from "../lib/use-local-draft";
+
+/*
+  The newsletter composer's unsaved changes, kept on the device (2 Dec 2026).
+  It has never autosaved to the server and still does not; what it no longer
+  does is lose a campaign to a reload, a server error or a dropped
+  connection.
+*/
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: () => {}, push: () => {}, replace: () => {} }),
+  usePathname: () => "/newsletters/write",
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+const scope = { workspaceId: 12, userId: "user_bakery_owner" } satisfies DraftScope;
+const NEW_KEY = localDraftKey(scope, "campaign:new");
+const KEY_7 = localDraftKey(scope, "campaign:7");
+
+const server = {
+  id: 7,
+  name: "Christmas orders are open",
+  subject: "Order by the 12th",
+  preheader: null,
+  templateKey: DEFAULT_TEMPLATE_KEY,
+  body: "Our Christmas range is here.",
+  listId: null,
+  heroImageUrl: null,
+  heroImageAlt: null,
+  products: null,
+  status: "draft",
+  recipientCount: 0,
+  scheduledAt: null,
+  updatedAt: "2026-12-02T08:00:00.000Z",
+  sentAt: null,
+} satisfies CampaignJson;
+
+const mine = {
+  ...authoredFields(emptyDraft()),
+  name: "Spring menu",
+  subject: "New loaves",
+  body: "Hello all.",
+} satisfies AuthoredFields;
+
+function keepCampaign(key: string, value: AuthoredFields, base: string | null) {
+  window.localStorage.setItem(
+    key,
+    JSON.stringify({ v: 1, user: scope.userId, base, savedAt: Date.now() - 60_000, value }),
+  );
+}
+
+const kept = (key: string): { value: AuthoredFields; base: string | null } | null => {
+  const raw = window.localStorage.getItem(key);
+  return raw === null ? null : JSON.parse(raw);
+};
+const draftKeys = () => Object.keys(window.localStorage).filter((k) => k.startsWith("pb:draft:"));
+
+type Handler = (init?: RequestInit) => Response | Promise<Response>;
+
+/** fetch, answered by "METHOD path". Anything not listed is a 404. */
+function serve(routes: Record<string, Handler>) {
+  const fn = vi.fn(async (url: string, init?: RequestInit) => {
+    const handler = routes[`${init?.method ?? "GET"} ${url}`];
+    return handler ? handler(init) : new Response(JSON.stringify({ error: "Not here" }), { status: 404 });
+  });
+  vi.stubGlobal("fetch", fn);
+  return fn;
+}
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+const row = {
+  id: 7,
+  name: server.name,
+  subject: server.subject,
+  status: "draft",
+  listId: null,
+  listName: null,
+  recipientCount: 0,
+  updatedAtIso: server.updatedAt,
+  sentAtIso: null,
+} satisfies CampaignRowDTO;
+
+function show(
+  initialOpenId: number | null = null,
+  { rail = false, campaigns = [] as CampaignRowDTO[] } = {},
+) {
+  render(
+    <Composer
+      initialCampaigns={campaigns}
+      initialOpenId={initialOpenId}
+      showRail={rail}
+      workspaceName="Open Door Bakery"
+      legalName={null}
+      postalAddress={null}
+      brandAccentHex={null}
+      brandSignOff={null}
+      appUrl="https://postbox.help"
+      viewerEmail="hello@opendoorbakery.co.uk"
+      recipientsPerSweep={250}
+      welcomeEnabled
+      draftScope={scope}
+    />,
+  );
+}
+
+const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
+const said = (role: "status" | "alert", pattern: RegExp) =>
+  screen.getAllByRole(role).find((r) => pattern.test(r.textContent ?? ""));
+
+function fill() {
+  fireEvent.change(field("Campaign name"), { target: { value: "Spring menu" } });
+  fireEvent.change(field("Subject line"), { target: { value: "New loaves" } });
+  fireEvent.change(field("Message"), { target: { value: "Hello all." } });
+}
+
+/** Press Discard, then answer the confirmation it opens. */
+function discard(answer: "Discard" | "Cancel") {
+  fireEvent.click(screen.getByRole("button", { name: "Discard my unsaved changes" }));
+  const dialog = screen.getByRole("dialog", { name: "Discard your unsaved changes?" });
+  fireEvent.click(within(dialog).getByRole("button", { name: answer }));
+}
+
+let online = true;
+// happy-dom's <dialog> lacks what the shared Modal calls; stood in, put back.
+const realShowModal = HTMLDialogElement.prototype.showModal;
+const realClose = HTMLDialogElement.prototype.close;
+
+beforeEach(() => {
+  online = true;
+  Object.defineProperty(window.navigator, "onLine", { configurable: true, get: () => online });
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+    cb(0);
+    return 0;
+  });
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+    this.setAttribute("open", "");
+  };
+  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+    this.removeAttribute("open");
+    this.dispatchEvent(new Event("close"));
+  };
+  window.localStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  HTMLDialogElement.prototype.showModal = realShowModal;
+  HTMLDialogElement.prototype.close = realClose;
+  window.localStorage.clear();
+});
+
+describe("a new campaign", () => {
+  it("is kept on this device while it is unsaved", () => {
+    serve({});
+    show();
+    fill();
+    expect(kept(NEW_KEY)?.value).toMatchObject({ name: "Spring menu", subject: "New loaves", body: "Hello all." });
+  });
+
+  it("comes back after a reload, unsaved, and says so", () => {
+    serve({});
+    keepCampaign(NEW_KEY, mine, null);
+    show();
+    expect(field("Campaign name").value).toBe("Spring menu");
+    expect(field("Message").value).toBe("Hello all.");
+    expect(said("status", /unsaved changes from .* are back/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Create draft" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("is removed once the server confirms the save — under its old key and its new one", async () => {
+    serve({
+      "POST /api/campaigns": () => json({ campaign: { ...server, id: 9, name: "Spring menu" } }, 201),
+      "GET /api/campaigns": () => json({ campaigns: [] }),
+    });
+    show();
+    fill();
+    expect(draftKeys()).toEqual([NEW_KEY]);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
+    });
+    await vi.waitFor(() => expect(said("status", /^Saved$/)).toBeTruthy());
+    expect(draftKeys()).toEqual([]);
+  });
+
+
+  it("is kept through a server error, which is called a server error", async () => {
+    serve({ "POST /api/campaigns": () => new Response("<html>Bad gateway</html>", { status: 502 }) });
+    show();
+    fill();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
+    });
+    const alert = said("alert", /Couldn’t save this campaign\. Your changes are kept on this device/);
+    expect(alert, "the refusal did not say the work is safe").toBeTruthy();
+    expect(said("alert", /reach the server/)).toBeUndefined();
+    expect(kept(NEW_KEY)?.value.body).toBe("Hello all.");
+  });
+});
+
+describe("offline, then online", () => {
+  it("a save that could not leave is made by itself when the connection comes back", async () => {
+    let up = false;
+    const fetchMock = serve({
+      "POST /api/campaigns": () => {
+        if (!up) throw new TypeError("Failed to fetch");
+        return json({ campaign: { ...server, id: 9, name: "Spring menu" } }, 201);
+      },
+      "GET /api/campaigns": () => json({ campaigns: [] }),
+    });
+    show();
+    fill();
+    online = false;
+    act(() => {
+      window.dispatchEvent(new Event("offline"));
+    });
+    expect(said("status", /You’re offline\. Your changes are kept on this device/)).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
+    });
+    expect(said("alert", /You’re offline, so this hasn’t been saved/)).toBeTruthy();
+    expect(kept(NEW_KEY)?.value.name).toBe("Spring menu");
+
+    up = true;
+    online = true;
+    await act(async () => {
+      window.dispatchEvent(new Event("online"));
+    });
+    await vi.waitFor(() => expect(said("status", /^Saved$/)).toBeTruthy());
+    const posts = fetchMock.mock.calls.filter(([url, init]) => url === "/api/campaigns" && init?.method === "POST");
+    expect(posts).toHaveLength(2);
+    expect(draftKeys()).toEqual([]);
+  });
+
+  it("does not save again by itself after a failure while online — it may have landed", async () => {
+    const fetchMock = serve({
+      "POST /api/campaigns": () => {
+        throw new TypeError("Failed to fetch");
+      },
+    });
+    show();
+    fill();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
+    });
+    expect(said("alert", /Couldn’t reach the server\. Your changes are kept on this device — try saving again/)).toBeTruthy();
+    online = false;
+    act(() => {
+      window.dispatchEvent(new Event("offline"));
+    });
+    online = true;
+    await act(async () => {
+      window.dispatchEvent(new Event("online"));
+    });
+    const posts = fetchMock.mock.calls.filter(([url, init]) => url === "/api/campaigns" && init?.method === "POST");
+    expect(posts).toHaveLength(1);
+  });
+
+  it("does not save by itself when nothing was waiting to be saved", async () => {
+    const fetchMock = serve({});
+    show();
+    fill();
+    online = false;
+    act(() => {
+      window.dispatchEvent(new Event("offline"));
+    });
+    online = true;
+    await act(async () => {
+      window.dispatchEvent(new Event("online"));
+    });
+    expect(said("status", /back online/)).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("an opened campaign", () => {
+  function serveCampaign(campaign: CampaignJson) {
+    return serve({
+      "GET /api/campaigns/7": () => json({ campaign, recipients: null }),
+      "GET /api/campaigns/7/audience": () => json({ error: "Not counted in this test" }, 500),
+    });
+  }
+
+  it("puts kept changes straight back when nobody has saved it since", async () => {
+    serveCampaign(server);
+    keepCampaign(KEY_7, { ...mine, name: "Christmas orders (my edit)" }, campaignVersion(server));
+    await act(async () => show(7));
+    await vi.waitFor(() => expect(field("Campaign name").value).toBe("Christmas orders (my edit)"));
+    expect(said("status", /are back/)).toBeTruthy();
+    expect(screen.queryByRole("group", { name: /never saved/ })).toBeNull();
+  });
+
+  it("asks, and waits, when it has changed since the changes were made", async () => {
+    serveCampaign(server);
+    keepCampaign(
+      KEY_7,
+      { ...mine, name: "Christmas orders (my edit)" },
+      campaignVersion({ status: "draft", updatedAt: "2026-12-01T10:00:00.000Z" }),
+    );
+    await act(async () => show(7));
+    const question = await vi.waitFor(() =>
+      screen.getByRole("group", { name: /never saved, and it has changed since/ }),
+    );
+    // What differs, by field — not a slice of a body that may not have changed.
+    expect(question.textContent).toContain(
+      "Changed on this device: campaign name, subject line and message.",
+    );
+    // The server's copy is what is on screen, and nothing can be typed over it yet.
+    expect(field("Campaign name").value).toBe("Christmas orders are open");
+    expect(field("Campaign name").disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Use my unsaved changes" }));
+    expect(field("Campaign name").value).toBe("Christmas orders (my edit)");
+    expect(field("Campaign name").disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Save draft" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("Discard my unsaved changes keeps the server's copy and forgets the kept one", async () => {
+    serveCampaign(server);
+    keepCampaign(KEY_7, mine, campaignVersion({ status: "draft", updatedAt: "2026-12-01T10:00:00.000Z" }));
+    await act(async () => show(7));
+    await vi.waitFor(() => screen.getByRole("button", { name: "Discard my unsaved changes" }));
+    discard("Cancel");
+    expect(kept(KEY_7)).not.toBeNull();
+    discard("Discard");
+    expect(field("Campaign name").value).toBe("Christmas orders are open");
+    expect(field("Campaign name").disabled).toBe(false);
+    expect(kept(KEY_7)).toBeNull();
+  });
+
+  it("Discard changes on leaving it forgets the kept copy, so it does not come back", async () => {
+    serveCampaign(server);
+    show(null, { rail: true, campaigns: [row] });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Christmas orders are open/ }));
+    });
+    await vi.waitFor(() => expect(field("Campaign name").value).toBe("Christmas orders are open"));
+    fireEvent.change(field("Campaign name"), { target: { value: "Christmas orders (my edit)" } });
+    expect(kept(KEY_7)?.value.name).toBe("Christmas orders (my edit)");
+    fireEvent.click(screen.getByRole("button", { name: "New" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(field("Campaign name").value).toBe("");
+    expect(kept(KEY_7)).toBeNull();
+  });
+
+  it("sent since: offers only what can be done", async () => {
+    const sent = { ...server, status: "sent", updatedAt: "2026-12-02T09:00:00.000Z" } satisfies CampaignJson;
+    serveCampaign(sent);
+    keepCampaign(KEY_7, mine, campaignVersion(server));
+    await act(async () => show(7));
+    await vi.waitFor(() => screen.getByRole("group", { name: /sent now and can’t take them/ }));
+    expect(screen.queryByRole("button", { name: "Use my unsaved changes" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Discard my unsaved changes" })).toBeTruthy();
+    // And the words can be got out: whole, in a box they can be copied from.
+    const copy = screen.getByLabelText("Your unsaved subject and message, to copy") as HTMLTextAreaElement;
+    expect(copy.readOnly).toBe(true);
+    expect(copy.value).toContain("New loaves");
+    expect(copy.value).toContain("Hello all.");
+  });
+
+  it("cancelling its schedule keeps unsaved edits, on screen and on the device", async () => {
+    const scheduled = {
+      ...server,
+      status: "scheduled",
+      scheduledAt: "2026-12-10T09:00:00.000Z",
+    } satisfies CampaignJson;
+    const cancelled = {
+      ...server,
+      status: "draft",
+      scheduledAt: null,
+      updatedAt: "2026-12-02T08:30:00.000Z",
+    } satisfies CampaignJson;
+    let current: CampaignJson = scheduled;
+    serve({
+      "GET /api/campaigns/7": () => json({ campaign: current, recipients: null }),
+      "GET /api/campaigns/7/audience": () => json({ error: "Not counted in this test" }, 500),
+      "GET /api/campaigns": () => json({ campaigns: [] }),
+      "DELETE /api/campaigns/7/schedule": () => {
+        current = cancelled;
+        return json({ campaign: cancelled });
+      },
+    });
+    await act(async () => show(7));
+    await vi.waitFor(() => expect(field("Campaign name").value).toBe("Christmas orders are open"));
+    fireEvent.change(field("Campaign name"), { target: { value: "My careful edit" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    });
+    await vi.waitFor(() => expect(kept(KEY_7)?.base).toBe(campaignVersion(cancelled)));
+    expect(field("Campaign name").value).toBe("My careful edit");
+    expect(kept(KEY_7)?.value.name).toBe("My careful edit");
+
+    // Coming back: the words are the ones it had, so they go straight back —
+    // its own schedule change is not "it has changed since".
+    cleanup();
+    await act(async () => show(7));
+    await vi.waitFor(() => expect(field("Campaign name").value).toBe("My careful edit"));
+    expect(screen.queryByRole("group", { name: /never saved/ })).toBeNull();
+  });
+});
+
+describe("typing while it saves", () => {
+  it("keeps what was typed after the request left, on screen and on the device", async () => {
+    let answer!: (r: Response) => void;
+    serve({
+      "POST /api/campaigns": () => new Promise<Response>((r) => (answer = r)),
+      "GET /api/campaigns": () => json({ campaigns: [] }),
+      "GET /api/campaigns/9/audience": () => json({ error: "Not counted in this test" }, 500),
+    });
+    show();
+    fill();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
+    });
+    fireEvent.change(field("Message"), { target: { value: "Hello all. And a second paragraph." } });
+    await act(async () => {
+      answer(json({ campaign: { ...server, id: 9, name: "Spring menu", subject: "New loaves", body: "Hello all." } }, 201));
+    });
+    await vi.waitFor(() => expect(said("status", /You’ve changed it since/)).toBeTruthy());
+    expect(field("Message").value).toBe("Hello all. And a second paragraph.");
+    await vi.waitFor(() =>
+      expect(kept(localDraftKey(scope, "campaign:9"))?.value.body).toBe("Hello all. And a second paragraph."),
+    );
+    // The new-campaign copy has moved to the campaign's own key, not stayed behind.
+    expect(kept(NEW_KEY)).toBeNull();
+  });
+});

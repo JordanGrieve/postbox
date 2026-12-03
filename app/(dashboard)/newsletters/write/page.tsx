@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { auth } from "@clerk/nextjs/server";
 import { resolveViewer } from "@/lib/viewer";
 import { listCampaigns } from "@/lib/campaign-send";
 import { APP_URL } from "@/lib/config";
@@ -50,6 +51,8 @@ export default async function WriteNewsletterPage({
     getWelcomeEmail(workspace.id),
   ]);
   const welcomeSends = welcome ? welcome.enabled : DEFAULT_WELCOME.enabled;
+  // Whose unsaved changes this browser may keep (lib/use-local-draft.ts).
+  const { userId } = await auth();
 
   // Dates cross the server/client boundary as ISO strings and are formatted
   // in the browser: formatting on the server renders UTC for everybody.
@@ -83,6 +86,7 @@ export default async function WriteNewsletterPage({
         viewerEmail={viewer.email}
         recipientsPerSweep={RECIPIENTS_PER_SWEEP}
         welcomeEnabled={welcomeSends}
+        draftScope={userId ? { workspaceId: workspace.id, userId } : null}
       />
     </div>
   );

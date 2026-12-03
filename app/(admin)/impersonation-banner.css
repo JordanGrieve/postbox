@@ -196,38 +196,47 @@
   remove, and it should look like a fault rather than a variant. The words
   "not recorded" stay in the COLLAPSED pill — the one piece of detail that is
   not allowed to hide behind the disclosure.
+
+  ── ONE PINK, AND IT IS LIGHTER THAN IT WAS (2 DEC 2026) ──
+  The chip and Stop were #4a0f16 ink on #ff5f7e: 5.24:1, under the 7:1 AAA
+  asks of 11-12px text. Nobody had measured it, because no harness loaded this
+  stylesheet until then. Even black ink only reaches 7.19:1 on #ff5f7e, so the
+  fill had to lighten rather than the ink darken. #ff94a8 carries the same ink
+  at 7.33:1 (hover #ffadbc, 8.72:1), and it is the only pink in this state, the
+  way the amber state has one amber: border, dot, chip and Stop. The wine
+  ground behind it is what keeps it reading as a fault.
 */
 .pbi-banner[data-unlogged="true"] {
   background: #4a0f16;
-  border-color: #ff5f7e;
+  border-color: #ff94a8;
   color: #ffd8de;
 }
 .pbi-banner[data-unlogged="true"] .pbi-stripe {
-  background: #ff5f7e;
+  background: #ff94a8;
 }
 .pbi-banner[data-unlogged="true"] .pbi-summary:hover {
-  background: rgba(255, 95, 126, 0.16);
+  background: rgba(255, 148, 168, 0.16);
 }
 .pbi-banner[data-unlogged="true"] .pbi-panel {
   background: #4a0f16;
-  border-color: #ff5f7e;
+  border-color: #ff94a8;
 }
 .pbi-banner[data-unlogged="true"] .pbi-meta {
   color: #f0a9b5;
 }
 .pbi-banner[data-unlogged="true"] .pbi-stop {
-  background: #ff5f7e;
+  background: #ff94a8;
   color: #4a0f16;
 }
 .pbi-banner[data-unlogged="true"] .pbi-stop:hover {
-  background: #ff8098;
+  background: #ffadbc;
 }
 
 .pbi-alarm {
   flex: none;
   padding: 1px 7px;
   border-radius: 999px;
-  background: #ff5f7e;
+  background: #ff94a8;
   color: #4a0f16;
   font-size: 0.6875rem;
   font-weight: 800;

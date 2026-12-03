@@ -4,7 +4,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useInboxLive } from "@/lib/use-inbox-live";
+import {
+  draftExcerpt,
+  formatKeptTime,
+  useLocalDraft,
+  type DraftScope,
+} from "@/lib/use-local-draft";
 import LiveRegion from "@/components/LiveRegion";
+import DraftConflict from "@/components/DraftConflict";
 import { useTipDismiss } from "@/lib/use-tip-dismiss";
 import type { TicketDTO, MessageDTO } from "@/lib/serialize";
 import { formatDateTime } from "@/lib/serialize";
@@ -41,6 +48,7 @@ export default function Thread({
   addNote,
   deleteNote,
   backHref,
+  draftScope = null,
 }: {
   ticket: TicketDTO;
   messages: MessageDTO[];
@@ -58,6 +66,13 @@ export default function Thread({
   addNote: (formData: FormData) => Promise<NoteResult>;
   deleteNote: (formData: FormData) => Promise<NoteResult>;
   backHref: string;
+  /**
+   * Who to keep an unsent reply on this device for (lib/use-local-draft.ts).
+   * Optional so a test or a harness can leave it out and keep nothing; the
+   * page always passes it, and tests/local-draft-callers.test.ts fails if a
+   * page renders this without it.
+   */
+  draftScope?: DraftScope | null;
 }) {
   const router = useRouter();
   const [status, setStatus] = useState<TicketStatus>(ticket.status);
@@ -89,6 +104,8 @@ export default function Thread({
   const [error, setError] = useState<string | null>(null);
   /** What the polite region says: "Reply sent.", or who just wrote in. */
   const [notice, setNotice] = useState<string | null>(null);
+  /** The last send failed because the browser was offline. */
+  const [failedOffline, setFailedOffline] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const transcriptRef = useRef<HTMLElement>(null);
@@ -97,6 +114,61 @@ export default function Thread({
   /** Set by our own send, so the refresh that brings the reply back scrolls. */
   const justSentRef = useRef(false);
   const seenCountRef = useRef(messages.length);
+
+  /*
+    ── AN UNSENT REPLY SURVIVES A RELOAD (2 Dec 2026) ──
+    The reply is kept on this device while it is being written, against the
+    newest message the writer could see. Coming back to it puts it back in
+    the box and says so. If the conversation has moved on since — the
+    customer wrote again, or a colleague answered — it is not put back
+    unasked: DraftConflict asks, and the box is read-only until it is
+    answered, so nothing typed in the meantime is replaced either.
+
+    Nothing is ever sent on its own when the connection returns. A reply is
+    an email to a customer, not a save; the person sends it.
+  */
+  const newest = messages.length > 0 ? messages[messages.length - 1] : null;
+  const local = useLocalDraft({
+    scope: draftScope,
+    entity: `reply:${ticket.id}`,
+    serverVersion: newest ? String(newest.id) : null,
+    value: replyText,
+    unsaved: replyText.trim().length > 0,
+    parse: parseReplyDraft,
+    onRestore: (text, savedAt) => {
+      setReplyText(text);
+      setNotice(`Your unsent reply from ${formatKeptTime(savedAt)} is back in the box.`);
+    },
+    onReconnect: () => {
+      // The offline refusal no longer applies; the text is still in the box.
+      // Any other refusal (a paused workspace) still does, and stays.
+      if (failedOffline) {
+        setError(null);
+        setFailedOffline(false);
+      }
+      setNotice(
+        replyText.trim()
+          ? "You’re back online. Your reply is ready to send."
+          : "You’re back online.",
+      );
+    },
+  });
+  const deciding = local.conflict !== null;
+  /** The box as of the last commit, for sendReply's answer (see there). */
+  const replyRef = useRef(replyText);
+  useEffect(() => {
+    replyRef.current = replyText;
+  });
+  /** The choice's buttons remove themselves; focus goes to the box (2.4.3). */
+  function focusBox() {
+    requestAnimationFrame(() => inputRef.current?.focus());
+  }
+  /** Said while the browser is offline, in the region results are said in. */
+  const offlineNote = local.online
+    ? null
+    : local.keeping
+      ? "You’re offline. What you write here is kept on this device until it’s sent."
+      : "You’re offline. Replies can be sent once you’re back online.";
 
   // Mirrors the mail.css breakpoint. Only used to keep aria-expanded truthful
   // while the panel is still in its "auto" state — layout is CSS's job.
@@ -176,7 +248,7 @@ export default function Thread({
     header would offer "Mark as done" on a closed conversation. Each waits
     for the other.
   */
-  const canSend = replyText.trim().length > 0 && !sending && !busy;
+  const canSend = replyText.trim().length > 0 && !sending && !busy && !deciding;
 
   /** Mark as done (closed), or reopen (open). */
   async function toggleDone() {
@@ -214,12 +286,15 @@ export default function Thread({
   }
 
   async function sendReply() {
+    /** The box as sent, to tell afterwards what was typed while it went. */
+    const typed = replyText;
     const message = replyText.trim();
     // Also covers Ctrl/⌘+Enter, which does not go through the button.
-    if (!message || sending || busy) return;
+    if (!message || sending || busy || deciding) return;
     setSending(true);
     setError(null);
     setNotice(null);
+    setFailedOffline(false);
     /*
       A dropped connection REJECTS. Until 28 Nov 2026 there was no try here,
       so it threw past setSending(false) and the button said "Sending…" for
@@ -249,22 +324,40 @@ export default function Thread({
       setSending(false);
     }
     if (!data) {
+      if (refusal === null && !navigator.onLine) {
+        // Read at the moment it failed, not from the render that started it.
+        setFailedOffline(true);
+        setError(
+          local.keeping
+            ? "You’re offline, so your reply hasn’t been sent. It’s kept on this device — send it when you’re back online."
+            : "You’re offline, so your reply hasn’t been sent. Send it when you’re back online.",
+        );
+        return;
+      }
       setError(refusal ?? "Couldn't send your reply. Check your connection and try again.");
       return;
     }
-    setReplyText("");
-    if (inputRef.current) inputRef.current.style.height = "auto";
+    // Sent. The box empties, and that is what removes the kept copy — except
+    // for anything typed while it went, which was emptied too until the
+    // 2 Dec review. A PS added after the sent text stays, without the part
+    // that went; anything else stays whole and is said to be unsent.
+    const now = replyRef.current;
+    const rest =
+      now === typed ? "" : now.startsWith(typed) ? now.slice(typed.length).trimStart() : now;
+    setReplyText(rest);
+    if (rest === "" && inputRef.current) inputRef.current.style.height = "auto";
+    const unsentNote = rest === "" ? "" : " What’s in the box now was typed while it sent, and hasn’t been sent.";
     // The refresh brings the reply into the transcript; follow it there.
     justSentRef.current = true;
     if (data.emailSent === false) {
       // Not sent, so not done: the route leaves it in To reply.
       if (status !== "closed") setStatus("in_progress");
-      setError("Saved to the thread, but email delivery isn't configured yet.");
+      setError(`Saved to the thread, but email delivery isn't configured yet.${unsentNote}`);
     } else {
       // Sent: the route moved it to Done. Said aloud as well as shown: the
       // box clearing is the only other sign, and a screen reader hears none.
       setStatus("closed");
-      setNotice("Reply sent. This conversation is now in Done.");
+      setNotice(`Reply sent. This conversation is now in Done.${unsentNote}`);
     }
     router.refresh();
   }
@@ -409,6 +502,25 @@ export default function Thread({
         */}
         <div className="pbm-composer-wrap">
           <div className="pbm-composer pbm-reply-card">
+            <DraftConflict
+              question={
+                local.conflict
+                  ? `Your unsent reply from ${formatKeptTime(local.conflict.savedAt)} was written before the newest message here.`
+                  : null
+              }
+              excerpt={local.conflict ? draftExcerpt(local.conflict.value) : undefined}
+              keepLocalLabel="Put my reply back"
+              keepServerLabel="Discard my unsent reply"
+              discardTitle="Discard your unsent reply?"
+              onKeepLocal={() => {
+                local.keepLocal();
+                focusBox();
+              }}
+              onKeepServer={() => {
+                local.keepServer();
+                focusBox();
+              }}
+            />
             <label className="pbm-reply-label" htmlFor={`pbm-reply-${ticket.id}`}>
               Reply to {firstName(ticket.customerName)}
             </label>
@@ -420,6 +532,9 @@ export default function Thread({
               name="message"
               value={replyText}
               placeholder="Write your reply…"
+              // Until the kept reply is put back or thrown away: typing first
+              // would be the text "Put my reply back" then replaced.
+              readOnly={deciding}
               aria-describedby={error ? `pbm-reply-error-${ticket.id}` : undefined}
               onChange={(e) => {
                 setReplyText(e.target.value);
@@ -446,8 +561,8 @@ export default function Thread({
               <LiveRegion kind="alert" id={`pbm-reply-error-${ticket.id}`} className="pbm-composer-foot pbm-error">
                 {error}
               </LiveRegion>
-              <LiveRegion className="pbm-composer-foot">{error ? null : notice}</LiveRegion>
-              {!error && !notice && (
+              <LiveRegion className="pbm-composer-foot">{error ? null : (offlineNote ?? notice)}</LiveRegion>
+              {!error && !notice && !offlineNote && (
                 <p className="pbm-composer-foot">
                   Sends as <b>{businessName(fromAddress)}</b> and moves this to
                   Done. If they write back, it comes back to To reply.
@@ -484,6 +599,11 @@ export default function Thread({
       />
     </>
   );
+}
+
+/** A kept reply is text; anything else in storage is not one of ours. */
+function parseReplyDraft(stored: unknown): string | null {
+  return typeof stored === "string" && stored.trim() !== "" ? stored : null;
 }
 
 /** "Lesley" from "Lesley Calder"; the whole thing when it is one word. */

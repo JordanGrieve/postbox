@@ -350,6 +350,7 @@ function page(title: string, body: string) {
 <link rel="stylesheet" href="./globals.css">
 <link rel="stylesheet" href="./mail.css">
 <link rel="stylesheet" href="./onboarding.css">
+<link rel="stylesheet" href="./draft-conflict.css">
 <style>
   /*
     ── THE RAIL OPENS WITH @starting-style, AND THIS DOCUMENT NEVER RENDERS ──
@@ -509,24 +510,46 @@ describe("every client-facing mail view renders", () => {
       "app/globals.css",
       "app/mail.css",
       "components/mail/onboarding.css",
+      // The reply box's kept-draft question (components/DraftConflict.tsx).
+      "components/draft-conflict.css",
     ]) {
       copyFileSync(join(process.cwd(), src), join(OUT, src.split("/").pop()!));
     }
     copyFileSync(join(process.cwd(), "tests/audit-probes.js"), join(OUT, "audit.js"));
 
     for (const [name, node] of Object.entries(views)) {
-      /*
-        The shared modal is a native <dialog> that Modal.tsx opens with
-        showModal() in an effect, which static markup never runs. Given the
-        open attribute instead, as the admin harness's details view does: the
-        content, sizes and colours are the real ones, which is what the
-        probes measure.
-      */
-      const html = renderToStaticMarkup(node).replace(
-        /<dialog class="pb-modal/g,
-        '<dialog open class="pb-modal',
-      );
-      writeFileSync(join(OUT, `${name}.html`), page(name, html), "utf8");
+      writeFileSync(join(OUT, `${name}.html`), page(name, openShownModals(renderToStaticMarkup(node))), "utf8");
     }
   });
+
+  it("opens only the modal a view means to show", () => {
+    // The thread and the rail each carry a closed confirm; report-bug is the
+    // one view rendered with its modal open.
+    for (const name of ["thread", "rail"]) {
+      const html = openShownModals(renderToStaticMarkup(views[name]!));
+      expect(html, `${name} has no modal to test this on`).toMatch(/<dialog (open )?class="pb-modal/);
+      expect(html, `${name} shows a modal it renders closed`).not.toContain("<dialog open");
+    }
+    const bug = openShownModals(renderToStaticMarkup(views["report-bug"]!));
+    expect(bug.match(/<dialog open class="pb-modal/g)).toHaveLength(1);
+  });
 });
+
+/*
+  The shared modal is a native <dialog> that Modal.tsx opens with
+  showModal() in an effect, which static markup never runs. A modal the view
+  renders open is given the open attribute instead, as the admin harness's
+  details view is: the content, sizes and colours are the real ones, which is
+  what the probes measure.
+
+  ONLY that one. Until 3 Dec 2026 every pb-modal was opened, so the closed
+  delete confirms on the thread and the rail were written as open dialogs with
+  no heading and no name, and a screen-reader run read them out as such. Modal
+  draws its head only while its `open` prop is true, so the head is how the
+  markup says which dialog the view meant to show.
+*/
+function openShownModals(html: string) {
+  return html.replace(/<dialog class="pb-modal([^"]*)"([^>]*)>([\s\S]*?)<\/dialog>/g, (dialog, cls: string, rest: string, body: string) =>
+    body.includes('class="pb-modal-head"') ? `<dialog open class="pb-modal${cls}"${rest}>${body}</dialog>` : dialog,
+  );
+}
