@@ -213,7 +213,9 @@ describe("what is recorded", () => {
 describe("lib/stripe-events.ts, as SQL", () => {
   const dialect = new PgDialect();
   const flat = (q: unknown) => dialect.sqlToQuery(q as SQL).sql.replace(/\s+/g, " ");
-  const execute = vi.hoisted(() => vi.fn());
+  // Not vi.hoisted: only vi.doMock below reads it, and it is not hoisted.
+  // Vitest 5 refuses a vi.hoisted call that is not at the top level.
+  const execute = vi.fn();
 
   async function realEvents() {
     vi.resetModules();

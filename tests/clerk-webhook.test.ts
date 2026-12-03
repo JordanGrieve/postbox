@@ -180,12 +180,14 @@ describe("what removing a user changes", () => {
   const dialect = new PgDialect();
   const flat = (q: unknown) => dialect.sqlToQuery(q as SQL).sql.replace(/\s+/g, " ");
 
-  const db = vi.hoisted(() => ({
+  // Not vi.hoisted: only vi.doMock below reads these, and it is not hoisted.
+  // Vitest 5 refuses a vi.hoisted call that is not at the top level.
+  const db = {
     execute: vi.fn(),
     returning: vi.fn(),
     agentByEmail: vi.fn(),
     set: vi.fn(),
-  }));
+  };
 
   async function realSync() {
     vi.resetModules();
