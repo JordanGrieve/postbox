@@ -488,6 +488,23 @@ describe("an opened campaign", () => {
     expect(kept(KEY_7)).toBeNull();
   });
 
+  it("pressing its own row in the rail keeps unsaved changes, on screen and on the device", async () => {
+    // The branch's review: it re-read the campaign over them, with no
+    // question, because the unsaved-changes guard skips the campaign on screen.
+    serveCampaign(server);
+    show(null, { rail: true, campaigns: [row] });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Christmas orders are open/ }));
+    });
+    await vi.waitFor(() => expect(field("Campaign name").value).toBe("Christmas orders are open"));
+    fireEvent.change(field("Campaign name"), { target: { value: "Christmas orders (my edit)" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Christmas orders are open/ }));
+    });
+    expect(field("Campaign name").value).toBe("Christmas orders (my edit)");
+    expect(kept(KEY_7)?.value.name).toBe("Christmas orders (my edit)");
+  });
+
   it("Discard changes on leaving it forgets the kept copy, so it does not come back", async () => {
     serveCampaign(server);
     show(null, { rail: true, campaigns: [row] });

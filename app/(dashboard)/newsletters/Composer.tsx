@@ -1563,7 +1563,13 @@ export default function Composer({
           welcomeEnabled={welcomeEnabled}
           // Not `onNew={startNew}`: an argument would arrive as `force`.
           onNew={() => startNew()}
-          onOpen={(id) => void open(id)}
+          // The campaign already open, with unsaved changes: re-reading it
+          // would put the server's copy over them, and the guard does not
+          // ask about the campaign on screen. Nothing to open.
+          onOpen={(id) => {
+            if (id === draft.id && dirty) return;
+            void open(id);
+          }}
           onKeepEditing={keepEditing}
           onDiscardAndGo={discardAndGo}
         />
