@@ -43,6 +43,12 @@ const h = vi.hoisted(() => ({
 vi.mock("@/lib/viewer", () => ({
   resolveViewer: h.resolveViewer,
 }));
+// The page reads the Clerk user to key the composer's kept drafts
+// (lib/use-local-draft.ts). Mocked whole, so the real module — and the
+// server-only guard it pulls in — never loads (AGENTS.md, the homepage note).
+vi.mock("@clerk/nextjs/server", () => ({
+  auth: async () => ({ userId: "user_harness" }),
+}));
 vi.mock("@/lib/campaign-send", async () => ({
   ...(await vi.importActual<typeof import("@/lib/campaign-send")>("@/lib/campaign-send")),
   listCampaigns: h.listCampaigns,
@@ -214,6 +220,7 @@ function page(title: string, body: string) {
 <link rel="stylesheet" href="./globals.css">
 <link rel="stylesheet" href="./mail.css">
 <link rel="stylesheet" href="./newsletter.css">
+<link rel="stylesheet" href="./draft-conflict.css">
 </head><body><div class="pb-shell pbm">${body}</div>
 <script src="./audit.js"></script></body></html>`;
 }
@@ -285,7 +292,13 @@ describe("the newsletter composer renders", () => {
   it("writes the browser harness when asked", async () => {
     if (!OUT) return;
     mkdirSync(OUT, { recursive: true });
-    for (const src of ["app/globals.css", "app/mail.css", "app/newsletter.css"]) {
+    for (const src of [
+      "app/globals.css",
+      "app/mail.css",
+      "app/newsletter.css",
+      // The composer's kept-draft question (components/DraftConflict.tsx).
+      "components/draft-conflict.css",
+    ]) {
       copyFileSync(join(process.cwd(), src), join(OUT, src.split("/").pop()!));
     }
     copyFileSync(join(process.cwd(), "tests/audit-probes.js"), join(OUT, "audit.js"));

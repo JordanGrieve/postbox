@@ -350,6 +350,7 @@ function page(title: string, body: string) {
 <link rel="stylesheet" href="./globals.css">
 <link rel="stylesheet" href="./mail.css">
 <link rel="stylesheet" href="./onboarding.css">
+<link rel="stylesheet" href="./draft-conflict.css">
 <style>
   /*
     ── THE RAIL OPENS WITH @starting-style, AND THIS DOCUMENT NEVER RENDERS ──
@@ -509,6 +510,8 @@ describe("every client-facing mail view renders", () => {
       "app/globals.css",
       "app/mail.css",
       "components/mail/onboarding.css",
+      // The reply box's kept-draft question (components/DraftConflict.tsx).
+      "components/draft-conflict.css",
     ]) {
       copyFileSync(join(process.cwd(), src), join(OUT, src.split("/").pop()!));
     }
