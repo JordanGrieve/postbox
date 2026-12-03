@@ -26,14 +26,20 @@ export function stripeClient(): Stripe | null {
   if (!key) return null;
   if (!cached) {
     cached = new Stripe(key, {
-      // Pinned. An unpinned version means Stripe can change the shape of a
-      // webhook payload under a running deployment, and the first anybody
-      // knows is a subscription that silently stops being renewed.
+      // Pinned. An unpinned version means Stripe can change the shape of the
+      // subscription the webhook re-fetches under a running deployment, and
+      // the first anybody knows is a subscription that silently stops being
+      // renewed. The webhook payload's own version is set on the endpoint in
+      // the Stripe dashboard, not here; the webhook reads only ids from it.
       //
-      // Endive since 3 Dec 2026, with stripe 23. Its one breaking release
-      // (2026-09-30) removed Checkout's payment_method_types, changed
-      // billing_cycle_anchor on subscription update and resume, and added a
-      // failed_tax_calculation error. None of them is a call made here.
+      // Endive since 3 Dec 2026, with stripe 23. Of its breaking release
+      // (2026-09-30), the billing items are: Checkout's payment_method_types
+      // removed (never sent here), billing_cycle_anchor changed on
+      // subscription update and resume (never called here), and a
+      // failed_tax_calculation error on subscription create and update. That
+      // one only happens with automatic_tax, which checkout does not set:
+      // turning it on means handling that error. The rest are Connect,
+      // Treasury, Radar and Stripe.js changes.
       apiVersion: "2026-10-28.endive",
       typescript: true,
     });
