@@ -509,7 +509,8 @@ describe("an answer that arrives after the editor has moved on", () => {
       "GET /api/campaigns": () => json({ campaigns: [] }),
       "PATCH /api/campaigns/7": () => new Promise<Response>((r) => (answer = r)),
       "POST /api/campaigns/7/duplicate": () => json({ campaign: { id: 8 } }, 201),
-      "PATCH /api/campaigns/8": () => json({ campaign: { ...copy, name: "The copy, my edit" } }),
+      "PATCH /api/campaigns/8": () =>
+        json({ campaign: { ...copy, name: "The copy, my edit" } satisfies CampaignJson }),
     });
     await act(async () => show(7));
     await vi.waitFor(() => expect(field("Campaign name").value).toBe("Christmas orders are open"));
@@ -528,7 +529,11 @@ describe("an answer that arrives after the editor has moved on", () => {
     await act(async () => {
       answer(
         json({
-          campaign: { ...server, name: "Christmas orders (saving)", updatedAt: "2026-12-02T08:10:00.000Z" },
+          campaign: {
+            ...server,
+            name: "Christmas orders (saving)",
+            updatedAt: "2026-12-02T08:10:00.000Z",
+          } satisfies CampaignJson,
         }),
       );
     });
@@ -569,7 +574,7 @@ describe("an answer that arrives after the editor has moved on", () => {
     await act(async () => {
       answer(
         json({
-          campaign: { ...sendable, status: "sent", updatedAt: "2026-12-02T08:10:00.000Z" },
+          campaign: { ...sendable, status: "sent", updatedAt: "2026-12-02T08:10:00.000Z" } satisfies CampaignJson,
           immediate: true,
           sent: null,
         }),
@@ -578,6 +583,130 @@ describe("an answer that arrives after the editor has moved on", () => {
     expect(field("Campaign name").value).toBe("Copy of Christmas orders are open");
     expect(field("Campaign name").disabled).toBe(false);
     expect(screen.queryByText(/can no\s+longer be edited/)).toBeNull();
+  });
+
+  /*
+    The independent review of this branch found the same thing in every
+    other answer that writes to the editor. Each case below was reproduced
+    first; each switches with the rail, the way somebody actually would.
+  */
+  const other = { ...server, id: 8, name: "Easter specials", updatedAt: "2026-12-02T08:05:00.000Z" } satisfies CampaignJson;
+  const rows = [row, { ...row, id: 8, name: other.name, updatedAtIso: other.updatedAt }] satisfies CampaignRowDTO[];
+  const notCounted = () => json({ error: "Not counted in this test" }, 500);
+
+  async function openFromRail(name: RegExp, expected: string) {
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name }));
+    });
+    await vi.waitFor(() => expect(field("Campaign name").value).toBe(expected));
+  }
+
+  it("Stop answered after another campaign was opened does not pull the editor back", async () => {
+    const sending = { ...server, status: "sending", recipientCount: 5 } satisfies CampaignJson;
+    let answer!: (r: Response) => void;
+    serve({
+      "GET /api/campaigns/7": () =>
+        json({ campaign: sending, recipients: { queued: 5, sending: 0, sent: 0, failed: 0, skipped: 0 } }),
+      "GET /api/campaigns/8": () => json({ campaign: other, recipients: null }),
+      "GET /api/campaigns/7/audience": notCounted,
+      "GET /api/campaigns/8/audience": notCounted,
+      "GET /api/campaigns": () => json({ campaigns: [] }),
+      "POST /api/campaigns/7/abort": () => new Promise<Response>((r) => (answer = r)),
+    });
+    show(null, { rail: true, campaigns: rows });
+    await openFromRail(/Christmas orders are open/, "Christmas orders are open");
+    fireEvent.click(screen.getByRole("button", { name: "Stop this campaign" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Stop it for good" }));
+    });
+    await openFromRail(/Easter specials/, "Easter specials");
+    fireEvent.change(field("Campaign name"), { target: { value: "Easter specials, my edit" } });
+    await act(async () => {
+      answer(json({ stopped: 5, alreadySent: 0 }));
+    });
+    expect(field("Campaign name").value).toBe("Easter specials, my edit");
+  });
+
+  it("Delete answered after another campaign was opened leaves that campaign on screen", async () => {
+    let answer!: (r: Response) => void;
+    serve({
+      "GET /api/campaigns/7": () => json({ campaign: server, recipients: null }),
+      "GET /api/campaigns/8": () => json({ campaign: other, recipients: null }),
+      "GET /api/campaigns/7/audience": notCounted,
+      "GET /api/campaigns/8/audience": notCounted,
+      "GET /api/campaigns": () => json({ campaigns: [] }),
+      "DELETE /api/campaigns/7": () => new Promise<Response>((r) => (answer = r)),
+    });
+    show(null, { rail: true, campaigns: rows });
+    await openFromRail(/Christmas orders are open/, "Christmas orders are open");
+    fireEvent.click(screen.getByRole("button", { name: "Delete Christmas orders are open" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Delete Christmas orders are open for good" }));
+    });
+    await openFromRail(/Easter specials/, "Easter specials");
+    fireEvent.change(field("Campaign name"), { target: { value: "Easter specials, my edit" } });
+    await act(async () => {
+      answer(new Response(null, { status: 204 }));
+    });
+    expect(field("Campaign name").value).toBe("Easter specials, my edit");
+    expect(kept(KEY_8)?.value.name).toBe("Easter specials, my edit");
+  });
+
+  it("Add your subscribers answered after another campaign was opened is not shown on it", async () => {
+    let answer!: (r: Response) => void;
+    serve({
+      "GET /api/campaigns/7": () => json({ campaign: server, recipients: null }),
+      "GET /api/campaigns/8": () => json({ campaign: other, recipients: null }),
+      "GET /api/campaigns/7/audience": notCounted,
+      "GET /api/campaigns/8/audience": notCounted,
+      "GET /api/campaigns": () => json({ campaigns: [] }),
+      "POST /api/campaigns/7/audience": () => new Promise<Response>((r) => (answer = r)),
+    });
+    show(null, { rail: true, campaigns: rows });
+    await openFromRail(/Christmas orders are open/, "Christmas orders are open");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Add your subscribers" }));
+    });
+    await openFromRail(/Easter specials/, "Easter specials");
+    await act(async () => {
+      answer(json({ inserted: 5000, total: 5000 }));
+    });
+    expect(screen.queryByText(/Added 5,000 people/)).toBeNull();
+    // Nobody has been added to this one, so there is nobody to remove.
+    expect((screen.getByRole("button", { name: "Remove everyone added" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("a save refused while the next campaign loads does not put its error on that one", async () => {
+    let answerSave!: (r: Response) => void;
+    let answerOpen!: (r: Response) => void;
+    serve({
+      "GET /api/campaigns/7": () => json({ campaign: server, recipients: null }),
+      "GET /api/campaigns/8": () => new Promise<Response>((r) => (answerOpen = r)),
+      "GET /api/campaigns/7/audience": notCounted,
+      "GET /api/campaigns/8/audience": notCounted,
+      "GET /api/campaigns": () => json({ campaigns: [] }),
+      "PATCH /api/campaigns/7": () => new Promise<Response>((r) => (answerSave = r)),
+    });
+    show(null, { rail: true, campaigns: rows });
+    await openFromRail(/Christmas orders are open/, "Christmas orders are open");
+    fireEvent.change(field("Campaign name"), { target: { value: "Christmas orders (saving)" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Easter specials/ }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    });
+    await act(async () => {
+      answerSave(json({ error: "Database unavailable" }, 503));
+    });
+    await act(async () => {
+      answerOpen(json({ campaign: other, recipients: null }));
+    });
+    await vi.waitFor(() => expect(field("Campaign name").value).toBe("Easter specials"));
+    expect(said("alert", /Database unavailable/)).toBeUndefined();
   });
 });
 

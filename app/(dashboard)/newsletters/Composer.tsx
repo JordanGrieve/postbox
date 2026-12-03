@@ -343,13 +343,15 @@ export default function Composer({
   /*
     ── AN ANSWER IS FOR THE CAMPAIGN IT WAS ASKED ABOUT (3 Dec 2026 review) ──
     Bumped every time the editor is pointed at another campaign: New, or
-    open() — which Duplicate, a row in the rail and "Discard changes" all
-    reach while a save or a schedule change may still be on its way. Each of
-    those notes the number it started under, and an answer that arrives under
-    a different one changes nothing on screen. Duplicate during a save used
-    to merge campaign A's answer into the copy: the editor held A's id with
-    the copy's words, the next save overwrote A, and the copy's kept changes
-    were deleted.
+    open() of a different one — which Duplicate, a row in the rail and
+    "Discard changes" all reach while a save, a schedule change, a delete,
+    a stop or a recipients change may still be on its way. Each of those
+    notes the number it started under, and an answer that arrives under a
+    different one changes nothing on screen. Duplicate during a save used to
+    merge campaign A's answer into the copy: the editor held A's id with the
+    copy's words, the next save overwrote A, and the copy's kept changes
+    were deleted. A stop answered late pulled the editor back to A; a delete
+    answered late blanked the next campaign.
   */
   const opened = useRef(0);
   /**
@@ -599,12 +601,22 @@ export default function Composer({
     }
     setDeleting(true);
     setError(null);
+    const id = draft.id;
+    const mine = opened.current;
     try {
-      const res = await fetch(`/api/campaigns/${draft.id}`, { method: "DELETE" });
+      const res = await fetch(`/api/campaigns/${id}`, { method: "DELETE" });
       if (!res.ok) {
         const payload = (await res.json().catch(() => ({}))) as { error?: string };
+        if (opened.current !== mine) return;
         setError(payload.error ?? "Couldn’t delete this campaign.");
         setConfirmingDelete(false);
+        return;
+      }
+      // Another campaign is on screen now (`opened`): it stays, and only the
+      // deleted one's kept copy goes.
+      if (opened.current !== mine) {
+        local.clear(undefined, keptEntity(id));
+        await refreshList();
         return;
       }
       // `force`: the draft is gone from the server, so the unsaved-changes
@@ -614,6 +626,7 @@ export default function Composer({
       startNew(true);
       await refreshList();
     } catch {
+      if (opened.current !== mine) return;
       setError("Couldn’t reach the server. Check your connection and retry.");
       setConfirmingDelete(false);
     } finally {
@@ -653,6 +666,10 @@ export default function Composer({
     if (loadingId !== null) return;
     if (id !== draft.id && !force && !guardNavigation({ kind: "open", id }))
       return;
+    // From here the person has left the campaign on screen, even while the
+    // next one loads: an answer for it arriving now is not for what they
+    // will see (`opened`). Re-reading the same campaign leaves the count.
+    if (id !== latest.current.draft.id) opened.current++;
     setLoadingId(id);
     setError(null);
     try {
@@ -667,7 +684,6 @@ export default function Composer({
         setError(payload.error ?? "Couldn’t open that campaign.");
         return;
       }
-      opened.current++;
       setDraft(draftFrom(payload.campaign));
       setSavedId(payload.campaign.id);
       setKnown(serverCopy(payload.campaign));
@@ -870,7 +886,7 @@ export default function Composer({
    * the draft, and this runs after actions somebody takes mid-edit — it would
    * throw away whatever they had typed since.
    */
-  async function refreshDiagnosis(id: number) {
+  async function refreshDiagnosis(id: number, mine: number) {
     try {
       const res = await fetch(`/api/campaigns/${id}`);
       const payload = (await res.json()) as {
@@ -878,7 +894,9 @@ export default function Composer({
         health?: CampaignHealth;
         recipients?: Record<RecipientStatus, number>;
       };
-      if (!res.ok) return;
+      // Not for another campaign's screen (`opened`): the stop confirmation
+      // is built from `recipients`.
+      if (!res.ok || opened.current !== mine) return;
       setHealth(payload.health ?? null);
       setRecipients(payload.recipients ?? null);
       // Queueing and discarding recipients move updated_at; follow it when
@@ -903,6 +921,7 @@ export default function Composer({
   async function queueRecipients() {
     if (savedId === null || queue.kind === "working") return;
     setQueue({ kind: "working" });
+    const mine = opened.current;
     try {
       const res = await fetch(`/api/campaigns/${savedId}/audience`, {
         method: "POST",
@@ -912,6 +931,11 @@ export default function Composer({
         total?: number;
         error?: string;
       };
+      // About a campaign no longer on screen (`opened`): the rail shows it.
+      if (opened.current !== mine) {
+        await refreshList();
+        return;
+      }
       if (!res.ok) {
         setQueue({
           kind: "error",
@@ -923,8 +947,9 @@ export default function Composer({
       setQueue({ kind: "done", inserted: payload.inserted ?? 0, total });
       setDraft((d) => ({ ...d, recipientCount: total }));
       setAudienceTick((n) => n + 1);
-      await Promise.all([refreshList(), refreshDiagnosis(savedId)]);
+      await Promise.all([refreshList(), refreshDiagnosis(savedId, mine)]);
     } catch {
+      if (opened.current !== mine) return;
       setQueue({
         kind: "error",
         message: "Couldn’t reach the server.",
@@ -953,6 +978,7 @@ export default function Composer({
     if (savedId === null || queue.kind === "working") return;
 
     setQueue({ kind: "working" });
+    const mine = opened.current;
     try {
       const res = await fetch(`/api/campaigns/${savedId}/audience`, {
         method: "DELETE",
@@ -962,6 +988,11 @@ export default function Composer({
         total?: number;
         error?: string;
       };
+      // About a campaign no longer on screen (`opened`): the rail shows it.
+      if (opened.current !== mine) {
+        await refreshList();
+        return;
+      }
       if (!res.ok) {
         setQueue({
           kind: "error",
@@ -973,8 +1004,9 @@ export default function Composer({
       setQueue({ kind: "discarded", deleted: payload.deleted ?? 0, total });
       setDraft((d) => ({ ...d, recipientCount: total }));
       setAudienceTick((n2) => n2 + 1);
-      await Promise.all([refreshList(), refreshDiagnosis(savedId)]);
+      await Promise.all([refreshList(), refreshDiagnosis(savedId, mine)]);
     } catch {
+      if (opened.current !== mine) return;
       setQueue({ kind: "error", message: "Couldn’t reach the server." });
     }
   }
@@ -1029,7 +1061,7 @@ export default function Composer({
         immediate: payload.immediate === true,
         sent: payload.sent ?? null,
       });
-      await Promise.all([refreshList(), refreshDiagnosis(savedId)]);
+      await Promise.all([refreshList(), refreshDiagnosis(savedId, mine)]);
     } catch {
       if (opened.current === mine) {
         setSchedule({ kind: "error", message: "Couldn’t reach the server." });
@@ -1094,7 +1126,7 @@ export default function Composer({
       }
       takeServerState(payload.campaign);
       setSchedule({ kind: "cancelled" });
-      await Promise.all([refreshList(), refreshDiagnosis(savedId)]);
+      await Promise.all([refreshList(), refreshDiagnosis(savedId, mine)]);
     } catch {
       if (opened.current === mine) {
         setSchedule({ kind: "error", message: "Couldn’t reach the server." });
@@ -1114,6 +1146,7 @@ export default function Composer({
   async function requeueFailed() {
     if (savedId === null || requeue.kind === "working") return;
     setRequeue({ kind: "working" });
+    const mine = opened.current;
     try {
       const res = await fetch(`/api/campaigns/${savedId}/requeue`, {
         method: "POST",
@@ -1122,6 +1155,12 @@ export default function Composer({
         requeued?: number;
         error?: string;
       };
+      // Another campaign is on screen now (`opened`). Re-opening this one
+      // would pull the editor back to it, over whatever is being written.
+      if (opened.current !== mine) {
+        await refreshList();
+        return;
+      }
       if (!res.ok) {
         throw new Error(payload.error ?? "Couldn't put those back.");
       }
@@ -1136,6 +1175,7 @@ export default function Composer({
       await refreshList();
       setRequeue({ kind: "idle" });
     } catch (err) {
+      if (opened.current !== mine) return;
       setRequeue({
         kind: "error",
         message:
@@ -1171,6 +1211,7 @@ export default function Composer({
     if (savedId === null || abort.kind === "working") return;
 
     setAbort({ kind: "working" });
+    const mine = opened.current;
     try {
       const res = await fetch(`/api/campaigns/${savedId}/abort`, {
         method: "POST",
@@ -1180,6 +1221,12 @@ export default function Composer({
         alreadySent?: number;
         error?: string;
       };
+      // Another campaign is on screen now (`opened`). Re-opening this one
+      // would pull the editor back to it, over whatever is being written.
+      if (opened.current !== mine) {
+        await refreshList();
+        return;
+      }
       if (!res.ok) {
         setAbort({
           kind: "error",
@@ -1202,6 +1249,7 @@ export default function Composer({
         alreadySent: payload.alreadySent ?? 0,
       });
     } catch {
+      if (opened.current !== mine) return;
       setAbort({ kind: "error", message: "Couldn’t reach the server." });
     }
   }
