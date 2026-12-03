@@ -340,16 +340,21 @@ export default function Composer({
   const latest = useRef({ draft, dirty, keeping: false });
   /*
     ── AN ANSWER IS FOR THE CAMPAIGN IT WAS ASKED ABOUT (3 Dec 2026 review) ──
-    Bumped every time the editor is pointed at another campaign: New, or
-    open() of a different one — which Duplicate, a row in the rail and
-    "Discard changes" all reach while a save, a schedule change, a delete,
-    a stop or a recipients change may still be on its way. Each of those
-    notes the number it started under, and an answer that arrives under a
-    different one changes nothing on screen. Duplicate during a save used to
+    Bumped every time the screen changes to another campaign: New, or open()
+    of a different one once it has ARRIVED — which Duplicate, a row in the
+    rail and "Discard changes" all reach while a save, a schedule change, a
+    delete, a stop or a recipients change may still be on its way. Each of
+    those notes the number it started under, and an answer that arrives under
+    a different one changes nothing on screen. Duplicate during a save used to
     merge campaign A's answer into the copy: the editor held A's id with the
     copy's words, the next save overwrote A, and the copy's kept changes
     were deleted. A stop answered late pulled the editor back to A; a delete
     answered late blanked the next campaign.
+
+    Not while the next one loads (release review of #59): a load that fails
+    leaves A on screen, and counting it threw away A's answers — a first
+    save's id, so Create made a second campaign. open() checks the number
+    too, so New pressed while a campaign loads is not replaced by it.
   */
   const opened = useRef(0);
   /**
@@ -668,10 +673,10 @@ export default function Composer({
     if (loadingId !== null) return;
     if (id !== draft.id && !force && !guardNavigation({ kind: "open", id }))
       return;
-    // From here the person has left the campaign on screen, even while the
-    // next one loads: an answer for it arriving now is not for what they
-    // will see (`opened`). Re-reading the same campaign leaves the count.
-    if (id !== latest.current.draft.id) opened.current++;
+    // The campaign on screen stays there until this one arrives, so answers
+    // about it are still for it while this loads (`opened`). And if the
+    // screen moves on first — New — this answer is not for it either.
+    const mine = opened.current;
     setLoadingId(id);
     setError(null);
     try {
@@ -682,10 +687,16 @@ export default function Composer({
         recipients?: Record<RecipientStatus, number>;
         error?: string;
       };
+      if (opened.current !== mine) return;
       if (!res.ok || !payload.campaign) {
         setError(payload.error ?? "Couldn’t open that campaign.");
         return;
       }
+      // Now the screen changes, and a refusal shown about the last campaign
+      // while this loaded goes with it. Re-reading the same one leaves the
+      // count.
+      if (payload.campaign.id !== latest.current.draft.id) opened.current++;
+      setError(null);
       setDraft(draftFrom(payload.campaign));
       setSavedId(payload.campaign.id);
       setKnown(serverCopy(payload.campaign));
@@ -702,6 +713,7 @@ export default function Composer({
       setSchedule({ kind: "idle" });
       setAbort({ kind: "idle" });
     } catch {
+      if (opened.current !== mine) return;
       setError("Couldn’t reach the server.");
     } finally {
       setLoadingId(null);

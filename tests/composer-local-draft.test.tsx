@@ -708,6 +708,104 @@ describe("an answer that arrives after the editor has moved on", () => {
     await vi.waitFor(() => expect(field("Campaign name").value).toBe("Easter specials"));
     expect(said("alert", /Database unavailable/)).toBeUndefined();
   });
+
+  /*
+    Release review of #59: the switch was counted before the next campaign
+    had loaded. When that load failed, the campaign on screen stayed on
+    screen, but every answer about it was thrown away as being for another.
+  */
+  const notOpened = () => json({ error: "Couldn’t open that campaign." }, 500);
+
+  it("a first save answered after another campaign failed to open is not lost, and is not made twice", async () => {
+    let answer!: (r: Response) => void;
+    const fetchMock = serve({
+      "POST /api/campaigns": () => new Promise<Response>((r) => (answer = r)),
+      "GET /api/campaigns/8": notOpened,
+      "GET /api/campaigns/9/audience": notCounted,
+      "GET /api/campaigns": () => json({ campaigns: [] }),
+      "PATCH /api/campaigns/9": () =>
+        json({ campaign: { ...server, id: 9, name: "Spring menu", subject: "New loaves", body: "Hello all." } }),
+    });
+    show(null, { rail: true, campaigns: rows });
+    fill();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Easter specials/ }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    });
+    await vi.waitFor(() => expect(said("alert", /Couldn’t open that campaign/)).toBeTruthy());
+    expect(field("Campaign name").value).toBe("Spring menu");
+
+    await act(async () => {
+      answer(json({ campaign: { ...server, id: 9, name: "Spring menu", subject: "New loaves", body: "Hello all." } }, 201));
+    });
+    await vi.waitFor(() => expect(said("status", /^Saved$/)).toBeTruthy());
+    // It is the saved campaign now, so saving again saves it: no second one.
+    fireEvent.change(field("Message"), { target: { value: "Hello all. Fresh bread daily." } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    });
+    const writes = fetchMock.mock.calls
+      .filter(([, init]) => init?.method === "POST" || init?.method === "PATCH")
+      .map(([url, init]) => `${init?.method} ${url}`);
+    expect(writes).toEqual(["POST /api/campaigns", "PATCH /api/campaigns/9"]);
+  });
+
+  it("a save answered after a duplicate failed to open says Saved on the campaign still on screen", async () => {
+    let answer!: (r: Response) => void;
+    serve({
+      "GET /api/campaigns/7": () => json({ campaign: server, recipients: null }),
+      "GET /api/campaigns/8": notOpened,
+      "GET /api/campaigns/7/audience": notCounted,
+      "GET /api/campaigns": () => json({ campaigns: [] }),
+      "PATCH /api/campaigns/7": () => new Promise<Response>((r) => (answer = r)),
+      "POST /api/campaigns/7/duplicate": () => json({ campaign: { id: 8 } }, 201),
+    });
+    await act(async () => show(7));
+    await vi.waitFor(() => expect(field("Campaign name").value).toBe("Christmas orders are open"));
+    fireEvent.change(field("Campaign name"), { target: { value: "Christmas orders (saving)" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Duplicate/ }));
+    });
+    await vi.waitFor(() => expect(said("alert", /Couldn’t open that campaign/)).toBeTruthy());
+
+    const saved = { ...server, name: "Christmas orders (saving)", updatedAt: "2026-12-02T08:10:00.000Z" } satisfies CampaignJson;
+    await act(async () => {
+      answer(json({ campaign: saved }));
+    });
+    await vi.waitFor(() => expect(said("status", /^Saved$/)).toBeTruthy());
+    expect(field("Campaign name").value).toBe("Christmas orders (saving)");
+    // Confirmed, so nothing is waiting on this device any more.
+    expect(kept(KEY_7)).toBeNull();
+  });
+
+  it("New pressed while a campaign loads stays new when that campaign arrives", async () => {
+    let answerOpen!: (r: Response) => void;
+    serve({
+      "GET /api/campaigns/8": () => new Promise<Response>((r) => (answerOpen = r)),
+      "GET /api/campaigns/8/audience": notCounted,
+      "GET /api/campaigns": () => json({ campaigns: [] }),
+    });
+    show(null, { rail: true, campaigns: rows });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Easter specials/ }));
+    });
+    fireEvent.click(screen.getByRole("button", { name: "New" }));
+    fireEvent.change(field("Campaign name"), { target: { value: "Spring menu" } });
+    await act(async () => {
+      answerOpen(json({ campaign: other, recipients: null }));
+    });
+    expect(field("Campaign name").value).toBe("Spring menu");
+    expect(screen.getByRole("button", { name: "Create draft" })).toBeTruthy();
+    expect(kept(NEW_KEY)?.value.name).toBe("Spring menu");
+  });
 });
 
 describe("typing while Send now is on its way", () => {
