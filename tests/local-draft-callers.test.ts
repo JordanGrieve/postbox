@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 
 /**
  * Every page that renders an editor which keeps unsaved work on the device
@@ -45,6 +45,10 @@ function openingTag(src: string, start: number): string {
 const files = ["app", "components"].flatMap((d) => tsxFiles(d));
 const sources = new Map(files.map((f) => [f, readFileSync(f, "utf8")]));
 
+/** Where each editor is typed into while its kept draft is looked for. */
+const LOOKUP_TEST = "tests/local-draft-lookup.test.tsx";
+const heldLookup = readFileSync(LOOKUP_TEST, "utf8");
+
 /** Components that call useLocalDraft, by their default export's name. */
 const editors = [...sources].flatMap(([file, src]) => {
   if (!/useLocalDraft\(/.test(src)) return [];
@@ -74,11 +78,19 @@ describe("pages that render a draft-keeping editor", () => {
       }
     });
 
-    // The hook cannot stop typing itself: an editor that never reads
-    // `checking` takes keystrokes a restore then replaces (3 Dec 2026,
-    // tests/local-draft-lookup.test.tsx).
-    it(`<${name}> takes no typing while a kept draft is being looked for`, () => {
-      expect(sources.get(home), `${home} never reads the hook's checking`).toMatch(/\.checking\b/);
+    // The hook cannot stop typing itself: an editor that does not use
+    // `checking` takes keystrokes a restore then replaces (3 Dec 2026).
+    // Whether it does is behaviour, so it is tested by typing into the editor
+    // while the lookup is held, in tests/local-draft-lookup.test.tsx; this
+    // makes sure every editor found here is one that file renders. It used to
+    // look for `.checking` in the source, which an editor could read and
+    // still take the typing (CodeRabbit on #56).
+    it(`<${name}> is typed into while a kept draft is being looked for`, () => {
+      const from = `../${home.split(sep).join("/").replace(/\.tsx$/, "")}`;
+      expect(heldLookup, `${LOOKUP_TEST} does not import ${name} from ${from}`).toContain(
+        `import ${name} from "${from}";`,
+      );
+      expect(heldLookup, `${LOOKUP_TEST} never renders <${name}>`).toMatch(new RegExp(`<${name}\\s`));
     });
   }
 });

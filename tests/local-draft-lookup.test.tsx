@@ -20,7 +20,9 @@ import { localDraftKey, type DraftScope } from "../lib/use-local-draft";
   once when there is none.
 
   That window is one render long in the browser. Here the render that ends it
-  is held, so what an editor does inside it can be seen.
+  is held, so what an editor does inside it can be seen. Every editor that
+  calls useLocalDraft must be typed into here: tests/local-draft-callers.test.ts
+  finds them and fails for one this file does not render.
 */
 const lookup = vi.hoisted(() => ({ held: false }));
 vi.mock("react", async (importOriginal) => {
