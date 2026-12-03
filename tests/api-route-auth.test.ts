@@ -56,7 +56,10 @@ import ts from "typescript";
  * kept result reassigned before its test, a local object or array changed
  * after it is built (ops.wipe = deleteWorkspace), or a function passed by
  * reference (.then(work)) rather than called. A call through a ?:, ??, or
- * an object or array literal is followed to everything it may hold.
+ * an object or array literal is followed to everything it may hold, which
+ * errs the safe way: a method on anything built from our code counts as
+ * that code, so [APP_URL].includes(x) before the guard is reported as
+ * lib/config#APP_URL, just as APP_URL.replace() is.
  *
  * A PUBLIC entry's rate limit may sit inside an if or a loop, because the
  * real routes check one bucket per loop pass and skip the IP bucket when
