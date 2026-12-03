@@ -1783,7 +1783,8 @@ body:has(.pbi-banner) .nl-overview {
    its EMAIL, not of the app's theme: an email is the same colour whatever
    theme its author is in. So the grounds are the fixed --email-* tokens and
    the --brand-panel family, and the in-between greys are mixed from them.
-   Every look draws the photograph, because every look is built around one. */
+   Every look draws the photograph, because every look is built around one,
+   and ends in two products, because every look can carry them. */
 .nw-look-pic {
   --look-ground: var(--email-card);
   --look-ink: var(--email-ink);
@@ -1791,7 +1792,7 @@ body:has(.pbi-banner) .nl-overview {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  height: 104px;
+  height: 144px;
   margin-bottom: 6px;
   border: 1px solid var(--border-soft);
   border-radius: 8px;
@@ -1872,6 +1873,62 @@ body:has(.pbi-banner) .nl-overview {
   gap: 7px;
 }
 
+/* The products: two cards side by side after the words, which is where and
+   how every look sends them (productsHtml in lib/newsletter.ts): a photo over
+   a name and a price, in a bordered card on the look's own product ground.
+   The photographs are two of the templates' sample products (a plant from
+   Next drop, a T-shirt from Launch), chosen because both are shot on plain
+   white: the email's photos are square and these boxes are wide, so a crop
+   to fill them showed a band through the middle of each product. Shown
+   whole instead, on white, they read as a shop's product shots. */
+.nw-look-products {
+  display: flex;
+  gap: 5px;
+  flex: 0 0 auto;
+  padding: 0 10px;
+}
+.nw-look-product {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 2px 2px 3px;
+  border: 1px solid color-mix(in srgb, var(--email-ink) 12%, var(--email-card));
+  border-radius: 3px;
+  background: var(--email-card);
+}
+.nw-look-product-photo {
+  display: block;
+  height: 28px;
+  border-radius: 2px;
+  background: var(--email-card) center / contain no-repeat;
+}
+/* The plant is shot on a very light grey rather than white; this is its
+   ground, so it does not sit in a visible square. */
+.nw-look-product-photo--1 {
+  background-color: color-mix(in srgb, var(--email-ink) 4%, var(--email-card));
+  background-image: url("https://images.unsplash.com/photo-1485955900006-10f4d324d411?w=160&h=160&fit=crop&fm=jpg&q=70");
+}
+.nw-look-product-photo--2 {
+  background-image: url("https://images.unsplash.com/photo-1618354691373-d851c5c3a990?w=160&h=160&fit=crop&fm=jpg&q=70");
+}
+.nw-look-product-name {
+  display: block;
+  width: 62%;
+  height: 3px;
+  margin-top: 1px;
+  border-radius: 2px;
+  background: var(--look-ink);
+}
+.nw-look-product-price {
+  display: block;
+  width: 34%;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--look-line);
+}
+
 /* Feature: dark in both themes, as the email is. Painted with the
    --brand-panel family directly rather than through the --look-* variables,
    so tests/fixed-surface-ink.test.ts can see these are fixed-panel surfaces
@@ -1897,6 +1954,19 @@ body:has(.pbi-banner) .nl-overview {
 .nw-look-pic[data-look="editorial"] .nw-look-line--short {
   width: 50%;
 }
+.nw-look-pic[data-look="editorial"] .nw-look-products {
+  padding-top: 2px;
+}
+.nw-look-pic[data-look="editorial"] .nw-look-product {
+  border-color: color-mix(in srgb, var(--brand-panel-fg) 16%, var(--brand-panel));
+  background: color-mix(in srgb, var(--brand-panel-fg) 3%, var(--brand-panel));
+}
+.nw-look-pic[data-look="editorial"] .nw-look-product-name {
+  background: var(--brand-panel-fg);
+}
+.nw-look-pic[data-look="editorial"] .nw-look-product-price {
+  background: color-mix(in srgb, var(--brand-panel-fg) 40%, var(--brand-panel));
+}
 
 /* Journal: cream paper, the name above the photo. */
 .nw-look-pic[data-look="journal"] {
@@ -1915,14 +1985,14 @@ body:has(.pbi-banner) .nl-overview {
 /* Spotlight: a white card on light grey, the photo beside the words. */
 .nw-look-pic[data-look="spotlight"] {
   --look-ground: var(--email-light-canvas);
-  padding: 8px;
+  padding: 7px;
 }
 .nw-look-pic[data-look="spotlight"] .nw-look-card {
-  padding: 7px;
+  padding: 6px;
 }
 .nw-look-pic[data-look="spotlight"] .nw-look-photo {
   width: 42%;
-  height: 46px;
+  height: 40px;
   border-radius: 3px;
 }
 .nw-look-pic[data-look="spotlight"] .nw-look-row .nw-look-text {
@@ -1936,6 +2006,9 @@ body:has(.pbi-banner) .nl-overview {
 .nw-look-pic[data-look="spotlight"] .nw-look-card > .nw-look-text {
   padding: 2px 0 0;
 }
+.nw-look-pic[data-look="spotlight"] .nw-look-products {
+  padding: 0;
+}
 
 /* Poster: the colour block with the headline in it, then the photo. */
 .nw-look-pic[data-look="poster"] {
@@ -1947,7 +2020,7 @@ body:has(.pbi-banner) .nl-overview {
   align-items: center;
   gap: 5px;
   flex: 0 0 auto;
-  padding: 9px 10px 10px;
+  padding: 8px 10px;
   background: var(--email-accent);
 }
 .nw-look-band .nw-look-masthead {
@@ -1960,10 +2033,13 @@ body:has(.pbi-banner) .nl-overview {
   background: var(--email-card);
 }
 .nw-look-pic[data-look="poster"] .nw-look-photo {
-  height: 34px;
+  height: 30px;
 }
 .nw-look-pic[data-look="poster"] > .nw-look-text {
   padding-top: 7px;
+}
+.nw-look-pic[data-look="poster"] .nw-look-products {
+  padding-top: 5px;
 }
 
 /* Postcard: a white card on sand, the photo framed inside it. */
@@ -1976,10 +2052,13 @@ body:has(.pbi-banner) .nl-overview {
   border-radius: 2px;
 }
 .nw-look-pic[data-look="postcard"] .nw-look-photo {
-  height: 52px;
+  height: 44px;
 }
 .nw-look-pic[data-look="postcard"] .nw-look-text {
   padding: 3px 4px 0;
+}
+.nw-look-pic[data-look="postcard"] .nw-look-products {
+  padding: 0 4px;
 }
 
 .nw-look-name {

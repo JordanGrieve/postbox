@@ -3,7 +3,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, act, within } from "@testing-library/react";
 import WelcomeEmailForm from "../app/(dashboard)/newsletters/welcome/WelcomeEmailForm";
 import { DEFAULT_WELCOME } from "../lib/welcome-store";
-import { PREVIEW_SAMPLE_HERO } from "../lib/campaign-templates";
+import { PREVIEW_SAMPLE_HERO, PREVIEW_SAMPLE_PRODUCTS } from "../lib/campaign-templates";
 
 /**
  * The welcome email screen, ACTUALLY CLICKED (19 Nov 2026 redesign).
@@ -131,6 +131,26 @@ describe("the welcome email screen", () => {
     }
   });
 
+  it("draws two sample products in every look card", () => {
+    // Jordan, 3 Dec 2026: "add fake products to them as well". Every look can
+    // carry products, so every card shows the pair, after the words.
+    show();
+    const cards = within(screen.getByRole("group", { name: "Look" })).getAllByRole("button");
+    expect(cards).toHaveLength(5);
+    for (const card of cards) {
+      const label = card.querySelector(".nw-look-name")?.textContent ?? "";
+      const photos = [...card.querySelectorAll(".nw-look-pic .nw-look-products .nw-look-product-photo")];
+      expect(photos.map((p) => p.className), label).toEqual([
+        "nw-look-product-photo nw-look-product-photo--1",
+        "nw-look-product-photo nw-look-product-photo--2",
+      ]);
+      // After the message, as the email sends them: nothing drawn below the
+      // products inside the same column.
+      const products = card.querySelector(".nw-look-products")!;
+      expect(products.nextElementSibling, label).toBeNull();
+    }
+  });
+
   it("previews a sample photograph until one is added, and says it is a sample", () => {
     show();
     expect(preview().getAttribute("srcdoc")).toContain(PREVIEW_SAMPLE_HERO.url.replace(/&/g, "&amp;"));
@@ -159,6 +179,44 @@ describe("the welcome email screen", () => {
     const sent = JSON.parse(String(init.body)) as { templateKey: string; heroImageUrl: string };
     expect(sent.templateKey).toBe("spotlight");
     expect(sent.heroImageUrl).toBe("");
+  });
+
+  it("previews sample products until one is added, and says they are samples", () => {
+    expect(DEFAULT_WELCOME.products).toEqual([]);
+    show();
+    const samples = PREVIEW_SAMPLE_PRODUCTS.map((p) => p.imageUrl!.replace(/&/g, "&amp;"));
+    const before = preview().getAttribute("srcdoc") ?? "";
+    for (const [i, url] of samples.entries()) {
+      expect(before).toContain(url);
+      expect(before).toContain(PREVIEW_SAMPLE_PRODUCTS[i]!.name);
+    }
+    expect(screen.getByText(/Sample photo and products\./)).toBeTruthy();
+
+    // With a photo of their own, the line is about the products alone.
+    fireEvent.change(screen.getByLabelText("Picture · optional"), {
+      target: { value: "https://opendoorbakery.co.uk/loaves.jpg" },
+    });
+    expect(screen.getByText(/the email goes without products/)).toBeTruthy();
+
+    // One row of their own, even an empty one, and the samples are gone.
+    fireEvent.click(screen.getByRole("button", { name: "Add a product" }));
+    const after = preview().getAttribute("srcdoc") ?? "";
+    for (const url of samples) expect(after).not.toContain(url);
+    expect(screen.queryByText(/the email goes without products/)).toBeNull();
+  });
+
+  it("never saves the sample products", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    show();
+    fireEvent.click(screen.getByRole("button", { name: /^Poster/ }));
+    await act(async () => {
+      fireEvent.click(saveButton());
+    });
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const sent = JSON.parse(String(init.body)) as { templateKey: string; products: unknown[] };
+    expect(sent.templateKey).toBe("poster");
+    expect(sent.products).toEqual([]);
   });
 
   it("does not show a refused switch as on", async () => {

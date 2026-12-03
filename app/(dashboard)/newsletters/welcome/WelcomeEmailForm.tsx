@@ -521,6 +521,13 @@ export default function WelcomeEmailForm({
  * The photograph is the same one the preview shows until the client adds
  * theirs (PREVIEW_SAMPLE_HERO), drawn by the stylesheet. Decorative: the
  * card's name and description are what a screen reader hears.
+ *
+ * Every look also ends in a pair of products (Jordan, 3 Dec 2026: "add fake
+ * products to them as well to show the variety of what they can do"), because
+ * every look can carry them: the products grid follows the message in all
+ * five, two across, a photo over a name and a price. Same two in every card,
+ * for the same reason as the one photograph: what changes between cards is
+ * the shape, not the pictures.
  */
 function LookPicture({ look }: { look: TemplateKey }) {
   const photo = <span className="nw-look-photo" />;
@@ -528,6 +535,19 @@ function LookPicture({ look }: { look: TemplateKey }) {
     <span className="nw-look-text">
       <span className="nw-look-line" />
       <span className="nw-look-line nw-look-line--short" />
+    </span>
+  );
+  const product = (n: 1 | 2) => (
+    <span className="nw-look-product">
+      <span className={`nw-look-product-photo nw-look-product-photo--${n}`} />
+      <span className="nw-look-product-name" />
+      <span className="nw-look-product-price" />
+    </span>
+  );
+  const products = (
+    <span className="nw-look-products">
+      {product(1)}
+      {product(2)}
     </span>
   );
   const picture = (children: ReactNode) => (
@@ -545,6 +565,7 @@ function LookPicture({ look }: { look: TemplateKey }) {
             <span className="nw-look-line" />
             <span className="nw-look-line nw-look-line--short" />
           </span>
+          {products}
         </>,
       );
     case "journal":
@@ -557,6 +578,7 @@ function LookPicture({ look }: { look: TemplateKey }) {
             <span className="nw-look-bar" />
             <span className="nw-look-line" />
           </span>
+          {products}
         </>,
       );
     case "spotlight":
@@ -572,6 +594,7 @@ function LookPicture({ look }: { look: TemplateKey }) {
             </span>
           </span>
           {text}
+          {products}
         </span>,
       );
     case "poster":
@@ -583,6 +606,7 @@ function LookPicture({ look }: { look: TemplateKey }) {
           </span>
           {photo}
           {text}
+          {products}
         </>,
       );
     case "postcard":
@@ -590,6 +614,7 @@ function LookPicture({ look }: { look: TemplateKey }) {
         <span className="nw-look-card">
           {photo}
           {text}
+          {products}
         </span>,
       );
   }

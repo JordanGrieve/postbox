@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import type { CampaignProduct } from "@/db/schema";
-import { PREVIEW_SAMPLE_HERO } from "@/lib/campaign-templates";
+import { PREVIEW_SAMPLE_HERO, PREVIEW_SAMPLE_PRODUCTS } from "@/lib/campaign-templates";
 import {
   NO_BRAND,
   renderCampaign,
@@ -39,6 +39,11 @@ import {
  * the preview borrows PREVIEW_SAMPLE_HERO, and the line above the email says
  * it is a sample and that the email goes without a picture until they add
  * one. The renderer is still the real one; only its `hero` input is borrowed.
+ *
+ * Products the same way, from 3 Dec 2026 (Jordan: "add sample products to the
+ * preview too"): with no product rows at all the preview borrows
+ * PREVIEW_SAMPLE_PRODUCTS, and the same line says so. One row, even an empty
+ * one, is the client's own, and the preview shows that instead.
  */
 
 const PREVIEW_ADDRESS_PLACEHOLDER =
@@ -94,6 +99,7 @@ export default function WelcomePreview({
   // A link that cannot be used counts as none: the form already says why
   // under the box, and the email would go without it.
   const ownHero = safeImageUrl(heroImageUrl);
+  const sampleProducts = products.length === 0;
   const rendered = useMemo(() => {
     try {
       return renderCampaign({
@@ -120,7 +126,7 @@ export default function WelcomePreview({
         // already shipped having quietly dropped a client's image and
         // products, so the guard is strict and this bends to it rather than
         // the other way round.
-        products: products,
+        products: sampleProducts ? PREVIEW_SAMPLE_PRODUCTS : products,
       });
     } catch (err) {
       // Never a blank panel. The renderer refuses for stateable reasons and the
@@ -141,6 +147,7 @@ export default function WelcomePreview({
     ownHero,
     heroImageAlt,
     products,
+    sampleProducts,
     workspaceName,
     legalName,
     postalAddress,
@@ -163,12 +170,23 @@ export default function WelcomePreview({
           {rendered.subject || "No subject yet"}
         </p>
       </div>
-      {!ownHero && (
+      {!ownHero && sampleProducts ? (
+        <p className="nw-mail-sample">
+          <b>Sample photo and products.</b> They show where yours go. Until
+          you add your own under Picture and Products, the email goes without
+          a picture or products.
+        </p>
+      ) : !ownHero ? (
         <p className="nw-mail-sample">
           <b>Sample photo.</b> It shows where yours goes. Until you add one
           under Picture, the email goes without a picture.
         </p>
-      )}
+      ) : sampleProducts ? (
+        <p className="nw-mail-sample">
+          <b>Sample products.</b> They show where yours go. Until you add
+          some under Products, the email goes without products.
+        </p>
+      ) : null}
       {/*
         Sandboxed with no allow-* flags, so the email's own HTML cannot run a
         script, navigate the page or reach the app's storage. The bytes are the
