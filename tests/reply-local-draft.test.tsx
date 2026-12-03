@@ -316,6 +316,15 @@ describe("offline, then online", () => {
     rerender(thread([FIRST, SECOND]));
     expect(warned(), "a new message took the warning away").toBeTruthy();
 
+    // A different failure is said beside it, never instead (the branch's
+    // review: "Couldn't mark this as done." used to replace it).
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>Bad gateway</html>", { status: 502 })));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Mark as done" }));
+    });
+    expect(said("alert", /Couldn't mark this as done\./)).toBeTruthy();
+    expect(warned(), "a failed Mark as done took the warning away").toBeTruthy();
+
     // Another attempt is the person deciding: the warning goes with it.
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ emailSent: true }), { status: 201 })));
     fireEvent.click(send());
