@@ -8,7 +8,11 @@ import {
   sanitizeConsoleArgument,
   shapeConsoleBreadcrumb,
 } from "../lib/sentry-console";
-import { sentryCopyOf } from "../lib/sentry-stacks";
+import { runInNewContext } from "node:vm";
+// Not a dependency of ours: @sentry/nextjs pins it to its own version, and
+// this is the predicate lib/sentry-stacks.ts has to match.
+import { isError as sdkIsError } from "@sentry/core";
+import { isSdkError, sentryCopyOf } from "../lib/sentry-stacks";
 import { scrubText } from "../lib/sentry-scrub";
 import { authorizeCronRequest } from "../lib/campaign-cron";
 
@@ -378,6 +382,42 @@ describe("sentryCopyOf", () => {
     };
     // The captured error and five linked: linkedErrorsIntegration's limit.
     expect(count(sentryCopyOf(group))).toBe(6);
+  });
+});
+
+describe("isSdkError", () => {
+  it("takes for an error exactly what the SDK does", () => {
+    // Whatever the SDK takes for an error it parses the stack of, so a value
+    // only one of the two accepts is a stack read raw.
+    const tagged = (tag: string) => ({ [Symbol.toStringTag]: tag, message: "m", stack: "m" });
+    const unreadable = new Proxy(
+      {},
+      {
+        getPrototypeOf() {
+          throw new Error("no prototype");
+        },
+      },
+    );
+    const values: [label: string, value: unknown][] = [
+      ["Error", new Error("x")],
+      ["TypeError", new TypeError("x")],
+      ["DOMException", new DOMException("x")],
+      ["another realm's Error", runInNewContext("new Error('x')")],
+      ["Error.prototype child", Object.create(Error.prototype)],
+      ...["Error", "Exception", "DOMException", "WebAssembly.Exception", "DOMError", "ErrorEvent", "Event", "Object"].map(
+        (tag): [string, unknown] => [`tagged ${tag}`, tagged(tag)],
+      ),
+      ["plain object", { message: "m", stack: "m" }],
+      ["unreadable prototype", unreadable],
+      ["string", "Error: x"],
+      ["null", null],
+      ["undefined", undefined],
+    ];
+    const accepted = values.filter(([, value]) => sdkIsError(value)).map(([label]) => label);
+    // Both ways, so a predicate that accepted everything would fail too.
+    expect(accepted).toContain("tagged DOMException");
+    expect(accepted).not.toContain("plain object");
+    for (const [label, value] of values) expect(isSdkError(value), label).toBe(sdkIsError(value));
   });
 });
 
@@ -850,6 +890,56 @@ describe("what a thrown error sends", () => {
       expect(frames.filter((frame) => frame.includes(secret)), secret).toEqual([]);
     }
     expect(frames.some((frame) => frame.includes("tests/sentry-console.test.ts"))).toBe(true);
+  });
+
+  it("copies the field the SDK reports, when an exception only its tag marks comes first", async () => {
+    // A DOMException from another realm or a polyfill is not instanceof
+    // Error, but the SDK's isError takes it by its tag, so it reports that
+    // field. Copying the ordinary Error after it instead left that one's
+    // stack to be parsed raw, into frames and extra (CodeRabbit on #56).
+    const real = new Error(BODY);
+    const foreign = {
+      name: real.name,
+      message: real.message,
+      stack: real.stack,
+      [Symbol.toStringTag]: "DOMException",
+    };
+    const events = await eventsSentWhile((Sentry) => {
+      Sentry.captureException({ first: foreign, second: new Error("timed out") });
+    });
+    expect(events).toHaveLength(1);
+    const frames = framesOf(events[0]);
+    for (const secret of BODY_SECRETS) {
+      expect(frames.filter((frame) => frame.includes(secret)), secret).toEqual([]);
+    }
+    expect(frames.some((frame) => frame.includes("tests/sentry-console.test.ts"))).toBe(true);
+    // The object goes to extra as the SDK serialised it: the reported field's
+    // stack there is the copy's too.
+    const serialized = events[0].extra?.__serialized__;
+    expect(serialized).toMatchObject({ first: { stack: expect.any(String) } });
+    const sentStack = String(Reflect.get(Reflect.get(Object(serialized), "first"), "stack"));
+    for (const secret of BODY_SECRETS) expect(sentStack, secret).not.toContain(secret);
+    // The object the caller holds is untouched.
+    expect(foreign.stack).toBe(real.stack);
+  });
+
+  it("takes a captured object's or string's frames from the call site, never from its text", async () => {
+    // Neither holds an Error, so the SDK reports its scope's synthetic
+    // exception with the message changed to the value's text. V8 writes a
+    // stack's header when the stack is first read, so that text was written
+    // into the stack and its lines read as frames.
+    const events = await eventsSentWhile((Sentry) => {
+      Sentry.captureException({ message: BODY, attempt: 2 });
+      Sentry.captureException(BODY);
+    });
+    expect(events).toHaveLength(2);
+    for (const event of events) {
+      const frames = framesOf(event);
+      for (const secret of BODY_SECRETS) {
+        expect(frames.filter((frame) => frame.includes(secret)), secret).toEqual([]);
+      }
+      expect(frames.some((frame) => frame.includes("tests/sentry-console.test.ts"))).toBe(true);
+    }
   });
 
   it("takes an uncaught exception's frames from its code", async () => {
