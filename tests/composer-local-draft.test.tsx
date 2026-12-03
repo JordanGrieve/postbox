@@ -332,6 +332,9 @@ describe("a new campaign", () => {
         return found;
       });
       expect(alert?.textContent, alert?.textContent ?? "").not.toMatch(/kept on this device/);
+      // Nothing is kept, so a reload would lose them, and it says so
+      // (CodeRabbit on #56).
+      expect(alert?.textContent, alert?.textContent ?? "").toMatch(/Keep this page open\.$/);
       expect(field("Message").value).toBe("Hello all.");
       cleanup();
     }
@@ -483,6 +486,59 @@ describe("an opened campaign", () => {
     expect(field("Campaign name").value).toBe("Christmas orders (my edit)");
     expect(field("Campaign name").disabled).toBe(false);
     expect((screen.getByRole("button", { name: "Save draft" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  /*
+    CodeRabbit on #56: with nowhere to keep them (signed out in another tab),
+    a failed save of an opened campaign said "check your connection and
+    retry", or gave a 5xx's reason alone, and never that a reload would lose
+    the changes.
+  */
+  it("a failed save with nowhere to keep the changes says to keep the page open", async () => {
+    const cases: { answer: () => Response; says: RegExp }[] = [
+      {
+        answer: () => {
+          throw new TypeError("Failed to fetch");
+        },
+        says: /^Couldn’t reach the server\. Keep this page open and try saving again\.$/,
+      },
+      {
+        answer: () => new Response("<html>Bad gateway</html>", { status: 502 }),
+        says: /^Couldn’t save this campaign\. Keep this page open and try saving again\.$/,
+      },
+      {
+        answer: () => json({ error: "The database is busy. Try again in a minute." } satisfies ErrorBody, 503),
+        says: /^The database is busy\. Try again in a minute\. Keep this page open and try saving again\.$/,
+      },
+    ];
+    for (const { answer, says } of cases) {
+      serve({
+        "GET /api/campaigns/7": () => json({ campaign: server, recipients: none } satisfies Partial<CampaignBody>),
+        "GET /api/campaigns/7/audience": () => json({ error: "Not counted in this test" } satisfies ErrorBody, 500),
+        "PATCH /api/campaigns/7": async () => answer(),
+      });
+      await act(async () => show(7));
+      await vi.waitFor(() => expect(field("Campaign name").value).toBe("Christmas orders are open"));
+      act(() => {
+        window.dispatchEvent(
+          new StorageEvent("storage", { key: "pb:drafts-cleared", newValue: String(Date.now()) }),
+        );
+      });
+      fireEvent.change(field("Campaign name"), { target: { value: "Christmas orders (my edit)" } });
+      expect(kept(KEY_7)).toBeNull();
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+      });
+      const alert = await vi.waitFor(() => {
+        const found = said("alert", /save|reach the server|busy/i);
+        expect(found).toBeTruthy();
+        return found;
+      });
+      expect(alert?.textContent, alert?.textContent ?? "").toMatch(says);
+      expect(field("Campaign name").value).toBe("Christmas orders (my edit)");
+      cleanup();
+      window.localStorage.clear();
+    }
   });
 
   it("Discard my unsaved changes keeps the server's copy and forgets the kept one", async () => {

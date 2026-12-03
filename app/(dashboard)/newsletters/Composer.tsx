@@ -863,7 +863,8 @@ export default function Composer({
               : "You’re offline, so this may not have been saved. Keep this page open and save again when you’re back online."
             : keptNow
               ? "Couldn’t reach the server. Your changes are kept on this device — try saving again."
-              : "Couldn’t reach the server. Check your connection and retry.",
+              : // Nothing kept, so a reload would lose them: say so (CodeRabbit on #56).
+                "Couldn’t reach the server. Keep this page open and try saving again.",
         );
         focusError();
         return;
@@ -897,7 +898,7 @@ export default function Composer({
         if (sent.id === null && res.status >= 500 && payload.error === undefined) {
           setError(
             `We couldn’t tell whether this draft was created. Check the campaign list for it before you create it again.${
-              keptNow ? " Your changes are kept on this device." : ""
+              keptNow ? " Your changes are kept on this device." : " Keep this page open."
             }`,
           );
           focusError();
@@ -905,10 +906,14 @@ export default function Composer({
           return;
         }
         const refusal = payload.error ?? "Couldn’t save this campaign.";
+        // A 5xx is worth another try; a 4xx is the route's reason, which the
+        // person answers on this page anyway.
         setError(
-          res.status >= 500 && keptNow
-            ? `${refusal} Your changes are kept on this device — try saving again.`
-            : refusal,
+          res.status < 500
+            ? refusal
+            : keptNow
+              ? `${refusal} Your changes are kept on this device — try saving again.`
+              : `${refusal} Keep this page open and try saving again.`,
         );
         focusError();
         return;
