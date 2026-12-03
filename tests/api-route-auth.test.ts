@@ -53,9 +53,10 @@ import ts from "typescript";
  * delegate is itself proven to reach Clerk's auth() and throw without a
  * session. A handler built by calling a wrapper (export const GET = withX(h),
  * or destructured from one) is reported, not trusted. It does not track a
- * kept result reassigned before its test, a value that passes through ?: or
- * ?? before a method is called on it, or a function passed by reference
- * (.then(work)) rather than called.
+ * kept result reassigned before its test, a local object or array changed
+ * after it is built (ops.wipe = deleteWorkspace), or a function passed by
+ * reference (.then(work)) rather than called. A call through a ?:, ??, or
+ * an object or array literal is followed to everything it may hold.
  *
  * A PUBLIC entry's rate limit may sit inside an if or a loop, because the
  * real routes check one bucket per loop pass and skip the IP bucket when
@@ -145,6 +146,8 @@ const SAFE_GLOBALS = new Set([
   "console", "JSON", "Response", "Headers", "URL", "URLSearchParams", "Math", "Number", "String",
   "Boolean", "Object", "Array", "Date", "Promise", "Error", "Symbol", "Map", "Set", "RegExp",
   "encodeURIComponent", "decodeURIComponent", "parseInt", "parseFloat", "isNaN", "isFinite", "crypto",
+  // Values with no code behind them, as they turn up inside a literal: [["ingest", undefined]].
+  "undefined", "NaN", "Infinity",
 ]);
 
 interface PublicEntry {
@@ -466,7 +469,7 @@ function resolveValue(project: Project, ctx: FileCtx, expr: ts.Expression, depth
   if (ts.isCallExpression(e) && e.arguments.length === 1) {
     const callee = strip(e.expression);
     const origin = ts.isIdentifier(callee) ? originOf(ctx, callee) : null;
-    if (origin?.kind === "code" && origin.id === "react#cache") return resolveValue(project, ctx, e.arguments[0], depth + 1);
+    if (origin?.kind === "code" && !origin.mixed && origin.id === "react#cache") return resolveValue(project, ctx, e.arguments[0], depth + 1);
   }
   return {
     problem:
@@ -486,8 +489,13 @@ function handlersIn(project: Project, route: string): Handler[] {
 // ── What each call is ────────────────────────────────────────────
 
 type Origin =
-  /** An import, or something declared in this module. `viaCall`: what is being called was RETURNED by it. */
-  | { kind: "code"; id: Id; viaCall: boolean }
+  /**
+   * An import, or something declared in this module. `viaCall`: what is being
+   * called was RETURNED by it. `mixed`: one of several values the expression
+   * may hold (a ?:, an object or array literal), so never a guard; `id` then
+   * names every candidate, and an allowance for one of them covers none.
+   */
+  | { kind: "code"; id: Id; viaCall: boolean; mixed?: true }
   | { kind: "global"; name: string }
   /** A parameter, a catch or loop variable, a literal: no code behind it. */
   | { kind: "data" };
@@ -499,6 +507,8 @@ interface Root {
   viaCall: boolean;
   /** Built on `import("…")`: the module it loads. */
   dynamic?: string;
+  /** Where the walk stopped: `id` itself, or a literal, a ?:, a function… */
+  base: ts.Expression;
 }
 
 function dynamicImport(e: ts.Expression): string | null {
@@ -514,7 +524,7 @@ function rootOf(expr: ts.Expression): Root {
   for (;;) {
     e = strip(e);
     const loaded = dynamicImport(e);
-    if (loaded !== null) return { id: null, viaCall: true, dynamic: loaded };
+    if (loaded !== null) return { id: null, viaCall: true, dynamic: loaded, base: e };
     if (ts.isAwaitExpression(e) || ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e)) {
       e = e.expression;
     } else if (ts.isCallExpression(e) || ts.isNewExpression(e)) {
@@ -527,7 +537,51 @@ function rootOf(expr: ts.Expression): Root {
       break;
     }
   }
-  return { id: ts.isIdentifier(e) ? e : null, viaCall };
+  return { id: ts.isIdentifier(e) ? e : null, viaCall, base: e };
+}
+
+/**
+ * The values an expression may hand back when it is not a chain off a name:
+ * each side of ?:, &&, || and ??, the last of a comma or the right of an
+ * assignment, and what an array or object literal holds. A method or function
+ * literal hands back nothing here: the calls inside it are read where written.
+ */
+function valueLeaves(e: ts.Expression): ts.Expression[] {
+  if (ts.isConditionalExpression(e)) return [e.whenTrue, e.whenFalse];
+  if (ts.isBinaryExpression(e)) {
+    const op = e.operatorToken.kind;
+    if (op === ts.SyntaxKind.AmpersandAmpersandToken || op === ts.SyntaxKind.BarBarToken || op === ts.SyntaxKind.QuestionQuestionToken) {
+      return [e.left, e.right];
+    }
+    return op === ts.SyntaxKind.CommaToken || op === ts.SyntaxKind.EqualsToken ? [e.right] : [];
+  }
+  if (ts.isArrayLiteralExpression(e)) {
+    return e.elements.flatMap((el) => (ts.isOmittedExpression(el) ? [] : [ts.isSpreadElement(el) ? el.expression : el]));
+  }
+  if (ts.isObjectLiteralExpression(e)) {
+    return e.properties.flatMap((p) =>
+      ts.isPropertyAssignment(p) ? [p.initializer] : ts.isShorthandPropertyAssignment(p) ? [p.name] : ts.isSpreadAssignment(p) ? [p.expression] : [],
+    );
+  }
+  return [];
+}
+
+/** What an expression is built on: a name followed to its origin, or every value it may hold. */
+function valueOrigin(ctx: FileCtx, expr: ts.Expression, depth: number): Origin {
+  const root = rootOf(expr);
+  if (root.dynamic !== undefined) return { kind: "code", id: `${moduleId(root.dynamic, ctx.path)}#import()`, viaCall: true };
+  if (depth > MAX_DEPTH) return DATA;
+  if (root.id) {
+    const inner = originOf(ctx, root.id, depth + 1);
+    return inner.kind === "code" ? { ...inner, viaCall: inner.viaCall || root.viaCall } : inner;
+  }
+  const origins = valueLeaves(root.base).map((leaf) => valueOrigin(ctx, leaf, depth + 1));
+  const code = origins.filter((o): o is Extract<Origin, { kind: "code" }> => o.kind === "code");
+  const globals = origins.filter((o): o is Extract<Origin, { kind: "global" }> => o.kind === "global");
+  const unsafe = globals.filter((g) => !SAFE_GLOBALS.has(g.name));
+  if (code.length === 0) return unsafe[0] ?? globals[0] ?? DATA;
+  const ids = [...new Set([...code.map((o) => o.id), ...unsafe.map((g) => `global#${g.name}`)])];
+  return { kind: "code", id: ids.join(" | "), viaCall: root.viaCall || code.some((o) => o.viaCall), mixed: true };
 }
 
 function moduleLevel(decl: ts.VariableDeclaration): boolean {
@@ -535,7 +589,9 @@ function moduleLevel(decl: ts.VariableDeclaration): boolean {
 }
 
 function originOf(ctx: FileCtx, id: ts.Identifier, depth = 0): Origin {
-  const decl = declarationOf(ctx, id);
+  // { deleteWorkspace } names the import it copies, not a property of its own.
+  const shorthand = ts.isShorthandPropertyAssignment(id.parent) && id.parent.name === id ? id.parent : null;
+  const decl = shorthand ? (ctx.checker.getShorthandAssignmentValueSymbol(shorthand)?.declarations?.[0] ?? null) : declarationOf(ctx, id);
   const code = (name: Id): Origin => ({ kind: "code", id: name, viaCall: false });
   if (!decl) return { kind: "global", name: id.text };
   if (ts.isImportSpecifier(decl)) {
@@ -558,11 +614,7 @@ function originOf(ctx: FileCtx, id: ts.Identifier, depth = 0): Origin {
   }
   const value = strip(variable.initializer);
   if (ts.isArrowFunction(value) || ts.isFunctionExpression(value)) return code(`${ctx.module}#${id.text}`);
-  const root = rootOf(value);
-  if (root.dynamic !== undefined) return { kind: "code", id: `${moduleId(root.dynamic, ctx.path)}#import()`, viaCall: true };
-  if (!root.id || depth > MAX_DEPTH) return DATA;
-  const inner = originOf(ctx, root.id, depth + 1);
-  return inner.kind === "code" ? { ...inner, viaCall: inner.viaCall || root.viaCall } : inner;
+  return valueOrigin(ctx, value, depth);
 }
 
 /** A tagged template runs its tag, so sql`…` and a neon() tag are calls too. */
@@ -588,7 +640,7 @@ function guardFor(ctx: FileCtx, call: ts.CallExpression, guards: Map<Id, Guard>)
   const callee = strip(call.expression);
   if (ts.isIdentifier(callee)) {
     const origin = originOf(ctx, callee);
-    return origin.kind === "code" && !origin.viaCall ? guards.get(origin.id) ?? null : null;
+    return origin.kind === "code" && !origin.viaCall && !origin.mixed ? guards.get(origin.id) ?? null : null;
   }
   // stripe.webhooks.constructEvent, where stripe came from lib/stripe's stripeClient().
   if (ts.isPropertyAccessExpression(callee) && callee.name.text === "constructEvent") {
@@ -596,7 +648,7 @@ function guardFor(ctx: FileCtx, call: ts.CallExpression, guards: Map<Id, Guard>)
     if (ts.isPropertyAccessExpression(webhooks) && webhooks.name.text === "webhooks") {
       const client = rootOf(webhooks.expression);
       const origin = client.id ? originOf(ctx, client.id) : DATA;
-      if (origin.kind === "code" && origin.id === "lib/stripe#stripeClient" && (origin.viaCall || client.viaCall)) {
+      if (origin.kind === "code" && !origin.mixed && origin.id === "lib/stripe#stripeClient" && (origin.viaCall || client.viaCall)) {
         return guards.get(STRIPE_CONSTRUCT_EVENT) ?? null;
       }
     }
@@ -610,16 +662,14 @@ function classify(ctx: FileCtx, node: CallLike, guards: Map<Id, Guard>): Call {
   if (guard) return { node, line, kind: "guard", id: guard.id, guard };
   const loaded = dynamicImport(node);
   if (loaded !== null) return { node, line, kind: "work", id: `${moduleId(loaded, ctx.path)}#import()` };
-  const root = rootOf(strip(ts.isCallExpression(node) ? node.expression : node.tag));
-  if (root.dynamic !== undefined) return { node, line, kind: "work", id: `${moduleId(root.dynamic, ctx.path)}#import()` };
-  const origin = root.id ? originOf(ctx, root.id) : DATA;
+  // (a ? deleteWorkspace : getTicket)(1) and ops.wipe(1) are calls into whatever they may hold.
+  const origin = valueOrigin(ctx, ts.isCallExpression(node) ? node.expression : node.tag, 0);
   if (origin.kind === "data") return { node, line, kind: "safe", id: "data" };
   if (origin.kind === "global") {
     return { node, line, kind: SAFE_GLOBALS.has(origin.name) ? "safe" : "work", id: `global#${origin.name}` };
   }
   const pre = PRE_AUTH.get(origin.id);
-  const viaCall = origin.viaCall || root.viaCall;
-  const safe = pre !== undefined && (!viaCall || pre.resultIsInert === true);
+  const safe = pre !== undefined && (!origin.viaCall || pre.resultIsInert === true);
   return { node, line, kind: safe ? "safe" : "work", id: origin.id };
 }
 
@@ -1558,6 +1608,48 @@ describe("the detector", () => {
     ]);
   });
 
+  it("follows a call through a local object, an array or a choice of callee", () => {
+    const result = check(`${IMPORTS}
+      import { authorizeCronRequest } from "@/lib/campaign-cron";
+      export async function GET(req: Request) {
+        const ops = { wipe: deleteWorkspace };
+        await ops.wipe(1);
+        const fns = [getTicket];
+        await fns[0](1);
+        const named = { deleteWorkspace };
+        await named.deleteWorkspace(2);
+        await (req.headers.has("x") ? deleteWorkspace : getTicket)(3);
+        const pick = req.headers.has("y") ? getTicket : deleteWorkspace;
+        await pick(4);
+        const buckets = [["ingest", undefined]];
+        buckets.push(["ip", undefined]);
+        const label = ["a", "b"].join(" ").trim();
+        const { userId } = await auth();
+        if (!userId) return json({}, { status: 401 });
+        return json({ label, buckets });
+      }
+      export async function POST(req: Request) {
+        const check = req.headers.has("x") ? authorizeCronRequest : () => ({ ok: true });
+        const cron = check(req.headers.get("authorization"), process.env.CRON_SECRET);
+        if (!cron.ok) return json({}, { status: 401 });
+        return json(await getTicket(1));
+      }`);
+    expect(result.GET).toEqual([
+      "line 10: lib/data#deleteWorkspace runs before any guard has passed",
+      "line 12: lib/data#getTicket runs before any guard has passed",
+      "line 14: lib/data#deleteWorkspace runs before any guard has passed",
+      // A choice is named by every value it may call.
+      "line 15: lib/data#deleteWorkspace | lib/data#getTicket runs before any guard has passed",
+      "line 17: lib/data#getTicket | lib/data#deleteWorkspace runs before any guard has passed",
+    ]);
+    // A guard that is only one of the values a name may hold is not the guard.
+    expect(result.POST).toEqual([
+      expect.stringMatching(/^calls no guard/),
+      "line 27: lib/campaign-cron#authorizeCronRequest runs before any guard has passed",
+      "line 29: lib/data#getTicket runs before any guard has passed",
+    ]);
+  });
+
   it("treats a Stripe client as harmless only until a method on it is called", () => {
     const { POST } = check(`
       import { stripeClient } from "@/lib/stripe";
@@ -1800,6 +1892,15 @@ describe("the detector", () => {
       "resolveIngestKey() at line 10 is not awaited, so its answer is a Promise, which is always truthy",
       "resolveIngestKey() at line 10 is not awaited, so its answer is a Promise, which is always truthy",
       ...unguarded(10),
+    ]);
+  });
+
+  it("does not let an early allowance cover a choice that may call something else", () => {
+    const choice = `
+      const log = id.length > 8 ? recordInvalidKey : createTicket;
+      await log(id, null);`;
+    expect(checkPublic(CONTACT, "POST", contact(`${choice} ${keyCheck} ${limit} await createTicket({ id });`))).toEqual([
+      "line 11: lib/ingestion-log#recordInvalidKey | lib/data#createTicket runs before resolveIngestKey() has passed",
     ]);
   });
 
