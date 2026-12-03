@@ -124,6 +124,17 @@ describe("Modal", () => {
       expect(dialog.onclick, "the dialog has a click handler").toBeNull();
     });
 
+    it("is still a click target on iOS, which needs a listener or cursor: pointer on what was tapped", () => {
+      /*
+        React's no-op onclick was what made iOS Safari turn a backdrop tap
+        into a click. Without it, the dialog must say cursor: pointer, and
+        hand auto back to its children so nothing inside changes.
+      */
+      const css = read("app/globals.css");
+      expect(css).toMatch(/\n\.pb-modal\s*\{\s*cursor:\s*pointer;\s*\}/);
+      expect(css).toMatch(/\n:where\(\.pb-modal\)\s*>\s*\*\s*\{\s*cursor:\s*auto;\s*\}/);
+    });
+
     it("closes on a click on the backdrop, which lands on the dialog itself", () => {
       const { dialog, onClose } = shown();
       fireEvent.click(dialog);

@@ -1348,6 +1348,28 @@ html:has(.pb-modal[open]) {
   overscroll-behavior: contain;
 }
 
+/*
+  ── A TAP ON THE BACKDROP IS A CLICK ON iOS TOO (3 Dec 2026) ──
+  iOS Safari turns a tap into a click only on an element that looks
+  clickable: one with a click listener of its own (or an ancestor's, below
+  <body>), or cursor: pointer. A tap on the backdrop lands on the dialog,
+  and the dialog has no listener of its own any more: the backdrop close is
+  heard at the document (components/Modal.tsx), because Chrome announces
+  any element WITH a listener as "clickable" and NVDA said so before every
+  modal's cross. So the dialog says pointer, which iOS reads and Chrome's
+  accessibility does not, and its children go back to auto, so nothing
+  inside the modal changes (:where() keeps the reset below every class
+  rule, so the grip's grab still wins). ::backdrop inherits from its
+  dialog in current browsers, so a mouse over the dimmed area now shows a
+  pointer: true, since a click there closes the modal.
+*/
+.pb-modal {
+  cursor: pointer;
+}
+:where(.pb-modal) > * {
+  cursor: auto;
+}
+
 .pb-modal-inner {
   max-height: calc(100vh - 50px);
   overflow-y: auto;

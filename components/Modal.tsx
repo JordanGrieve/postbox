@@ -210,6 +210,10 @@ export default function Modal({
     document, only while open, and checks where the click landed. The
     jsx-a11y disable that the onClick needed went with it. The keyboard
     already had both ways out: Escape, and the cross.
+
+    That no-op listener was also what made iOS Safari turn a tap on the
+    backdrop into a click at all. `cursor: pointer` on .pb-modal in
+    globals.css does that job now, without a listener for Chrome to see.
   */
   useEffect(() => {
     const dialog = dialogRef.current;
