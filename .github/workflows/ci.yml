@@ -113,6 +113,16 @@ jobs:
   # A missing secret FAILS the job and says which. Skipping would be green.
   # That includes pull requests from forks, which GitHub gives no secrets.
   db-tests:
+    # Dependabot's pull requests into staging skip this job (3 Dec 2026).
+    # GitHub gives a Dependabot-triggered run no Actions secrets, so it could
+    # only ever fail; and the Neon key must NOT be copied into Dependabot
+    # secrets: it can manage the production branch, and would sit on a
+    # runner that has just run `npm ci` on an untrusted dependency update.
+    # Nothing goes untested: CI runs this job on the push to staging after
+    # the merge, and again on the release PR. A Dependabot security update
+    # opened against main still runs it, fails for want of the secret, and so
+    # cannot merge into production around staging.
+    if: github.actor != 'dependabot[bot]' || github.base_ref != 'staging'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:

@@ -134,8 +134,12 @@ describe("sending a reply", () => {
     const box = screen.getByLabelText("Reply to Lesley") as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: "Of course." } });
     fireEvent.click(screen.getByRole("button", { name: /Send/ }));
-    const spoke = () => screen.getAllByRole("alert").find((a) => /Couldn't send your reply/.test(a.textContent ?? ""));
+    // No answer is not "not sent": it may have gone with only the answer lost
+    // (release review, 3 Dec 2026), so it says it cannot tell.
+    const spoke = () =>
+      screen.getAllByRole("alert").find((a) => /couldn’t tell whether your reply was sent/.test(a.textContent ?? ""));
     await vi.waitFor(() => expect(spoke(), "the failure was not said").toBeTruthy());
+    expect(spoke()!.textContent).not.toMatch(/Couldn't send your reply|hasn’t been sent/);
     expect(screen.getByRole("button", { name: /Send/ }).textContent).not.toContain("Sending…");
     expect(box.value).toBe("Of course.");
     // The box is described by the error, so returning to it reads it.
