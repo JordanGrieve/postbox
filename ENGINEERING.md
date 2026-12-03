@@ -299,8 +299,12 @@ that someone should look); a cron change has its monitor checked.
   `<Link prefetch={false}>` (`tests/link-prefetch.test.ts`), never a button
   calling `router.push`. An action is a `<button type="button">`.
 - **Never a click handler on a `div` or `span`.** Five `jsx-a11y` keyboard
-  rules are errors in `eslint.config.mjs`. Never disable one without a written
-  justification beside it, as `Modal.tsx` has.
+  rules are errors in `eslint.config.mjs`, and nothing disables them (since
+  3 Dec 2026). Never disable one without a written justification beside it.
+  A click handler that only has to close something (a scrim, a drawer) goes
+  on `document` while it is open, not as an `onClick` prop: React gives every
+  element with one a no-op `onclick`, and Chrome then announces it to screen
+  readers as "clickable" (`components/Modal.tsx`, `MailNavShell.tsx`).
 - **Lists and tables.** A list is a `ul`/`ol`, with `role="list"` when it has
   `list-style: none` (WebKit drops the semantics). Tabular data is a `table`
   with `th`.
