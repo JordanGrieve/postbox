@@ -733,6 +733,13 @@ export default function Composer({
         refused(payload.error ?? "Couldn’t open that campaign.");
         return;
       }
+      // Read before its delete committed and answered after it: it is gone,
+      // and the new draft the delete held back for this load takes its place.
+      if (payload.campaign.id === gone.current) {
+        gone.current = null;
+        startNew(true);
+        return;
+      }
       // Now the screen changes, and a refusal shown about the last campaign
       // while this loaded goes with it. Re-reading the same one leaves the
       // count.
@@ -1265,6 +1272,9 @@ export default function Composer({
       */
       await open(savedId);
       await refreshList();
+      // As for a stop: the campaign the person went to may have arrived
+      // since, and this control is now its own.
+      if (opened.current !== mine) return;
       setRequeue({ kind: "idle" });
     } catch (err) {
       if (opened.current !== mine) return;

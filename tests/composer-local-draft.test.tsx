@@ -1056,6 +1056,98 @@ describe("an answer that arrives after the editor has moved on", () => {
     expect(said("alert", /Couldn’t open that campaign/)).toBeTruthy();
   });
 
+  it("a deleted campaign does not come back from a re-read answered after the delete", async () => {
+    // Second review pass: its own row pressed after Delete, the re-read read
+    // before the delete committed and answered after it.
+    let answerDelete!: (r: Response) => void;
+    let answerReread!: (r: Response) => void;
+    let reads = 0;
+    serve({
+      "GET /api/campaigns/7": () =>
+        ++reads === 1
+          ? json({ campaign: server, recipients: none } satisfies Partial<CampaignBody>)
+          : new Promise<Response>((r) => (answerReread = r)),
+      "GET /api/campaigns/7/audience": notCounted,
+      "GET /api/campaigns": () => json({ campaigns: [] } satisfies ListBody),
+      "DELETE /api/campaigns/7": () => new Promise<Response>((r) => (answerDelete = r)),
+    });
+    show(null, { rail: true, campaigns: [row] });
+    await openFromRail(/Christmas orders are open/, "Christmas orders are open");
+    fireEvent.click(screen.getByRole("button", { name: "Delete Christmas orders are open" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Delete Christmas orders are open for good" }));
+    });
+    const ownRow = screen
+      .getAllByRole("button", { name: /Christmas orders are open/ })
+      .find((b) => b.getAttribute("aria-current") === "true");
+    expect(ownRow).toBeTruthy();
+    await act(async () => {
+      if (ownRow) fireEvent.click(ownRow);
+    });
+    await act(async () => {
+      answerDelete(new Response(null, { status: 204 }));
+    });
+    await act(async () => {
+      answerReread(json({ campaign: server, recipients: none } satisfies Partial<CampaignBody>));
+    });
+    expect(field("Campaign name").value).toBe("");
+    expect(screen.getByRole("button", { name: "Create draft" })).toBeTruthy();
+  });
+
+  it("Put the recipients back, answered after the screen moved on, does not re-enable the next one's", async () => {
+    // Second review pass: the same shape as Stop, which requeue had not got.
+    const allFailed = { ...none, failed: 5 } satisfies RecipientBreakdown;
+    const failedA = { ...server, status: "failed", recipientCount: 5 } satisfies CampaignJson;
+    const failedB = { ...other, status: "failed", recipientCount: 5 } satisfies CampaignJson;
+    let answerRequeueA!: (r: Response) => void;
+    let answerOpenB!: (r: Response) => void;
+    let answerRereadA!: (r: Response) => void;
+    let answerList!: (r: Response) => void;
+    let readsA = 0;
+    let lists = 0;
+    serve({
+      "GET /api/campaigns/7": () =>
+        ++readsA === 1
+          ? json({ campaign: failedA, recipients: allFailed } satisfies Partial<CampaignBody>)
+          : new Promise<Response>((r) => (answerRereadA = r)),
+      "GET /api/campaigns/8": () => new Promise<Response>((r) => (answerOpenB = r)),
+      "GET /api/campaigns/7/audience": notCounted,
+      "GET /api/campaigns/8/audience": notCounted,
+      "GET /api/campaigns": () =>
+        ++lists === 1
+          ? new Promise<Response>((r) => (answerList = r))
+          : json({ campaigns: [] } satisfies ListBody),
+      "POST /api/campaigns/7/requeue": () => new Promise<Response>((r) => (answerRequeueA = r)),
+      "POST /api/campaigns/8/requeue": () => new Promise<Response>(() => {}),
+    });
+    show(null, { rail: true, campaigns: rows });
+    await openFromRail(/Christmas orders are open/, "Christmas orders are open");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Put the recipients back and edit" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Easter specials/ }));
+    });
+    await act(async () => {
+      answerRequeueA(json({ ok: true, requeued: 5 } satisfies RequeuedBody));
+    });
+    await act(async () => {
+      answerOpenB(json({ campaign: failedB, recipients: allFailed } satisfies Partial<CampaignBody>));
+    });
+    await act(async () => {
+      answerRereadA(json({ campaign: { ...failedA, status: "draft" }, recipients: { ...none, queued: 5 } } satisfies Partial<CampaignBody>));
+    });
+    expect(field("Campaign name").value).toBe("Easter specials");
+    // B's own, pressed while A's answer still waits on the list.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Put the recipients back and edit" }));
+    });
+    await act(async () => {
+      answerList(json({ campaigns: [] } satisfies ListBody));
+    });
+    expect(screen.getByRole("button", { name: "Putting them back…" })).toBeTruthy();
+  });
+
   it("Stop answered while the next campaign loads says nothing about it", async () => {
     const sending = { ...server, status: "sending", recipientCount: 5 } satisfies CampaignJson;
     let answerAbort!: (r: Response) => void;
