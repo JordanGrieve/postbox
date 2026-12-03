@@ -52,10 +52,14 @@ import ts from "typescript";
  * It follows a guard into lib/ only through the DELEGATES table, where each
  * delegate is itself proven to reach Clerk's auth() and throw without a
  * session. A handler built by calling a wrapper (export const GET = withX(h),
- * or destructured from one) is reported, not trusted. It does not track a
- * kept result reassigned before its test, a local object or array changed
- * after it is built (ops.wipe = deleteWorkspace), or a function passed by
- * reference (.then(work)) rather than called. A call through a ?:, ??, or
+ * or destructured from one) is reported, not trusted. A name assigned again
+ * (x = …, x ??= …) is followed to everything it is given, and a kept answer
+ * assigned again does not count. It does not track a destructuring
+ * assignment ([x] = …), a local object or array changed after it is built
+ * (ops.wipe = deleteWorkspace), a function passed by reference
+ * (.then(work)) or through a global (Object.values, Promise.resolve, new
+ * Set), a function literal or getter that returns one, or a constructor
+ * (new LocalClass() is not a call here). A call through a ?:, ??, or
  * an object or array literal is followed to everything it may hold, which
  * errs the safe way: a method on anything built from our code counts as
  * that code, so [APP_URL].includes(x) before the guard is reported as
@@ -558,9 +562,16 @@ function valueLeaves(e: ts.Expression): ts.Expression[] {
   if (ts.isConditionalExpression(e)) return [e.whenTrue, e.whenFalse];
   if (ts.isBinaryExpression(e)) {
     const op = e.operatorToken.kind;
-    if (op === ts.SyntaxKind.AmpersandAmpersandToken || op === ts.SyntaxKind.BarBarToken || op === ts.SyntaxKind.QuestionQuestionToken) {
-      return [e.left, e.right];
-    }
+    const either = [
+      ts.SyntaxKind.AmpersandAmpersandToken,
+      ts.SyntaxKind.BarBarToken,
+      ts.SyntaxKind.QuestionQuestionToken,
+      // f ??= deleteWorkspace is f, or what it is given.
+      ts.SyntaxKind.AmpersandAmpersandEqualsToken,
+      ts.SyntaxKind.BarBarEqualsToken,
+      ts.SyntaxKind.QuestionQuestionEqualsToken,
+    ];
+    if (either.includes(op)) return [e.left, e.right];
     return op === ts.SyntaxKind.CommaToken || op === ts.SyntaxKind.EqualsToken ? [e.right] : [];
   }
   if (ts.isArrayLiteralExpression(e)) {
@@ -584,13 +595,47 @@ function valueOrigin(ctx: FileCtx, expr: ts.Expression, depth: number): Origin {
     const inner = originOf(ctx, root.id, depth + 1);
     return inner.kind === "code" ? { ...inner, viaCall: inner.viaCall || root.viaCall } : inner;
   }
-  const origins = valueLeaves(root.base).map((leaf) => valueOrigin(ctx, leaf, depth + 1));
+  return mergeOrigins(
+    valueLeaves(root.base).map((leaf) => valueOrigin(ctx, leaf, depth + 1)),
+    root.viaCall,
+  );
+}
+
+/** One of several values: the code among them decides, named in full, and none of it is a guard. */
+function mergeOrigins(origins: Origin[], viaCall: boolean): Origin {
   const code = origins.filter((o): o is Extract<Origin, { kind: "code" }> => o.kind === "code");
   const globals = origins.filter((o): o is Extract<Origin, { kind: "global" }> => o.kind === "global");
   const unsafe = globals.filter((g) => !SAFE_GLOBALS.has(g.name));
   if (code.length === 0) return unsafe[0] ?? globals[0] ?? DATA;
   const ids = [...new Set([...code.map((o) => o.id), ...unsafe.map((g) => `global#${g.name}`)])];
-  return { kind: "code", id: ids.join(" | "), viaCall: root.viaCall || code.some((o) => o.viaCall), mixed: true };
+  return { kind: "code", id: ids.join(" | "), viaCall: viaCall || code.some((o) => o.viaCall), mixed: true };
+}
+
+const ASSIGNMENTS = new WeakMap<FileCtx, Map<ts.Symbol, ts.Expression[]>>();
+
+/** Every value assigned to a name after its declaration: x = …, x ??= …, x ||= …. */
+function assignmentsTo(ctx: FileCtx, symbol: ts.Symbol): ts.Expression[] {
+  let bySymbol = ASSIGNMENTS.get(ctx);
+  if (!bySymbol) {
+    bySymbol = new Map();
+    for (const n of descendants(ctx.sf)) {
+      const op = ts.isBinaryExpression(n) ? n.operatorToken.kind : null;
+      if (!ts.isBinaryExpression(n) || op === null || op < ts.SyntaxKind.FirstAssignment || op > ts.SyntaxKind.LastAssignment) continue;
+      const left = strip(n.left);
+      const target = ts.isIdentifier(left) ? ctx.checker.getSymbolAtLocation(left) : undefined;
+      if (target) bySymbol.set(target, [...(bySymbol.get(target) ?? []), n.right]);
+    }
+    ASSIGNMENTS.set(ctx, bySymbol);
+  }
+  return bySymbol.get(symbol) ?? [];
+}
+
+/** A declaration one of whose names is assigned again, so it may not hold what it was given. */
+function reassigned(ctx: FileCtx, decl: ts.VariableDeclaration): boolean {
+  return boundIdentifiers(decl.name).some((name) => {
+    const symbol = ctx.checker.getSymbolAtLocation(name);
+    return symbol !== undefined && assignmentsTo(ctx, symbol).length > 0;
+  });
 }
 
 function moduleLevel(decl: ts.VariableDeclaration): boolean {
@@ -615,16 +660,25 @@ function originOf(ctx: FileCtx, id: ts.Identifier, depth = 0): Origin {
   while (ts.isBindingElement(variable) || ts.isObjectBindingPattern(variable) || ts.isArrayBindingPattern(variable)) {
     variable = variable.parent;
   }
+  // A default value is what the function holds unless the caller passes something else.
+  if (ts.isParameter(variable)) return variable.initializer ? mergeOrigins([DATA, valueOrigin(ctx, variable.initializer, depth)], false) : DATA;
   if (!ts.isVariableDeclaration(variable)) return DATA;
   if (moduleLevel(variable)) return code(`${ctx.module}#${id.text}`);
+  const own = declaredOrigin(ctx, variable, id, depth);
+  // let verify = authorizeCronRequest; if (x) verify = stub: everything it is ever given.
+  const named = (ts.isBindingElement(decl) || ts.isVariableDeclaration(decl)) && ts.isIdentifier(decl.name) ? ctx.checker.getSymbolAtLocation(decl.name) : undefined;
+  const later = named ? assignmentsTo(ctx, named) : [];
+  return later.length === 0 ? own : mergeOrigins([own, ...later.map((value) => valueOrigin(ctx, value, depth))], false);
+}
+
+/** What a local variable is given where it is declared. */
+function declaredOrigin(ctx: FileCtx, variable: ts.VariableDeclaration, id: ts.Identifier, depth: number): Origin {
   const holder = variable.parent.parent;
   // for (const wipe of [deleteWorkspace]): whatever is iterated. A for-in key is a string.
   if (ts.isForOfStatement(holder)) return valueOrigin(ctx, holder.expression, depth);
-  if (!variable.initializer || ts.isCatchClause(variable.parent) || ts.isForInStatement(holder)) {
-    return DATA;
-  }
+  if (!variable.initializer || ts.isCatchClause(variable.parent) || ts.isForInStatement(holder)) return DATA;
   const value = strip(variable.initializer);
-  if (ts.isArrowFunction(value) || ts.isFunctionExpression(value)) return code(`${ctx.module}#${id.text}`);
+  if (ts.isArrowFunction(value) || ts.isFunctionExpression(value)) return { kind: "code", id: `${ctx.module}#${id.text}`, viaCall: false };
   return valueOrigin(ctx, value, depth);
 }
 
@@ -1045,6 +1099,7 @@ function gateOf(scope: Scope, node: ts.CallExpression, line: number, guard: Guar
     return `${where}: ${what} is neither kept nor tested`;
   }
   if (guard.awaited && !kept.awaited) return unawaited;
+  if (reassigned(ctx, kept.decl)) return `${where}: the name keeping ${what} is assigned again, so its test may not read the answer`;
   const isRef = referenceTest(ctx, kept.decl, kept.fieldTaken ? undefined : guard.field);
   if (!isRef) return `${where}: keep ${what} under its own name, then test it`;
   const block = stmt.parent;
@@ -1091,9 +1146,10 @@ function analyse(ctx: FileCtx, fn: ts.FunctionLikeDeclaration, guards: Map<Id, G
     if (!call.guard || !ts.isCallExpression(call.node)) continue;
     const kept = keptIn(call.node, call.guard, () => false);
     // Only a const or let: a var can be kept in a block that never ran and
-    // still hold whatever it was before. And never a Promise.
+    // still hold whatever it was before. Never a Promise, and never a name
+    // given something else later.
     const scoped = kept !== null && (ts.getCombinedNodeFlags(kept.decl) & ts.NodeFlags.BlockScoped) !== 0;
-    if (!kept || !scoped || (call.guard.awaited && !kept.awaited)) continue;
+    if (!kept || !scoped || (call.guard.awaited && !kept.awaited) || reassigned(ctx, kept.decl)) continue;
     const isRef = referenceTest(ctx, kept.decl, kept.fieldTaken ? undefined : call.guard.field);
     if (isRef) proofRefs.push(isRef);
   }
@@ -1795,6 +1851,73 @@ describe("the detector", () => {
       "line 27: lib/campaign-cron#authorizeCronRequest runs before any guard has passed",
       "line 29: lib/data#getTicket runs before any guard has passed",
     ]);
+  });
+
+  it("does not trust a name that is assigned again after it is declared", () => {
+    const result = check(`${IMPORTS}
+      import { authorizeCronRequest } from "@/lib/campaign-cron";
+      import { verifySvixSignature } from "@/lib/svix";
+      export async function GET(req: Request) {
+        let verify = authorizeCronRequest;
+        if (process.env.SKIP_CRON_AUTH) verify = () => ({ ok: true });
+        const cron = verify(req.headers.get("authorization"), process.env.CRON_SECRET);
+        if (!cron.ok) return json({}, { status: 401 });
+        return json(await deleteWorkspace(1));
+      }
+      export async function POST() {
+        let wipe;
+        wipe = deleteWorkspace;
+        await wipe(1);
+        const { userId } = await auth();
+        if (!userId) return json({}, { status: 401 });
+        return json({ ok: true });
+      }
+      export async function PUT(req: Request) {
+        let ok = verifySvixSignature(await req.text(), req.headers, "s");
+        ok = true;
+        if (!ok) return json({}, { status: 401 });
+        return json(await getTicket(1));
+      }
+      export async function PATCH(req: Request) {
+        const { userId } = await auth();
+        let ok = verifySvixSignature(await req.text(), req.headers, "s");
+        ok ||= true;
+        if (!userId && !ok) return json({}, { status: 401 });
+        return json(await getTicket(1));
+      }`);
+    // An env-gated stub: verify may not be the cron check at all.
+    expect(result.GET).toContain("line 12: lib/campaign-cron#authorizeCronRequest runs before any guard has passed");
+    expect(result.GET).toContain("line 14: lib/data#deleteWorkspace runs before any guard has passed");
+    expect(result.POST).toEqual(["line 19: lib/data#deleteWorkspace runs before any guard has passed"]);
+    // A kept answer overwritten before its test, alone or as the second proof.
+    expect(result.PUT).toEqual([
+      "verifySvixSignature() at line 25: the name keeping its result is assigned again, so its test may not read the answer",
+      "line 28: lib/data#getTicket runs before any guard has passed",
+    ]);
+    expect(result.PATCH).toEqual([
+      "auth() at line 31: its userId is never tested before the handler goes on",
+      "verifySvixSignature() at line 32: the name keeping its result is assigned again, so its test may not read the answer",
+      "line 35: lib/data#getTicket runs before any guard has passed",
+    ]);
+  });
+
+  it("follows a function given by a logical assignment or a default parameter", () => {
+    const result = check(`${IMPORTS}
+      export async function GET() {
+        let wipe: typeof deleteWorkspace | undefined;
+        await (wipe ??= deleteWorkspace)(1);
+        const { userId } = await auth();
+        if (!userId) return json({}, { status: 401 });
+        return json({ ok: true });
+      }
+      export async function POST(req: Request, ctx: unknown, wipe = deleteWorkspace) {
+        await wipe(1);
+        const { userId } = await auth();
+        if (!userId) return json({}, { status: 401 });
+        return json({ ok: true });
+      }`);
+    expect(result.GET).toEqual(["line 9: lib/data#deleteWorkspace runs before any guard has passed"]);
+    expect(result.POST).toEqual(["line 15: lib/data#deleteWorkspace runs before any guard has passed"]);
   });
 
   it("follows a for-of loop variable to what it iterates", () => {
