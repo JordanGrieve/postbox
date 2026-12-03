@@ -82,6 +82,10 @@ it").
 2. Run `npm run db:migrate`.
    - **It exits 1 with no message** when the branch's migration history does
      not match. DEV-DATABASE.md has the fix.
+   - Or try it on the disposable Docker database first: `npm run db:local:up`
+     then `npm run db:local:migrate` (never `db:migrate` against that URL; it
+     fails silently too, for a different reason in DEV-DATABASE.md), and
+     `npm run db:local:reset` to try again from nothing.
 3. Write a real-SQL test in `tests/db/`, using `throwawayWorkspace()` from
    `tests/db/throwaway-workspace.ts`, and `remove()` it in `afterAll`. Run it
    with `npm run test:db`.

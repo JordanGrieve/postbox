@@ -17,9 +17,10 @@
  *    config's alias does not reach.)
  *
  * 3. A DECLARED DEVELOPMENT DATABASE, and only that. db/guard.ts accepts
- *    three reasons to connect: running on Vercel, DATABASE_ENV=development,
- *    or the one-command production override. This suite accepts the second
- *    alone. A run on Vercel or under ALLOW_PRODUCTION_DB=1 is refused before
+ *    four reasons to connect: a Vercel production deployment, a Vercel
+ *    preview that declared its database (`vercel-preview`),
+ *    DATABASE_ENV=development, or the one-command production override. This
+ *    suite accepts `declared-dev` alone. A run on Vercel or under ALLOW_PRODUCTION_DB=1 is refused before
  *    db/index.ts is ever imported, so the production override cannot be used
  *    to point these writes at customer data. The guard itself is untouched.
  */

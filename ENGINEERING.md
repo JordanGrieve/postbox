@@ -50,9 +50,10 @@ way: `app/` → `components/` → `lib/` → `db/`.
 | **Check everything** | `npm run check`: typecheck, lint (zero warnings), unit tests, production build. Exactly what CI runs |
 | One step | `npm run typecheck`, `npm run lint`, `npm test`, `npm run build` |
 | One test | `npx vitest run tests/onboarding.test.ts`, plus `-t "name"` for one case |
-| Real-SQL tests | `npm run test:db` (dev branch only; `tests/db/setup.ts` refuses anything else) |
+| Real-SQL tests | `npm run test:db` (a declared development database only; `tests/db/setup.ts` refuses anything else) |
 | Schema change | Edit `db/schema.ts`, `npm run db:generate`, `npm run db:migrate` on dev (`schema-change` skill) |
 | Fake data on dev | `npm run db:seed-dev` |
+| Disposable local database | `npm run db:local:up` (Postgres in Docker behind Neon's local proxy), then `db:local:migrate` (not `db:migrate`), `db:local:reset`, `db:local:down`. One per machine, shared by every worktree (docs/DEV-DATABASE.md) |
 
 `check` builds with the same throwaway env values CI uses, so it needs no
 `.env.local`. Those values win over `.env.local`, so run `npm run build`
@@ -266,9 +267,14 @@ that someone should look); a cron change has its monitor checked.
   `unknown` and returns `{ ok: true, value } | { ok: false, error }`. Ids go
   through `parseId` (`lib/ids.ts`). Strings are trimmed and length-capped.
 - **Errors.** Expected: a returned value (`NoteResult`), logged as
-  `console.error("[area] …")`. Unexpected: thrown to `app/error.tsx`, which
-  reports to Sentry. Must-act alerts: `Sentry.captureMessage` with a fixed
-  fingerprint (`lib/outbound-gate-store.ts`).
+  `console.error("[area] …")`. In production that line also reaches Sentry,
+  scrubbed (`lib/sentry-console.ts`, since 3 Dec 2026), so a frequent
+  expected refusal (a rate limit, a bad public key) goes at `console.warn`
+  instead. Log an error or rethrow it, never both, or `onRequestError`
+  loses it (`tests/console-calls.test.ts`). Unexpected: thrown to
+  `app/error.tsx`, which reports to Sentry. Must-act alerts:
+  `Sentry.captureMessage` with a fixed fingerprint
+  (`lib/outbound-gate-store.ts`).
 - **Types.** Strict; no `any`, `@ts-ignore` or `@ts-expect-error`.
   `satisfies` where a new field must break the build until handled. Fixtures
   use `satisfies T`, never `as never` or `as unknown as T`.
@@ -384,7 +390,8 @@ the applicable §2 edge cases are covered or written down, and `npm run check`
 is green after the final edit. Nothing measures coverage yet (a known gap).
 
 **A UI change in a browser:** run `verify-ui` (renders with no login, runs
-the probes), then use the change on the dev server or the Vercel preview.
+the probes), then use the change on the dev server, and on the staging URL
+once it has merged into `staging` (feature branches get no Vercel preview).
 
 ## 8. Security and privacy
 
@@ -482,13 +489,13 @@ The same list is in `.github/pull_request_template.md`.
 
 - [ ] `npm run check` is green after the final edit.
 - [ ] `test-and-build` and `db-tests` are green on the PR's head, and the
-      branch contains current `main`.
+      branch contains its current base (`staging`, or `main` for a release).
 - [ ] New behaviour has tests. Each new guard or regression test was seen
       failing with the fix reverted.
 - [ ] UI: `verify-ui` was run in light and dark at 375 and 1280. Probes are
       clean or the exemptions are named. Screenshots are in the PR.
 - [ ] UI: keyboard sweep done, results announced via `LiveRegion`, one h1.
-- [ ] The feature was used once in a browser (dev, preview or live).
+- [ ] The feature was used once in a browser (dev, staging or live).
 - [ ] A schema change is additive and safe while the old code still serves.
       Deploy notes are in the PR.
 - [ ] No secrets, no personal data in logs, and every new route

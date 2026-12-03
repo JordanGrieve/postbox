@@ -33,13 +33,13 @@
 
 - [ ] `npm run check` is green after the final edit.
 - [ ] `test-and-build` and `db-tests` are green on the PR's head, and the
-      branch contains current `main`.
+      branch contains its current base (`staging`, or `main` for a release).
 - [ ] New behaviour has tests. Each new guard or regression test was seen
       failing with the fix reverted.
 - [ ] UI: `verify-ui` was run in light and dark at 375 and 1280. Probes are
       clean or the exemptions are named. Screenshots are in the PR.
 - [ ] UI: keyboard sweep done, results announced via `LiveRegion`, one h1.
-- [ ] The feature was used once in a browser (dev, preview or live).
+- [ ] The feature was used once in a browser (dev, staging or live).
 - [ ] A schema change is additive and safe while the old code still serves.
       Deploy notes are in the PR.
 - [ ] No secrets, no personal data in logs, and every new route
