@@ -1060,7 +1060,11 @@ function analyse(ctx: FileCtx, fn: ts.FunctionLikeDeclaration, guards: Map<Id, G
   for (const call of calls) {
     if (!call.guard || !ts.isCallExpression(call.node)) continue;
     const kept = keptIn(call.node, call.guard, () => false);
-    const isRef = kept ? referenceTest(ctx, kept.decl, kept.fieldTaken ? undefined : call.guard.field) : null;
+    // Only a const or let: a var can be kept in a block that never ran and
+    // still hold whatever it was before. And never a Promise.
+    const scoped = kept !== null && (ts.getCombinedNodeFlags(kept.decl) & ts.NodeFlags.BlockScoped) !== 0;
+    if (!kept || !scoped || (call.guard.awaited && !kept.awaited)) continue;
+    const isRef = referenceTest(ctx, kept.decl, kept.fieldTaken ? undefined : call.guard.field);
     if (isRef) proofRefs.push(isRef);
   }
   const isProof: IsProof = (e) => {
@@ -1612,6 +1616,47 @@ describe("the detector", () => {
       }
       await createTicket({ id });`;
     expect(checkPublic(CONTACT, "POST", contact(limitChoice))).toContain("rateLimitDurable() never refuses anyone");
+  });
+
+  it("takes as a second proof only an answer that was certainly kept, and awaited", () => {
+    // A var can be kept in a block that never ran, so ok may still be true.
+    const { GET } = check(`${IMPORTS}
+      import { verifySvixSignature } from "@/lib/svix";
+      export async function GET(req: Request) {
+        const { userId } = await auth();
+        var ok = true;
+        if (req.headers.has("never")) { var ok = verifySvixSignature(await req.text(), req.headers, "s"); }
+        if (!userId && !ok) return json({}, { status: 401 });
+        return json(await getTicket(1));
+      }`);
+    expect(GET).toContain("line 13: lib/data#getTicket runs before any guard has passed");
+    // No async yes-or-no guard exists today, so a stand-in: unawaited, it is a Promise and !ok refuses nobody.
+    const isAllowed: Guard = { id: "lib/allow#isAllowed", label: "isAllowed()", refuses: "returns", awaited: true };
+    const source = `${IMPORTS}
+      import { isAllowed } from "@/lib/allow";
+      export async function GET() {
+        const { userId } = await auth();
+        const ok = isAllowed();
+        if (!userId && !ok) return json({}, { status: 401 });
+        return json(await getTicket(1));
+      }
+      export async function POST() {
+        const { userId } = await auth();
+        if (!userId && !isAllowed()) return json({}, { status: 401 });
+        return json(await getTicket(1));
+      }
+      export async function PUT() {
+        const { userId } = await auth();
+        const ok = await isAllowed();
+        if (!userId && !ok) return json({}, { status: 401 });
+        return json(await getTicket(1));
+      }`;
+    const project = createProject((path) => (path === "app/api/fixture/route.ts" ? source : undefined));
+    const guards = new Map([...ACCEPTED, [isAllowed.id, isAllowed]]);
+    const verdicts = Object.fromEntries(handlersIn(project, "app/api/fixture/route.ts").map((h) => [h.method, holesOf(h, guards)]));
+    expect(verdicts.GET).toContain("line 12: lib/data#getTicket runs before any guard has passed");
+    expect(verdicts.POST).toContain("line 17: lib/data#getTicket runs before any guard has passed");
+    expect(verdicts.PUT).toEqual([]);
   });
 
   it("takes a session's userId as the proof in !a && !b, never the session object", () => {
