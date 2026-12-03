@@ -32,6 +32,7 @@ closest existing feature and mirror it. Never invent a new top-level directory.
 | Test that runs real SQL | `tests/db/<name>.test.ts` (`npm run test:db`, `vitest.db.config.mts`; the unit run excludes the folder). Make the workspace with `throwawayWorkspace` from `tests/db/throwaway-workspace.ts` and `remove()` it in `afterAll` |
 | CI / workflows | `.github/workflows/`. The required `test-and-build` job runs `npm run check` and nothing else (`tests/check-script.test.ts`) |
 | Dev tooling script | `scripts/<name>.mjs`, plain Node ESM (`check.mjs`, `generate-icons.mjs`), wired to an npm script |
+| What a Vercel build runs, and which branches deploy | `vercel.json` (`buildCommand`, `git.deploymentEnabled`) calling `scripts/vercel-build.mjs`, which decides whether the build migrates. Both pinned by `tests/vercel-build-script.test.ts` |
 | PR description template | `.github/pull_request_template.md`. Its checklist is ENGINEERING.md §11, kept word for word |
 
 ## Rules
