@@ -11,6 +11,18 @@ import { buildReplyTo } from "@/lib/tickets";
 import { EMAIL_FROM_ADDRESS } from "@/lib/config";
 
 /**
+ * What a saved reply answers with (201). Every refusal is `{ error }`.
+ * components/mail/Thread.tsx reads `emailSent`; its tests type the answers
+ * they stand in for by this.
+ */
+export type ReplySent = {
+  ok: true;
+  message: Awaited<ReturnType<typeof addMessage>>;
+  emailSent: boolean;
+  emailWarning?: string;
+};
+
+/**
  * POST /api/tickets/:id/reply  (authed)
  * Body: { message }
  * Sends a real email from the workspace's address with a per-ticket Reply-To,
@@ -168,7 +180,7 @@ export async function POST(
       ...(emailResult.error
         ? { emailWarning: "Saved, but the email could not be sent to the customer." }
         : {}),
-    },
+    } satisfies ReplySent,
     { status: 201 },
   );
 }

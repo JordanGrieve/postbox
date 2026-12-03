@@ -94,8 +94,11 @@ export const LOCAL_DRAFT_PREFIX = "pb:draft:";
 export const LOCAL_DRAFT_TTL_DAYS = 7;
 const TTL_MS = LOCAL_DRAFT_TTL_DAYS * 24 * 60 * 60 * 1000;
 
-/** What is written. `v` lets a later shape be told apart and dropped. */
-type Kept = {
+/**
+ * What is written. `v` lets a later shape be told apart and dropped.
+ * Exported so a test that puts a kept draft in storage writes this shape.
+ */
+export type Kept = {
   v: 1;
   user: string;
   base: string | null;

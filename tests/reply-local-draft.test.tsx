@@ -5,6 +5,7 @@ import Thread from "../components/mail/Thread";
 import type { ContactCard } from "../components/mail/types";
 import type { MessageDTO, TicketDTO } from "../lib/serialize";
 import { localDraftKey, type DraftScope } from "../lib/use-local-draft";
+import type { ReplySent } from "../app/api/tickets/[id]/reply/route";
 
 /*
   The reply composer's unsent reply, kept on the device (2 Dec 2026). What
@@ -37,6 +38,10 @@ const contact = {
   firstSeenIso: null,
   ticketCount: 3,
 } satisfies ContactCard;
+
+/** The reply route's answers: a sent reply, by the field Thread reads, and a refusal. */
+const SENT = { emailSent: true } satisfies Pick<ReplySent, "emailSent">;
+type ErrorBody = { error: string };
 
 const message = (id: number, body: string) =>
   ({
@@ -150,7 +155,7 @@ describe("an unsent reply", () => {
   });
 
   it("is removed once the reply has been sent", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ emailSent: true }), { status: 201 })));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(SENT), { status: 201 })));
     show();
     fireEvent.change(box(), { target: { value: "Yes, we deliver on Saturdays." } });
     fireEvent.click(send());
@@ -231,7 +236,7 @@ describe("typing while it sends", () => {
     await vi.waitFor(() => expect(send().textContent).toContain("Sending…"));
     fireEvent.change(box(), { target: { value: "Yes, Saturdays. PS the van is blue." } });
     await act(async () => {
-      answer(new Response(JSON.stringify({ emailSent: true }), { status: 201 }));
+      answer(new Response(JSON.stringify(SENT), { status: 201 }));
     });
     await vi.waitFor(() => expect(said("status", /Reply sent/)).toBeTruthy());
     expect(box().value).toBe("PS the van is blue.");
@@ -328,13 +333,13 @@ describe("offline, then online", () => {
     // A send the route refused, before sending anything, settles nothing
     // about the first one (the review's second pass).
     const busy = "Too many replies at once — try again in a minute.";
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: busy }), { status: 429 })));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: busy } satisfies ErrorBody), { status: 429 })));
     fireEvent.click(send());
     await vi.waitFor(() => expect(said("alert", /Too many replies at once/)).toBeTruthy());
     expect(warned(), "a refused retry took the warning away").toBeTruthy();
 
     // A send that went settles it: the warning goes.
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ emailSent: true }), { status: 201 })));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(SENT), { status: 201 })));
     fireEvent.click(send());
     await vi.waitFor(() => expect(said("status", /Reply sent/)).toBeTruthy());
     expect(warned()).toBeUndefined();
@@ -391,7 +396,7 @@ describe("offline, then online", () => {
 
   it("a refusal that was not about the connection is still there when it comes back", async () => {
     const paused = "Postbox has paused sending from this workspace.";
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: paused }), { status: 403 })));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: paused } satisfies ErrorBody), { status: 403 })));
     show();
     fireEvent.change(box(), { target: { value: "Yes, Saturdays." } });
     fireEvent.click(send());

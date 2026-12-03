@@ -41,6 +41,9 @@ const contact = {
   ticketCount: 3,
 } satisfies ContactCard;
 
+/** What the reply route answers a refusal with (app/api/tickets/[id]/reply/route.ts). */
+type ErrorBody = { error: string };
+
 function showThread() {
   window.matchMedia = vi.fn().mockReturnValue({
     matches: false,
@@ -81,7 +84,7 @@ describe("a refused reply", () => {
     const message =
       "Postbox has paused sending from this workspace, so replies, newsletters and automatic emails are not going out.";
     const text = await sendAndGetError(
-      new Response(JSON.stringify({ error: message }), { status: 403 }),
+      new Response(JSON.stringify({ error: message } satisfies ErrorBody), { status: 403 }),
     );
     expect(text).toBe(message);
     expect((screen.getByLabelText("Reply to Lesley") as HTMLTextAreaElement).value).toBe("Thanks!");
@@ -91,7 +94,9 @@ describe("a refused reply", () => {
     // Refused before anything was sent: an operator's reply that could not
     // be recorded in the client's access log (lib/operator-actions.ts).
     const message = "Could not record this in the client's access log, so it has not been done. Try again.";
-    const text = await sendAndGetError(new Response(JSON.stringify({ error: message }), { status: 503 }));
+    const text = await sendAndGetError(
+      new Response(JSON.stringify({ error: message } satisfies ErrorBody), { status: 503 }),
+    );
     expect(text).toBe(message);
   });
 
