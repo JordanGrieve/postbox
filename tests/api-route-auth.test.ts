@@ -90,7 +90,10 @@ interface Guard {
   refuses: "returns" | "throws";
   /** The part of the result that says yes or no, when it is not the result itself. */
   field?: string;
-  /** An async guard that throws: unawaited, its rejection is lost and the handler carries on. */
+  /**
+   * An async guard. Unawaited, one that throws has its rejection lost, and
+   * one that returns hands back a Promise, which is always truthy.
+   */
   awaited?: true;
 }
 
@@ -99,7 +102,7 @@ const STRIPE_CONSTRUCT_EVENT: Id = "lib/stripe#stripeClient().webhooks.construct
 /** Guards that prove who is calling. Each has its own tests; this file proves they are used. */
 const GUARDS: Guard[] = [
   // A signed-in Clerk session. Every dashboard API route.
-  { id: "@clerk/nextjs/server#auth", label: "auth()", refuses: "returns", field: "userId" },
+  { id: "@clerk/nextjs/server#auth", label: "auth()", refuses: "returns", field: "userId", awaited: true },
   // The CRON_SECRET bearer token, compared in constant time. The three cron routes.
   { id: "lib/campaign-cron#authorizeCronRequest", label: "authorizeCronRequest()", refuses: "returns", field: "ok" },
   // Svix's HMAC over the raw body. The Clerk and Resend webhooks, and inbound mail.
@@ -163,10 +166,16 @@ interface PublicEntry {
     | { kind: "gated"; gate: Guard; limits: Guard[]; ungated: Id[]; unlimited: Id[]; calls: Id[] };
 }
 
-const INGEST_KEY: Guard = { id: "lib/forms#resolveIngestKey", label: "resolveIngestKey()", refuses: "returns" };
-const SIGNUP_KEY: Guard = { id: "lib/data#getWorkspaceByApiKey", label: "getWorkspaceByApiKey()", refuses: "returns" };
+const INGEST_KEY: Guard = { id: "lib/forms#resolveIngestKey", label: "resolveIngestKey()", refuses: "returns", awaited: true };
+const SIGNUP_KEY: Guard = { id: "lib/data#getWorkspaceByApiKey", label: "getWorkspaceByApiKey()", refuses: "returns", awaited: true };
 const CONFIRM_TOKEN: Guard = { id: "lib/subscribe#decodeConfirmToken", label: "decodeConfirmToken()", refuses: "returns", field: "ok" };
-const RATE_LIMIT: Guard = { id: "lib/rate-limit-store#rateLimitDurable", label: "rateLimitDurable()", refuses: "returns", field: "ok" };
+const RATE_LIMIT: Guard = {
+  id: "lib/rate-limit-store#rateLimitDurable",
+  label: "rateLimitDurable()",
+  refuses: "returns",
+  field: "ok",
+  awaited: true,
+};
 
 const PUBLIC: PublicEntry[] = [
   {
@@ -782,6 +791,14 @@ function enclosingTest(node: ts.Node): ts.IfStatement | null {
   }
 }
 
+/** `await guard()`, through parentheses and casts. */
+function awaitedAt(node: ts.Node): boolean {
+  for (let n = node; isTransparent(n.parent); n = n.parent) {
+    if (ts.isAwaitExpression(n.parent)) return true;
+  }
+  return false;
+}
+
 /** `(await auth()).userId`: the field read straight off the call, or null. */
 function fieldRead(node: ts.Node, field: string): ts.PropertyAccessExpression | null {
   let n = node;
@@ -796,15 +813,29 @@ function fieldRead(node: ts.Node, field: string): ts.PropertyAccessExpression | 
  * const userId = (await auth()).userId, or
  * const limit = opts ? await guard(a, opts) : await guard(a) when BOTH
  * branches are the same guard. `fieldTaken`: the field was read on the way,
- * so the kept value is the answer itself.
+ * so the kept value is the answer itself. `awaited`: every way to the name
+ * passes an await before any field is read, so it never holds a Promise.
  */
-function keptIn(node: ts.Node, guard: Guard, isSameGuard: (e: ts.Expression) => boolean): { decl: ts.VariableDeclaration; fieldTaken: boolean } | null {
+function keptIn(
+  node: ts.Node,
+  guard: Guard,
+  isSameGuard: (e: ts.Expression) => boolean,
+): { decl: ts.VariableDeclaration; fieldTaken: boolean; awaited: boolean } | null {
   let n = node;
   let fieldTaken = false;
+  let awaited = false;
+  // The other branch of a ?: on the way, until an await covers it too.
+  let branchUnawaited = false;
   for (;;) {
     const parent = n.parent;
-    if (ts.isVariableDeclaration(parent)) return parent.initializer === n ? { decl: parent, fieldTaken } : null;
+    if (ts.isVariableDeclaration(parent)) {
+      return parent.initializer === n ? { decl: parent, fieldTaken, awaited: awaited && !branchUnawaited } : null;
+    }
     if (isTransparent(parent)) {
+      if (ts.isAwaitExpression(parent) && !fieldTaken) {
+        awaited = true;
+        branchUnawaited = false;
+      }
       n = parent;
     } else if (ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
       // A whole result object is always truthy, so on the left it is thrown
@@ -816,6 +847,7 @@ function keptIn(node: ts.Node, guard: Guard, isSameGuard: (e: ts.Expression) => 
       parent.condition !== n &&
       isSameGuard(parent.whenTrue === n ? parent.whenFalse : parent.whenTrue)
     ) {
+      if (!ts.isAwaitExpression(strip(parent.whenTrue === n ? parent.whenFalse : parent.whenTrue))) branchUnawaited = true;
       n = parent;
     } else if (guard.field && !fieldTaken && fieldRead(n, guard.field) === parent) {
       fieldTaken = true;
@@ -891,8 +923,10 @@ function gateOf(scope: Scope, node: ts.CallExpression, line: number, guard: Guar
   }
 
   const what = guard.field ? `its ${guard.field}` : "its result";
+  const unawaited = `${where} is not awaited, so its answer is a Promise, which is always truthy`;
   const test = enclosingTest(node);
   if (test) {
+    if (guard.awaited && !awaitedAt(node)) return unawaited;
     // Tested in place: if (!verify(…)), or if (!(await auth()).userId) — never the object itself.
     const ref = guard.field ? fieldRead(node, guard.field) : node;
     if (!ref) return `${where} is tested itself, but ${what} is what says yes or no`;
@@ -907,6 +941,7 @@ function gateOf(scope: Scope, node: ts.CallExpression, line: number, guard: Guar
   if (!kept || !stmt || !ts.isVariableStatement(stmt) || !ts.isBlock(stmt.parent) || enclosingFunction(stmt) !== fn) {
     return `${where}: ${what} is neither kept nor tested`;
   }
+  if (guard.awaited && !kept.awaited) return unawaited;
   const isRef = referenceTest(ctx, kept.decl, kept.fieldTaken ? undefined : guard.field);
   if (!isRef) return `${where}: keep ${what} under its own name, then test it`;
   const block = stmt.parent;
@@ -963,7 +998,7 @@ function analyse(ctx: FileCtx, fn: ts.FunctionLikeDeclaration, guards: Map<Id, G
     const read = ts.isPropertyAccessExpression(x) ? { field: x.name.text, of: x.expression } : { field: undefined, of: x };
     const call = unwrap(read.of);
     const guard = ts.isCallExpression(call) ? guardFor(ctx, call, guards) : null;
-    return guard !== null && guard.field === read.field;
+    return guard !== null && guard.field === read.field && (!guard.awaited || awaitedAt(call));
   };
 
   const scope: Scope = { ctx, fn, guards, isProof };
@@ -1073,7 +1108,8 @@ function publicHoles(project: Project, entry: PublicEntry, handlers: Handler[]):
       else out.push(`line ${c.line}: ${c.id} runs before ${limit.label} has passed`);
     }
   }
-  if (everyLimitRefuses) {
+  // With no key check or a limit that never refuses, that is the finding; a stale allowance would only be noise.
+  if (keyGates.length > 0 && everyLimitRefuses) {
     for (const id of unlimited.filter((u) => !unlimitedUsed.has(u))) {
       out.push(`${id} no longer runs without a rate limit's yes; take it out of unlimited`);
     }
@@ -1492,7 +1528,7 @@ describe("the detector", () => {
     ]);
     expect(result.PUT).toEqual([
       "auth() at line 20: its userId is never tested before the handler goes on",
-      "auth() at line 21 is tested itself, but its userId is what says yes or no",
+      "auth() at line 21 is not awaited, so its answer is a Promise, which is always truthy",
       "line 22: lib/data#getTicket runs before any guard has passed",
     ]);
     // Two yes-or-no answers, either of which proves the caller.
@@ -1730,6 +1766,40 @@ describe("the detector", () => {
     expect(checkPublic(CONTACT, "OPTIONS", busy)).toEqual([
       'line 23: "await createTicket({})" — an inert handler calls and awaits nothing',
       'line 23: "createTicket({})" — an inert handler calls and awaits nothing',
+    ]);
+  });
+
+  it("does not count an async guard left unawaited, whose Promise is always truthy", () => {
+    const refuse = `{
+        await recordInvalidKey(id, null);
+        return json({}, { status: 401 });
+      }`;
+    const kept = `
+      const target = resolveIngestKey(id);
+      if (!target) ${refuse}`;
+    const inPlace = `
+      if (!resolveIngestKey(id)) ${refuse}`;
+    const oneBranch = `
+      const target = id.length > 8 ? await resolveIngestKey(id) : resolveIngestKey(id.slice(1));
+      if (!target) ${refuse}`;
+    const verdict = (keyCheck: string) => checkPublic(CONTACT, "POST", contact(`${keyCheck} ${limit} await createTicket({ id });`));
+    const unguarded = (line: number) => [
+      "resolveIngestKey() never decides whether the handler goes on",
+      `line ${line + 7}: lib/ingestion-log#recordIngestionFailure runs before resolveIngestKey() has passed`,
+      `line ${line + 9}: lib/data#createTicket runs before resolveIngestKey() has passed`,
+    ];
+    expect(verdict(kept)).toEqual([
+      "resolveIngestKey() at line 10 is not awaited, so its answer is a Promise, which is always truthy",
+      ...unguarded(10),
+    ]);
+    expect(verdict(inPlace)).toEqual([
+      "resolveIngestKey() at line 10 is not awaited, so its answer is a Promise, which is always truthy",
+      ...unguarded(9),
+    ]);
+    expect(verdict(oneBranch)).toEqual([
+      "resolveIngestKey() at line 10 is not awaited, so its answer is a Promise, which is always truthy",
+      "resolveIngestKey() at line 10 is not awaited, so its answer is a Promise, which is always truthy",
+      ...unguarded(10),
     ]);
   });
 
