@@ -308,6 +308,19 @@ describe("the details sheet below 1180px is a dialog", () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  it("gives its facts as a description list, each label a term and each value its definition", () => {
+    // Paragraphs until 2 Dec 2026: NVDA read four unrelated lines.
+    render(<ContactRail contact={{ ...contact, firstSeenIso: null }} state="open" onClose={vi.fn()} />);
+    const terms = screen.getAllByRole("term");
+    expect(terms.map((t) => t.textContent)).toEqual(["First got in touch", "Conversations with you"]);
+    // Each term's value is the definition beside it, inside the same list.
+    const values = terms.map((t) => t.nextElementSibling);
+    expect(values.map((v) => v?.tagName)).toEqual(["DD", "DD"]);
+    expect(values.map((v) => v?.textContent)).toEqual(["Not recorded", "2"]);
+    expect(new Set(terms.map((t) => t.closest("dl")))).toHaveProperty("size", 1);
+    expect(terms[0]!.closest("dl")).not.toBeNull();
+  });
+
   it("is a labelled complementary column, not a dialog, on a desktop", () => {
     wide = true;
     stubMatchMedia();

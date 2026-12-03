@@ -1458,6 +1458,14 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
   border-style: dashed;
   background: transparent;
 }
+/* The facts, as a description list (ContactRail.tsx, 2 Dec 2026). The two
+   facts were the card's own children; the list takes over its column and
+   gap, so they sit where they did. The reset already zeroes dd's margin. */
+.pbm-rail-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
 .pbm-rail-label {
   font-size: 0.6875rem;
   font-weight: 700;
