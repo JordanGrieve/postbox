@@ -106,13 +106,21 @@ describe("scrubText", () => {
       "jane&doe@example.com",
       "jane!doe@example.com",
       "jane#doe@example.com",
-      "jane/doe@example.com",
       "{jane}@example.com",
       "jane~doe@example.com",
-      "j*a$n?e^d`o|e@example.com",
+      "j*a$n^e`d|o@example.com",
     ]) {
       expect(scrubText(`bounced: ${address}.`), address).toBe("bounced: [email].");
     }
+  });
+
+  it("takes an address out of a URL and leaves the URL's path", () => {
+    // Not / or ?: the review of the change above found whole URLs going,
+    // and the route with them, for one address in a query.
+    expect(scrubText("GET https://postbox.help/api/campaigns/7/test?to=jane@example.com&x=1")).toBe(
+      "GET https://postbox.help/api/campaigns/7/test?[email]&x=1",
+    );
+    expect(scrubText("/newsletters/write?login_hint=jane.doe@example.com")).toBe("/newsletters/write?[email]");
   });
 
   it("leaves package versions, scoped paths and ticket routes alone", () => {
