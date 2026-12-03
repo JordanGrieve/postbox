@@ -1,0 +1,287 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import Thread from "../components/mail/Thread";
+import type { ContactCard } from "../components/mail/types";
+import type { MessageDTO, TicketDTO } from "../lib/serialize";
+import { localDraftKey, type DraftScope } from "../lib/use-local-draft";
+
+/*
+  The reply composer's unsent reply, kept on the device (2 Dec 2026). What
+  happens to it on a sent reply, a refused one, a dropped connection, and on
+  coming back to a conversation that has or has not moved on.
+*/
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  usePathname: () => "/inbox",
+}));
+vi.mock("@/lib/use-inbox-live", () => ({ useInboxLive: () => undefined }));
+
+const scope = { workspaceId: 5, userId: "user_lesleys_agent" } satisfies DraftScope;
+const KEY = localDraftKey(scope, "reply:7");
+
+const ticket = {
+  id: 7,
+  customerName: "Lesley Calder",
+  customerEmail: "lesley@example.com",
+  subject: "Website contact form",
+  status: "open",
+  source: "contact_form",
+  orderId: null,
+} satisfies Partial<TicketDTO> as TicketDTO;
+
+const contact = {
+  name: "Lesley Calder",
+  email: "lesley@example.com",
+  firstSeenIso: null,
+  ticketCount: 3,
+} satisfies ContactCard;
+
+const message = (id: number, body: string) =>
+  ({
+    id,
+    direction: "inbound",
+    body,
+    sentAtIso: "2026-12-02T09:12:00.000Z",
+    deliveryStatus: null,
+  }) satisfies MessageDTO;
+
+const FIRST = message(41, "Do you deliver on Saturdays?");
+const SECOND = message(42, "Actually, Sunday works too.");
+
+let online = true;
+
+/* The two browser APIs Thread and the shared Modal reach for, stood in and
+   put back after each test: happy-dom's matchMedia and <dialog> fall short. */
+const realMatchMedia = window.matchMedia;
+const realShowModal = HTMLDialogElement.prototype.showModal;
+const realClose = HTMLDialogElement.prototype.close;
+const narrow = {
+  matches: false,
+  media: "(min-width: 1181px)",
+  onchange: null,
+  addEventListener: () => {},
+  removeEventListener: () => {},
+  addListener: () => {},
+  removeListener: () => {},
+  dispatchEvent: () => false,
+} satisfies MediaQueryList;
+
+function thread(messages: MessageDTO[]) {
+  return (
+    <Thread
+      ticket={ticket}
+      messages={messages}
+      fromAddress="Open Door Bakery <replies@postbox.help>"
+      contact={contact}
+      notes={[]}
+      addNote={vi.fn()}
+      deleteNote={vi.fn()}
+      backHref="/inbox"
+      draftScope={scope}
+    />
+  );
+}
+
+function show(messages: MessageDTO[] = [FIRST]) {
+  return render(thread(messages));
+}
+
+/** Press the Discard button, then answer the confirmation it opens. */
+function discard(answer: "Discard" | "Cancel") {
+  fireEvent.click(screen.getByRole("button", { name: "Discard my unsent reply" }));
+  const dialog = screen.getByRole("dialog", { name: "Discard your unsent reply?" });
+  fireEvent.click(within(dialog).getByRole("button", { name: answer }));
+}
+
+function keepReply(text: string, base: string) {
+  window.localStorage.setItem(
+    KEY,
+    JSON.stringify({ v: 1, user: scope.userId, base, savedAt: Date.now() - 60_000, value: text }),
+  );
+}
+
+const kept = (): { value: string; base: string | null } | null => {
+  const raw = window.localStorage.getItem(KEY);
+  return raw === null ? null : JSON.parse(raw);
+};
+const box = () => screen.getByLabelText("Reply to Lesley") as HTMLTextAreaElement;
+const send = () => screen.getByRole("button", { name: /Send/ });
+const said = (role: "status" | "alert", pattern: RegExp) =>
+  screen.getAllByRole(role).find((r) => pattern.test(r.textContent ?? ""));
+
+beforeEach(() => {
+  online = true;
+  Object.defineProperty(window.navigator, "onLine", { configurable: true, get: () => online });
+  window.matchMedia = () => narrow;
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+    this.setAttribute("open", "");
+  };
+  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+    this.removeAttribute("open");
+    this.dispatchEvent(new Event("close"));
+  };
+  window.localStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  window.matchMedia = realMatchMedia;
+  HTMLDialogElement.prototype.showModal = realShowModal;
+  HTMLDialogElement.prototype.close = realClose;
+  window.localStorage.clear();
+});
+
+describe("an unsent reply", () => {
+  it("is kept on this device as it is written, against the newest message", () => {
+    show();
+    fireEvent.change(box(), { target: { value: "Yes, we deliver on Saturdays." } });
+    expect(kept()).toMatchObject({ value: "Yes, we deliver on Saturdays.", base: "41" });
+  });
+
+  it("comes back after a reload, and says so", () => {
+    keepReply("Yes, we deliver on Saturdays.", "41");
+    show();
+    expect(box().value).toBe("Yes, we deliver on Saturdays.");
+    expect(said("status", /unsent reply .* is back in the box/)).toBeTruthy();
+    expect(send().getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it("is removed once the reply has been sent", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ emailSent: true }), { status: 201 })));
+    show();
+    fireEvent.change(box(), { target: { value: "Yes, we deliver on Saturdays." } });
+    fireEvent.click(send());
+    await vi.waitFor(() => expect(said("status", /Reply sent/)).toBeTruthy());
+    expect(kept()).toBeNull();
+  });
+
+  it("is kept when the server refuses or fails", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("Bad gateway", { status: 502 })));
+    show();
+    fireEvent.change(box(), { target: { value: "Yes, we deliver on Saturdays." } });
+    fireEvent.click(send());
+    await vi.waitFor(() => expect(said("alert", /Couldn't send your reply/)).toBeTruthy());
+    expect(kept()?.value).toBe("Yes, we deliver on Saturdays.");
+  });
+});
+
+describe("a conversation that moved on while the reply sat here", () => {
+  it("is not put back unasked, and the box waits for the answer", () => {
+    keepReply("Yes, Saturdays.", "41");
+    show([FIRST, SECOND]);
+    expect(box().value).toBe("");
+    expect(box().readOnly).toBe(true);
+    expect(send().getAttribute("aria-disabled")).toBe("true");
+    const question = screen.getByRole("group", { name: /written before the newest message/ });
+    expect(question.textContent).toContain("Yes, Saturdays.");
+  });
+
+  it("Put my reply back puts it back", () => {
+    keepReply("Yes, Saturdays.", "41");
+    show([FIRST, SECOND]);
+    fireEvent.click(screen.getByRole("button", { name: "Put my reply back" }));
+    expect(box().value).toBe("Yes, Saturdays.");
+    expect(box().readOnly).toBe(false);
+    expect(screen.queryByRole("group", { name: /newest message/ })).toBeNull();
+    // Now kept against what the person has seen.
+    expect(kept()).toMatchObject({ value: "Yes, Saturdays.", base: "42" });
+  });
+
+  it("Discard my unsent reply asks first, and Cancel keeps it", () => {
+    keepReply("Yes, Saturdays.", "41");
+    show([FIRST, SECOND]);
+    discard("Cancel");
+    expect(kept()?.value).toBe("Yes, Saturdays.");
+    expect(screen.getByRole("button", { name: "Put my reply back" })).toBeTruthy();
+  });
+
+  it("Discard, confirmed, throws it away and puts the keyboard in the box", async () => {
+    keepReply("Yes, Saturdays.", "41");
+    show([FIRST, SECOND]);
+    discard("Discard");
+    expect(box().value).toBe("");
+    expect(box().readOnly).toBe(false);
+    expect(kept()).toBeNull();
+    // The buttons are gone; focus is not left on <body>.
+    await vi.waitFor(() => expect(document.activeElement).toBe(box()));
+  });
+
+  it("a new message arriving does not re-date a reply nobody touched", () => {
+    const { rerender } = show([FIRST]);
+    fireEvent.change(box(), { target: { value: "Yes, Saturdays." } });
+    expect(kept()?.base).toBe("41");
+    // The customer writes again while the reply sits there untouched…
+    rerender(thread([FIRST, SECOND]));
+    // …so it is still a reply to 41, and coming back would ask.
+    expect(kept()?.base).toBe("41");
+  });
+});
+
+describe("typing while it sends", () => {
+  it("keeps what was added, without the part that went, and says it is unsent", async () => {
+    let answer!: (r: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((r) => (answer = r))));
+    show();
+    fireEvent.change(box(), { target: { value: "Yes, Saturdays." } });
+    fireEvent.click(send());
+    await vi.waitFor(() => expect(send().textContent).toContain("Sending…"));
+    fireEvent.change(box(), { target: { value: "Yes, Saturdays. PS the van is blue." } });
+    await act(async () => {
+      answer(new Response(JSON.stringify({ emailSent: true }), { status: 201 }));
+    });
+    await vi.waitFor(() => expect(said("status", /Reply sent/)).toBeTruthy());
+    expect(box().value).toBe("PS the van is blue.");
+    expect(said("status", /typed while it sent, and hasn’t been sent/)).toBeTruthy();
+    expect(kept()?.value).toBe("PS the van is blue.");
+  });
+});
+
+describe("offline, then online", () => {
+  it("says it is offline, refuses in words that fit, and clears that when it is back", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      throw new TypeError("Failed to fetch");
+    }));
+    show();
+    fireEvent.change(box(), { target: { value: "Yes, Saturdays." } });
+    online = false;
+    act(() => {
+      window.dispatchEvent(new Event("offline"));
+    });
+    expect(said("status", /You’re offline\. What you write here is kept on this device/)).toBeTruthy();
+
+    fireEvent.click(send());
+    await vi.waitFor(() => expect(said("alert", /You’re offline, so your reply hasn’t been sent/)).toBeTruthy());
+    expect(box().value).toBe("Yes, Saturdays.");
+    expect(kept()?.value).toBe("Yes, Saturdays.");
+
+    online = true;
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+    expect(said("alert", /offline/)).toBeUndefined();
+    expect(said("status", /back online\. Your reply is ready to send/)).toBeTruthy();
+    // Nothing went out by itself: one attempt, the one that was pressed.
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+  });
+
+  it("a refusal that was not about the connection is still there when it comes back", async () => {
+    const paused = "Postbox has paused sending from this workspace.";
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: paused }), { status: 403 })));
+    show();
+    fireEvent.change(box(), { target: { value: "Yes, Saturdays." } });
+    fireEvent.click(send());
+    await vi.waitFor(() => expect(said("alert", /paused sending/)).toBeTruthy());
+    online = false;
+    act(() => {
+      window.dispatchEvent(new Event("offline"));
+    });
+    online = true;
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+    expect(said("alert", /paused sending/)).toBeTruthy();
+  });
+});
