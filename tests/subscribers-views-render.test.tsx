@@ -205,6 +205,7 @@ function page(title: string, body: string) {
 <link rel="stylesheet" href="./mail.css">
 <link rel="stylesheet" href="./subscribers.css">
 <link rel="stylesheet" href="./newsletter.css">
+<link rel="stylesheet" href="./skeleton.css">
 </head><body><div class="pb-shell pbm"><div class="pbm-page pb-scroll">${body}</div></div>
 <script src="./audit.js"></script></body></html>`;
 }
@@ -302,7 +303,12 @@ describe("the subscribers screen renders", () => {
   it("writes the browser harness when asked", async () => {
     if (!OUT) return;
     mkdirSync(OUT, { recursive: true });
-    for (const src of ["app/globals.css", "app/mail.css", "app/subscribers.css", "app/newsletter.css"]) {
+    /*
+      skeleton.css since 2 Dec 2026: this file renders both import skeletons,
+      and /newsletters and its import routes load the sheet through their
+      loading.tsx in the product (tests/harness-stylesheets.test.ts).
+    */
+    for (const src of ["app/globals.css", "app/mail.css", "app/subscribers.css", "app/newsletter.css", "app/skeleton.css"]) {
       copyFileSync(join(process.cwd(), src), join(OUT, src.split("/").pop()!));
     }
     copyFileSync(join(process.cwd(), "tests/audit-probes.js"), join(OUT, "audit.js"));
@@ -428,7 +434,7 @@ describe("the import screen renders", () => {
   it("writes the browser harness when asked", async () => {
     if (!OUT) return;
     mkdirSync(OUT, { recursive: true });
-    for (const src of ["app/globals.css", "app/mail.css", "app/subscribers.css", "app/newsletter.css", "app/settings.css"]) {
+    for (const src of ["app/globals.css", "app/mail.css", "app/subscribers.css", "app/newsletter.css", "app/settings.css", "app/skeleton.css"]) {
       copyFileSync(join(process.cwd(), src), join(OUT, src.split("/").pop()!));
     }
     copyFileSync(join(process.cwd(), "tests/audit-probes.js"), join(OUT, "audit.js"));
@@ -525,7 +531,7 @@ describe("the past-newsletters import renders", () => {
   it("writes the browser harness when asked", async () => {
     if (!OUT) return;
     mkdirSync(OUT, { recursive: true });
-    for (const src of ["app/globals.css", "app/mail.css", "app/subscribers.css", "app/newsletter.css", "app/settings.css"]) {
+    for (const src of ["app/globals.css", "app/mail.css", "app/subscribers.css", "app/newsletter.css", "app/settings.css", "app/skeleton.css"]) {
       copyFileSync(join(process.cwd(), src), join(OUT, src.split("/").pop()!));
     }
     copyFileSync(join(process.cwd(), "tests/audit-probes.js"), join(OUT, "audit.js"));
