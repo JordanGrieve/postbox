@@ -109,9 +109,10 @@ export default function Thread({
   /**
    * "We couldn't tell whether your reply was sent": a send with no answer
    * may still have reached the customer. Its own state, said in the error
-   * region beside any other error, so nothing but another send replaces it
-   * (a reconnect, a notice and a failed Mark as done all did; CodeRabbit and
-   * the branch's review on #56).
+   * region beside any other error, so nothing but a send that goes clears it
+   * (a reconnect, a notice, a failed Mark as done and a send the route
+   * refused all did; CodeRabbit and the branch's review on #56). Another
+   * send with no answer says it again.
    */
   const [unsure, setUnsure] = useState<string | null>(null);
   /** What the error region says: a failure, then that warning. */
@@ -314,7 +315,6 @@ export default function Thread({
     if (!message || sending || busy || deciding) return;
     setSending(true);
     setError(null);
-    setUnsure(null);
     setNotice(null);
     setFailedOffline(false);
     /*
@@ -372,6 +372,8 @@ export default function Thread({
       else setUnsure("We couldn’t tell whether your reply was sent. Check the conversation for it before sending again.");
       return;
     }
+    // A reply went, so the person has settled what the last one did.
+    setUnsure(null);
     // Sent. The box empties, and that is what removes the kept copy — except
     // for anything typed while it went, which was emptied too until the
     // 2 Dec review. A PS added after the sent text stays, without the part

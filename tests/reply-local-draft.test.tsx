@@ -325,7 +325,15 @@ describe("offline, then online", () => {
     expect(said("alert", /Couldn't mark this as done\./)).toBeTruthy();
     expect(warned(), "a failed Mark as done took the warning away").toBeTruthy();
 
-    // Another attempt is the person deciding: the warning goes with it.
+    // A send the route refused, before sending anything, settles nothing
+    // about the first one (the review's second pass).
+    const busy = "Too many replies at once — try again in a minute.";
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: busy }), { status: 429 })));
+    fireEvent.click(send());
+    await vi.waitFor(() => expect(said("alert", /Too many replies at once/)).toBeTruthy());
+    expect(warned(), "a refused retry took the warning away").toBeTruthy();
+
+    // A send that went settles it: the warning goes.
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ emailSent: true }), { status: 201 })));
     fireEvent.click(send());
     await vi.waitFor(() => expect(said("status", /Reply sent/)).toBeTruthy());
