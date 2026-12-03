@@ -89,7 +89,8 @@ The harness cannot run a gesture, a drag, or a hit test against a fixed
 element painted over it (the impersonation pill once covered Save draft).
 
 1. Open the dev server (`npm run dev`, which needs `.env.local` on the dev
-   branch) or the PR's Vercel preview.
+   branch or the Docker database). Feature branches get no Vercel preview;
+   once the PR merges into `staging`, use it again on the staging URL.
 2. At phone width, touch what a thumb would touch.
 3. Tab through the changed screen: every control should be reachable,
    operable and escapable.
