@@ -115,8 +115,13 @@ export default function Thread({
    * send with no answer says it again.
    */
   const [unsure, setUnsure] = useState<string | null>(null);
-  /** What the error region says: a failure, then that warning. */
-  const alertText = [error, unsure].filter((part) => part !== null).join(" ") || null;
+  /**
+   * What the error region says: a failure, then that warning. When both end
+   * by saying to keep the page open, it is said once, at the end.
+   */
+  const failure =
+    error?.endsWith(KEEP_OPEN) && unsure?.endsWith(KEEP_OPEN) ? error.slice(0, -KEEP_OPEN.length) : error;
+  const alertText = [failure, unsure].filter((part) => part !== null).join(" ") || null;
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const transcriptRef = useRef<HTMLElement>(null);
@@ -159,7 +164,9 @@ export default function Thread({
       if (failedOffline) {
         setFailedOffline(false);
         setUnsure(
-          "You’re back online. We couldn’t tell whether your reply was sent. Check the conversation for it before sending again.",
+          `You’re back online. We couldn’t tell whether your reply was sent. Check the conversation for it before sending again.${
+            keepingRef.current ? "" : KEEP_OPEN
+          }`,
         );
         return;
       }
@@ -356,20 +363,34 @@ export default function Thread({
         and the reply route has no duplicate guard: "it hasn't been sent"
         would invite a second email to the customer (release review,
         3 Dec 2026). So with no answer it says it cannot tell, and to look
-        first. A refusal is the server's own answer, and stands as it is.
+        first. A refusal is the server's own answer, and is never replaced.
       */
+      // Read at the moment it failed, not from the render that started it.
+      // With nothing kept on the device a reload loses the reply, whatever
+      // the failure, so every one says to keep the page open. Above all the
+      // 401 that signing out in another tab answers the send with: that
+      // sign-out is the likeliest way to have nothing kept (3 Dec 2026).
+      const keeping = keepingRef.current;
       if (refusal === null && !navigator.onLine) {
-        // Read at the moment it failed, not from the render that started it.
         setFailedOffline(true);
         setUnsure(
-          keepingRef.current
+          keeping
             ? "You’re offline, so we couldn’t tell whether your reply was sent. It’s kept on this device. When you’re back online, check the conversation for it before sending again."
-            : "You’re offline, so we couldn’t tell whether your reply was sent. When you’re back online, check the conversation for it before sending again.",
+            : `You’re offline, so we couldn’t tell whether your reply was sent. When you’re back online, check the conversation for it before sending again.${KEEP_OPEN}`,
         );
         return;
       }
-      if (refusal !== null) setError(refusal);
-      else setUnsure("We couldn’t tell whether your reply was sent. Check the conversation for it before sending again.");
+      if (refusal !== null) {
+        // Ended as a sentence so another can follow it: the route's own
+        // "Unauthorized" has no full stop.
+        setError(keeping ? refusal : `${/[.!?]$/.test(refusal) ? refusal : `${refusal}.`}${KEEP_OPEN}`);
+      } else {
+        setUnsure(
+          `We couldn’t tell whether your reply was sent. Check the conversation for it before sending again.${
+            keeping ? "" : KEEP_OPEN
+          }`,
+        );
+      }
       return;
     }
     // A reply went, so the person has settled what the last one did.
@@ -639,6 +660,12 @@ export default function Thread({
     </>
   );
 }
+
+/**
+ * Ends every failed send when the reply is not kept on this device, where a
+ * reload would lose it (CodeRabbit on #56).
+ */
+const KEEP_OPEN = " Keep this page open.";
 
 /** A kept reply is text; anything else in storage is not one of ours. */
 function parseReplyDraft(stored: unknown): string | null {

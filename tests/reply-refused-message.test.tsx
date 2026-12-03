@@ -44,6 +44,13 @@ const contact = {
 /** What the reply route answers a refusal with (app/api/tickets/[id]/reply/route.ts). */
 type ErrorBody = { error: string };
 
+/*
+  No draftScope here, so nothing is kept on the device and every failure ends
+  by saying to keep the page open (tests/reply-local-draft.test.tsx has both
+  arms).
+*/
+const KEEP_OPEN = " Keep this page open.";
+
 function showThread() {
   window.matchMedia = vi.fn().mockReturnValue({
     matches: false,
@@ -86,7 +93,7 @@ describe("a refused reply", () => {
     const text = await sendAndGetError(
       new Response(JSON.stringify({ error: message } satisfies ErrorBody), { status: 403 }),
     );
-    expect(text).toBe(message);
+    expect(text).toBe(`${message}${KEEP_OPEN}`);
     expect((screen.getByLabelText("Reply to Lesley") as HTMLTextAreaElement).value).toBe("Thanks!");
   });
 
@@ -97,12 +104,12 @@ describe("a refused reply", () => {
     const text = await sendAndGetError(
       new Response(JSON.stringify({ error: message } satisfies ErrorBody), { status: 503 }),
     );
-    expect(text).toBe(message);
+    expect(text).toBe(`${message}${KEEP_OPEN}`);
   });
 
   it("falls back to the general message for a refusal that gave no reason", async () => {
     const text = await sendAndGetError(new Response("Payload too large", { status: 413 }));
-    expect(text).toBe("Couldn't send your reply. Please try again.");
+    expect(text).toBe(`Couldn't send your reply. Please try again.${KEEP_OPEN}`);
   });
 
   /*
@@ -119,7 +126,7 @@ describe("a refused reply", () => {
     ]) {
       const text = await sendAndGetError(response);
       expect(text, String(response.status)).toBe(
-        "We couldn’t tell whether your reply was sent. Check the conversation for it before sending again.",
+        `We couldn’t tell whether your reply was sent. Check the conversation for it before sending again.${KEEP_OPEN}`,
       );
       expect((screen.getByLabelText("Reply to Lesley") as HTMLTextAreaElement).value).toBe("Thanks!");
       cleanup();

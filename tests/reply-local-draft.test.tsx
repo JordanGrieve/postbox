@@ -412,3 +412,131 @@ describe("offline, then online", () => {
     expect(said("alert", /paused sending/)).toBeTruthy();
   });
 });
+
+/*
+  CodeRabbit on #56: with nowhere to keep it (signed out in another tab), a
+  failed send never said that a reload would lose the reply. Signing out
+  answers the send with a 401, which said only "Unauthorized".
+*/
+describe("a failed send", () => {
+  const noAnswer = () => {
+    throw new TypeError("Failed to fetch");
+  };
+  const unsure = "We couldn’t tell whether your reply was sent\\. Check the conversation for it before sending again\\.";
+  const failedSends: { what: string; offline: boolean; answer: () => Response; kept: RegExp; unkept: RegExp }[] = [
+    {
+      what: "no answer",
+      offline: false,
+      answer: noAnswer,
+      kept: new RegExp(`^${unsure}$`),
+      unkept: new RegExp(`^${unsure} Keep this page open\\.$`),
+    },
+    {
+      what: "no answer, offline",
+      offline: true,
+      answer: noAnswer,
+      kept: /^You’re offline, so we couldn’t tell whether your reply was sent\. It’s kept on this device\. When you’re back online, check the conversation for it before sending again\.$/,
+      unkept: /^You’re offline, so we couldn’t tell whether your reply was sent\. When you’re back online, check the conversation for it before sending again\. Keep this page open\.$/,
+    },
+    {
+      what: "a 500 page",
+      offline: false,
+      answer: () => new Response("<html>Internal error</html>", { status: 500 }),
+      kept: new RegExp(`^${unsure}$`),
+      unkept: new RegExp(`^${unsure} Keep this page open\\.$`),
+    },
+    {
+      // What app/api/tickets/[id]/reply/route.ts answers once the session is gone.
+      what: "a 401",
+      offline: false,
+      answer: () => new Response(JSON.stringify({ error: "Unauthorized" } satisfies ErrorBody), { status: 401 }),
+      kept: /^Unauthorized$/,
+      unkept: /^Unauthorized\. Keep this page open\.$/,
+    },
+  ];
+
+  /** Sends "Yes, Saturdays." and gets `answer`; returns what the alert says. */
+  async function failSend(
+    answer: () => Response,
+    { signOutElsewhere, offline }: { signOutElsewhere: boolean; offline: boolean },
+  ): Promise<string> {
+    vi.stubGlobal("fetch", vi.fn(async () => answer()));
+    show();
+    fireEvent.change(box(), { target: { value: "Yes, Saturdays." } });
+    if (signOutElsewhere) {
+      act(() => {
+        window.dispatchEvent(new StorageEvent("storage", { key: "pb:drafts-cleared", newValue: String(Date.now()) }));
+      });
+    }
+    expect(kept() === null, "kept on the device").toBe(signOutElsewhere);
+    if (offline) {
+      online = false;
+      act(() => {
+        window.dispatchEvent(new Event("offline"));
+      });
+    }
+    await act(async () => {
+      fireEvent.click(send());
+    });
+    const alert = await vi.waitFor(() => {
+      const found = said("alert", /tell whether|Unauthorized/);
+      expect(found).toBeTruthy();
+      return found;
+    });
+    expect(box().value).toBe("Yes, Saturdays.");
+    return alert?.textContent ?? "";
+  }
+
+  function reset() {
+    cleanup();
+    window.localStorage.clear();
+    online = true;
+  }
+
+  it("with nowhere to keep the reply, says to keep the page open", async () => {
+    for (const { what, offline, answer, unkept } of failedSends) {
+      expect(await failSend(answer, { signOutElsewhere: true, offline }), what).toMatch(unkept);
+      reset();
+    }
+  });
+
+  it("while the reply is kept, says what it said before", async () => {
+    for (const { what, offline, answer, kept: says } of failedSends) {
+      expect(await failSend(answer, { signOutElsewhere: false, offline }), what).toMatch(says);
+      reset();
+    }
+  });
+
+  it("still says to keep the page open once it is back online, only when nothing is kept", async () => {
+    const back = "You’re back online\\. We couldn’t tell whether your reply was sent\\. Check the conversation for it before sending again\\.";
+    for (const [signOutElsewhere, says] of [
+      [true, new RegExp(`^${back} Keep this page open\\.$`)],
+      [false, new RegExp(`^${back}$`)],
+    ] as const) {
+      await failSend(noAnswer, { signOutElsewhere, offline: true });
+      online = true;
+      act(() => {
+        window.dispatchEvent(new Event("online"));
+      });
+      expect(said("alert", /back online/)?.textContent, String(signOutElsewhere)).toMatch(says);
+      reset();
+    }
+  });
+
+  it("says it once when a refusal follows a send it could not tell about", async () => {
+    await failSend(noAnswer, { signOutElsewhere: true, offline: false });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ error: "Unauthorized" } satisfies ErrorBody), { status: 401 })),
+    );
+    await act(async () => {
+      fireEvent.click(send());
+    });
+    const alert = await vi.waitFor(() => {
+      const found = said("alert", /Unauthorized/);
+      expect(found).toBeTruthy();
+      return found;
+    });
+    expect(alert?.textContent).toMatch(new RegExp(`^Unauthorized\\. ${unsure} Keep this page open\\.$`));
+  });
+});
