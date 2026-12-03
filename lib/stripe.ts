@@ -29,7 +29,7 @@ export function stripeClient(): Stripe | null {
       // Pinned. An unpinned version means Stripe can change the shape of a
       // webhook payload under a running deployment, and the first anybody
       // knows is a subscription that silently stops being renewed.
-      apiVersion: "2026-07-29.dahlia",
+      apiVersion: "2026-08-26.dahlia",
       typescript: true,
     });
   }
