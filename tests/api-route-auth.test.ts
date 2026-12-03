@@ -57,6 +57,11 @@ import ts from "typescript";
  * ?? before a method is called on it, or a function passed by reference
  * (.then(work)) rather than called.
  *
+ * A PUBLIC entry's rate limit may sit inside an if or a loop, because the
+ * real routes check one bucket per loop pass and skip the IP bucket when
+ * there is no IP. What follows counts as limited, so a condition that skips
+ * the limit for everyone, or a loop over no buckets, is not reported.
+ *
  * It proves authentication — a signed-in caller, a valid signature or the
  * cron secret — not tenancy, which tests/tenancy-invariants.test.ts and
  * review cover.
@@ -148,12 +153,14 @@ interface PublicEntry {
     | { kind: "inert" }
     /**
      * Gated by a key or token instead of a session. Each of `limits` must be
-     * called by the handler itself and refuse when it says no. `ungated` is
-     * everything allowed to run before the gate passes ("#name" is a function
-     * in the route file, and what IT calls must be allowed too). Each of
-     * `calls` must be called by the handler itself.
+     * called by the handler itself and refuse when it says no, before any of
+     * the work the key protects. `ungated` is everything allowed to run
+     * before the gate passes ("#name" is a function in the route file, and
+     * what IT calls must be allowed too). `unlimited` is the work allowed to
+     * run once the key has passed but without a limit's yes: recording the
+     * limit's own refusal. Each of `calls` must be called by the handler itself.
      */
-    | { kind: "gated"; gate: Guard; limits: Guard[]; ungated: Id[]; calls: Id[] };
+    | { kind: "gated"; gate: Guard; limits: Guard[]; ungated: Id[]; unlimited: Id[]; calls: Id[] };
 }
 
 const INGEST_KEY: Guard = { id: "lib/forms#resolveIngestKey", label: "resolveIngestKey()", refuses: "returns" };
@@ -177,6 +184,7 @@ const PUBLIC: PublicEntry[] = [
       gate: INGEST_KEY,
       limits: [RATE_LIMIT],
       ungated: ["lib/ingestion-log#recordInvalidKey"],
+      unlimited: ["lib/ingestion-log#recordIngestionFailure"],
       calls: ["lib/ingestion-log#recordInvalidKey"],
     },
   },
@@ -195,6 +203,7 @@ const PUBLIC: PublicEntry[] = [
       gate: SIGNUP_KEY,
       limits: [RATE_LIMIT],
       ungated: ["lib/ingestion-log#recordInvalidKey"],
+      unlimited: ["lib/ingestion-log#recordIngestionFailure"],
       calls: ["lib/ingestion-log#recordInvalidKey"],
     },
   },
@@ -208,6 +217,7 @@ const PUBLIC: PublicEntry[] = [
       limits: [RATE_LIMIT],
       // redirect() builds its Location from APP_URL.
       ungated: ["#readFields", "#redirect", "lib/config#APP_URL", "lib/subscribe-store#resolveSigningSecret"],
+      unlimited: [],
       calls: [],
     },
   },
@@ -629,6 +639,13 @@ interface Gate {
    * then is every normal finish of the function one that passed the guard.
    */
   toEnd: boolean;
+  /**
+   * As ranges, but carried on past any if or loop around the check, so it
+   * also covers code that runs when the check was never reached. Only a rate
+   * limit is read this way: the real routes check one bucket per loop pass,
+   * and skip the IP bucket when there is no IP.
+   */
+  pastBranches: Array<[number, number]>;
 }
 
 function enclosingFunction(node: ts.Node): ts.Node | undefined {
@@ -658,18 +675,28 @@ function exits(stmt: ts.Statement): "return" | "throw" | null {
  * The code after `stmt` in its block, and past an enclosing try only when its
  * catch also leaves: a catch that carries on would run what follows with no
  * guard passed. `toEnd`: the walk reached the function's own body (Gate.toEnd).
+ * `pastBranches`: carry on past an enclosing if or loop too (Gate.pastBranches).
  */
-function rangesAfter(stmt: ts.Statement, fn: ts.FunctionLikeDeclaration): Pick<Gate, "ranges" | "toEnd"> {
+function rangesAfter(stmt: ts.Statement, fn: ts.FunctionLikeDeclaration, pastBranches = false): Pick<Gate, "ranges" | "toEnd"> {
+  const isBranch = (n: ts.Node) => pastBranches && (ts.isIfStatement(n) || ts.isIterationStatement(n, false));
   const ranges: Array<[number, number]> = [];
   let current: ts.Node = stmt;
   for (;;) {
-    const block = current.parent;
+    let block = current.parent;
+    // An unbraced branch: if (ip) if (!limit.ok) return …
+    while (isBranch(block)) {
+      current = block;
+      block = current.parent;
+    }
     if (!ts.isBlock(block)) break;
     const rest = block.statements.slice(block.statements.findIndex((s) => s === current) + 1);
     if (rest.length > 0) ranges.push([rest[0].getStart(), rest[rest.length - 1].end]);
     if (block === fn.body) return { ranges, toEnd: true };
     const holder = block.parent;
-    if (ts.isTryStatement(holder) && holder.tryBlock === block && (!holder.catchClause || exits(holder.catchClause.block))) {
+    if (
+      (ts.isTryStatement(holder) && holder.tryBlock === block && (!holder.catchClause || exits(holder.catchClause.block))) ||
+      isBranch(holder)
+    ) {
       current = holder;
       continue;
     }
@@ -731,13 +758,15 @@ function gateFromTest(scope: Scope, guard: Guard, at: number, test: ts.IfStateme
   const polarity = polarityOf(ref, test.expression, scope.isProof);
   if (polarity === "negative") {
     const exit = exits(test.thenStatement);
-    const { ranges, toEnd } = rangesAfter(test, scope.fn);
     // The else branch, if any, runs only once the test has passed, like what follows.
-    if (test.elseStatement) ranges.push(rangeOf(test.elseStatement));
-    return exit ? { guard, at, ranges, refusal: exit, toEnd } : null;
+    const elseRange = test.elseStatement ? [rangeOf(test.elseStatement)] : [];
+    const { ranges, toEnd } = rangesAfter(test, scope.fn);
+    const pastBranches = [...rangesAfter(test, scope.fn, true).ranges, ...elseRange];
+    return exit ? { guard, at, ranges: [...ranges, ...elseRange], refusal: exit, toEnd, pastBranches } : null;
   }
   if (polarity === "positive") {
-    return { guard, at, ranges: [rangeOf(test.thenStatement)], refusal: "skip", toEnd: false };
+    const then = [rangeOf(test.thenStatement)];
+    return { guard, at, ranges: then, refusal: "skip", toEnd: false, pastBranches: then };
   }
   return null;
 }
@@ -858,7 +887,7 @@ function gateOf(scope: Scope, node: ts.CallExpression, line: number, guard: Guar
     if (!stmt || enclosingFunction(stmt) !== fn) {
       return `${where} is not ${guard.awaited ? "awaited as " : ""}a statement of its own, so its throw can be caught or lost`;
     }
-    return { guard, at, ...rangesAfter(stmt, fn), refusal: "throw" };
+    return { guard, at, ...rangesAfter(stmt, fn), refusal: "throw", pastBranches: rangesAfter(stmt, fn, true).ranges };
   }
 
   const what = guard.field ? `its ${guard.field}` : "its result";
@@ -1013,7 +1042,7 @@ function publicHoles(project: Project, entry: PublicEntry, handlers: Handler[]):
       .map((n) => `line ${lineOf(ctx, n)}: "${n.getText().slice(0, 50)}" — an inert handler calls and awaits nothing`);
   }
 
-  const { gate, limits, ungated, calls } = entry.safety;
+  const { gate, limits, ungated, unlimited, calls } = entry.safety;
   const local = (id: Id) => (id.startsWith("#") ? `${ctx.module}${id}` : id);
   const allowed = new Set(ungated.map(local));
   const a = analyse(ctx, fn, new Map([gate, ...limits].map((g) => [g.id, g])), false);
@@ -1022,8 +1051,30 @@ function publicHoles(project: Project, entry: PublicEntry, handlers: Handler[]):
 
   const keyGates = a.gates.filter((g) => g.guard.id === gate.id);
   if (keyGates.length === 0) out.push(...failuresOf(gate), `${gate.label} never decides whether the handler goes on`);
+
+  // A limit that refuses only around something else (if (limit.ok) return …)
+  // refuses nobody the work cares about: what the key protects must wait for
+  // the limit as well. Past an if or a loop around it, as the real routes are.
+  const unlimitedUsed = new Set<Id>();
+  let everyLimitRefuses = true;
   for (const limit of limits) {
-    if (!a.gates.some((g) => g.guard.id === limit.id)) out.push(...failuresOf(limit), `${limit.label} never refuses anyone`);
+    const limitGates = a.gates.filter((g) => g.guard.id === limit.id);
+    if (limitGates.length === 0) {
+      out.push(...failuresOf(limit), `${limit.label} never refuses anyone`);
+      everyLimitRefuses = false;
+      continue;
+    }
+    const cover = limitGates.map((g) => ({ ...g, ranges: g.pastBranches }));
+    for (const c of a.calls) {
+      if (c.kind !== "work" || !inside(keyGates, c.node) || inside(cover, c.node)) continue;
+      if (unlimited.includes(c.id)) unlimitedUsed.add(c.id);
+      else out.push(`line ${c.line}: ${c.id} runs before ${limit.label} has passed`);
+    }
+  }
+  if (everyLimitRefuses) {
+    for (const id of unlimited.filter((u) => !unlimitedUsed.has(u))) {
+      out.push(`${id} no longer runs without a rate limit's yes; take it out of unlimited`);
+    }
   }
 
   // Work before the key or token passes: only what the entry allows, and what its local helpers call.
@@ -1139,7 +1190,7 @@ describe("the guards it accepts are real", () => {
       ...GUARDS.map((g) => g.id),
       ...PUBLIC.flatMap((p) =>
         p.safety.kind === "gated"
-          ? [p.safety.gate.id, ...p.safety.limits.map((g) => g.id), ...p.safety.calls, ...p.safety.ungated]
+          ? [p.safety.gate.id, ...p.safety.limits.map((g) => g.id), ...p.safety.calls, ...p.safety.ungated, ...p.safety.unlimited]
           : [],
       ),
       ...PRE_AUTH.keys(),
@@ -1581,7 +1632,7 @@ describe("the detector", () => {
   const contact = (body: string) => `
     import { json } from "@/lib/http";
     import { rateLimitDurable } from "@/lib/rate-limit-store";
-    import { recordInvalidKey } from "@/lib/ingestion-log";
+    import { recordIngestionFailure, recordInvalidKey } from "@/lib/ingestion-log";
     import { resolveIngestKey } from "@/lib/forms";
     import { createTicket } from "@/lib/data";
     export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -1598,9 +1649,13 @@ describe("the detector", () => {
         await recordInvalidKey(id, null);
         return json({}, { status: 401 });
       }`;
+  // As the real route does, the refusal is recorded before it is answered.
   const limit = `
       const limit = await rateLimitDurable("ingest");
-      if (!limit.ok) return json({}, { status: 429 });`;
+      if (!limit.ok) {
+        await recordIngestionFailure({ reason: "rate_limited" });
+        return json({}, { status: 429 });
+      }`;
 
   it("clears a public entry that checks its key and its rate limit first", () => {
     expect(checkPublic(CONTACT, "POST", contact(`${keyCheck} ${limit} await createTicket({ id });`))).toEqual([]);
@@ -1638,11 +1693,41 @@ describe("the detector", () => {
     ]);
   });
 
+  it("refuses a public entry whose work does not wait for its rate limit", () => {
+    // Returns while the limit says yes, and reaches the writer only once it says no.
+    const inverted = `
+      const limit = await rateLimitDurable("ingest");
+      if (limit.ok) return json({ ok: true });
+      await recordIngestionFailure({ reason: "rate_limited" });
+      await createTicket({ id });`;
+    expect(checkPublic(CONTACT, "POST", contact(`${keyCheck} ${inverted}`))).toEqual([
+      "line 18: lib/data#createTicket runs before rateLimitDurable() has passed",
+    ]);
+    // Recording the refusal is allowed there; the work is not.
+    const insideRefusal = `
+      const limit = await rateLimitDurable("ingest");
+      if (!limit.ok) {
+        await recordIngestionFailure({ reason: "rate_limited" });
+        await createTicket({ id });
+        return json({}, { status: 429 });
+      }`;
+    expect(checkPublic(CONTACT, "POST", contact(`${keyCheck} ${insideRefusal}`))).toEqual([
+      "line 18: lib/data#createTicket runs before rateLimitDurable() has passed",
+    ]);
+    // The real routes' form: one check per bucket in a loop, the work after it.
+    const perBucket = `
+      for (const bucket of ["ingest", "ingest:ip"]) {
+        ${limit.replace('"ingest"', "bucket")}
+      }
+      await createTicket({ id });`;
+    expect(checkPublic(CONTACT, "POST", contact(`${keyCheck} ${perBucket}`))).toEqual([]);
+  });
+
   it("refuses an inert preflight that does something", () => {
     const busy = contact(`${keyCheck} ${limit}`).replace("return new Response(null", "await createTicket({}); return new Response(null");
     expect(checkPublic(CONTACT, "OPTIONS", busy)).toEqual([
-      'line 20: "await createTicket({})" — an inert handler calls and awaits nothing',
-      'line 20: "createTicket({})" — an inert handler calls and awaits nothing',
+      'line 23: "await createTicket({})" — an inert handler calls and awaits nothing',
+      'line 23: "createTicket({})" — an inert handler calls and awaits nothing',
     ]);
   });
 
