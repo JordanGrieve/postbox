@@ -30,13 +30,11 @@
  * scrubEvent applies it to the parts of an event that carry URLs: the
  * request, the transaction name, breadcrumbs, spans, contexts, tags, extra
  * and exception messages. NOT stack frames, whose file paths
- * (app/u/[token]/route.ts) are code, not data. That holds for a logged
- * error, whose text is kept out of its frames before capture
- * (lib/sentry-console.ts, "STACKS"). It does not yet hold for a thrown one:
- * onRequestError hands the SDK the error itself, and the SDK's parser can
- * read lines of a multi-line message as frames. Every one of those strings
- * also loses its email addresses and a failed query's values (scrubText,
- * below).
+ * (app/u/[token]/route.ts) are code, not data. That holds because every
+ * exception's frames, logged or thrown, are read from a copy without its
+ * message, whose lines the SDK's parser would otherwise take for frames
+ * (lib/sentry-stacks.ts, 3 Dec 2026). Every one of those strings also loses
+ * its email addresses and a failed query's values (scrubText, below).
  *
  * Pure, with no Sentry import, so it runs in the browser, Node and edge
  * configs alike and is unit-tested in tests/sentry-scrub.test.ts.

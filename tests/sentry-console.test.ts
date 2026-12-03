@@ -6,9 +6,9 @@ import {
   consoleCaptureOf,
   formatConsoleMessage,
   sanitizeConsoleArgument,
-  sentryCopyOf,
   shapeConsoleBreadcrumb,
 } from "../lib/sentry-console";
+import { sentryCopyOf } from "../lib/sentry-stacks";
 import { scrubText } from "../lib/sentry-scrub";
 import { authorizeCronRequest } from "../lib/campaign-cron";
 
@@ -260,6 +260,9 @@ describe("sentryCopyOf", () => {
     expect(frames).toEqual(framesIn(err).slice(2));
     expect(copy.stack).not.toContain("jane.doe");
     expect(copy.stack).not.toContain("cafe");
+    // A copy has no message above its frames to find them by: copied again,
+    // it would lose them all, so it is used as it is.
+    expect(sentryCopyOf(copy)).toBe(copy);
   });
 
   it("keeps the frames when the name changed after the stack was written", () => {
@@ -347,16 +350,22 @@ describe("shapeConsoleBreadcrumb", () => {
 });
 
 describe("each runtime config captures console.error", () => {
+  // The frames copy in every build, and in place of the SDK's LinkedErrors.
+  const frames = ["PostboxErrorFrames", "LinkedErrors"];
   for (const config of ["server", "edge"] as const) {
     it(`${config}: in a production build`, async () => {
       expect(integrationNames(await optionsOf(config, "production"))).toEqual([
+        ...frames,
         "PostboxConsoleErrors",
         "PostboxConsoleBreadcrumbs",
       ]);
     });
 
     it(`${config}: not in development, but still cuts breadcrumbs`, async () => {
-      expect(integrationNames(await optionsOf(config, "development"))).toEqual(["PostboxConsoleBreadcrumbs"]);
+      expect(integrationNames(await optionsOf(config, "development"))).toEqual([
+        ...frames,
+        "PostboxConsoleBreadcrumbs",
+      ]);
     });
   }
 });
@@ -533,6 +542,11 @@ async function eventsSentWhile(log: (sentry: typeof import("@sentry/nextjs")) =>
   const options = await optionsOf("server", "production");
   const Sentry = await vi.importActual<typeof import("@sentry/nextjs")>("@sentry/nextjs");
   const quietError = vi.spyOn(console, "error").mockImplementation(() => {});
+  // Each init adds process listeners that outlive its client; they are taken
+  // off again so the next init does not pile on (Node warns past ten).
+  const emitter: NodeJS.EventEmitter = process;
+  const processEvents = ["beforeExit", "uncaughtException", "unhandledRejection"];
+  const listenersBefore = new Map(processEvents.map((name) => [name, emitter.listeners(name)]));
   Sentry.init({
     ...options,
     dsn: "https://public@o0.ingest.sentry.io/0",
@@ -547,6 +561,13 @@ async function eventsSentWhile(log: (sentry: typeof import("@sentry/nextjs")) =>
   } finally {
     await Sentry.close(2000);
     quietError.mockRestore();
+    for (const name of processEvents) {
+      const before = listenersBefore.get(name) ?? [];
+      const added = emitter
+        .listeners(name)
+        .filter((listener): listener is (...args: unknown[]) => void => !before.includes(listener));
+      for (const listener of added) emitter.removeListener(name, listener);
+    }
   }
   return events;
 }
@@ -671,5 +692,134 @@ describe("what a console line sends", () => {
       Sentry.captureException(err, { mechanism: { type: "auto.function.nextjs.on_request_error", handled: false } });
     });
     expect(events.map((event) => event.tags?.log_area).sort()).toEqual(["tickets", "usage"]);
+  });
+});
+
+/*
+  A thrown error never passes through the console. Next hands it to
+  onRequestError (instrumentation.ts), and Node to the SDK's own handlers for
+  an uncaught exception or an unhandled rejection: each gives the SDK the
+  original object, message and all (lib/sentry-stacks.ts).
+*/
+type OnRequestError = typeof import("../instrumentation").onRequestError;
+
+const REQUEST = {
+  path: "/api/tickets/41/reply",
+  method: "POST",
+  headers: {},
+} satisfies Parameters<OnRequestError>[1];
+
+const ROUTE = {
+  routerKind: "App Router",
+  routePath: "/api/tickets/[id]/reply",
+  routeType: "route",
+} satisfies Parameters<OnRequestError>[2];
+
+/** A failed insert of a message, its body and its sender's name in the query's values. */
+function failedInsert(): { err: Error; cause: Error } {
+  const cause = new NeonDbError("insert failed\n    at Jane Doe (row:3:4)");
+  const err = new DrizzleQueryError("insert into messages (body, name) values ($1, $2)", [BODY, "Jane Doe"], cause);
+  return { err, cause };
+}
+
+/** No frame built from a message, and the real frames still there for grouping. */
+function expectFramesFromCode(event: Event): void {
+  const frames = framesOf(event);
+  for (const secret of BODY_SECRETS) {
+    expect(frames.filter((frame) => frame.includes(secret)), secret).toEqual([]);
+  }
+  const values = event.exception?.values ?? [];
+  expect(values.map((value) => value.type)).toEqual(["NeonDbError", "Error"]);
+  for (const value of values) {
+    const files = (value.stacktrace?.frames ?? []).map((frame) => frame.filename ?? "");
+    expect(files.some((file) => file.endsWith("tests/sentry-console.test.ts")), value.type).toBe(true);
+  }
+}
+
+describe("what a thrown error sends", () => {
+  it("takes a request error's frames from its code, and reports it once, unhandled, with its route", async () => {
+    const { onRequestError } = await import("../instrumentation");
+    const { err, cause } = failedInsert();
+    const stack = err.stack;
+    const events = await eventsSentWhile(() => {
+      void onRequestError(err, REQUEST, ROUTE);
+      // Already reported: the SDK's mark on the original holds.
+      void onRequestError(err, REQUEST, ROUTE);
+    });
+
+    expect(events).toHaveLength(1);
+    const [event] = events;
+    expectFramesFromCode(event);
+    expect(event.exception?.values?.at(-1)?.value).toMatch(/params: \[Filtered\]$/);
+    expect(event.exception?.values?.at(-1)?.mechanism).toMatchObject({
+      type: "auto.function.nextjs.on_request_error",
+      handled: false,
+    });
+    expect(event.tags?.log_area).toBeUndefined();
+    expect(event.transaction).toBe("POST /api/tickets/[id]/reply");
+    expect(event.contexts?.nextjs).toMatchObject({ router_path: "/api/tickets/[id]/reply", route_type: "route" });
+    // The error Next holds is untouched.
+    expect(err.stack).toBe(stack);
+    expect(err.cause).toBe(cause);
+  });
+
+  it("does not report a request error the console already reported", async () => {
+    const { onRequestError } = await import("../instrumentation");
+    const err = new Error("route handler failed");
+    const events = await eventsSentWhile(() => {
+      console.error("[tickets] reply failed:", err);
+      // Another event between: the SDK's dedupe only compares with the last.
+      console.error("[usage] could not record a reply");
+      void onRequestError(err, REQUEST, ROUTE);
+    });
+    expect(events.map((event) => event.tags?.log_area).sort()).toEqual(["tickets", "usage"]);
+  });
+
+  it("takes an unhandled rejection's frames from its code", async () => {
+    const { err } = failedInsert();
+    // Vitest's own listeners would fail the run on any rejection, so only the
+    // SDK's hear this one. (Its handler prints the rejection to stderr, past
+    // any spy: it writes through the console it saved at its first init.)
+    const others = process.listeners("unhandledRejection");
+    process.removeAllListeners("unhandledRejection");
+    let events: Event[] = [];
+    try {
+      events = await eventsSentWhile(() => {
+        expect(process.emit("unhandledRejection", err, Promise.resolve())).toBe(true);
+      });
+    } finally {
+      process.removeAllListeners("unhandledRejection");
+      for (const listener of others) process.on("unhandledRejection", listener);
+    }
+
+    expect(events).toHaveLength(1);
+    expectFramesFromCode(events[0]);
+    expect(events[0].exception?.values?.at(-1)?.mechanism).toMatchObject({
+      type: "auto.node.onunhandledrejection",
+      handled: false,
+    });
+  });
+
+  it("takes an uncaught exception's frames from its code", async () => {
+    const { err } = failedInsert();
+    const events = await eventsSentWhile(() => {
+      // The SDK's handler, called directly: emitting the event would reach
+      // Vitest's listener too. It exits the process only when no other
+      // listener would keep it alive, so one must be there.
+      const listeners = process.listeners("uncaughtException");
+      const isSentry = (listener: object) => Reflect.get(listener, "_errorHandler") === true;
+      expect(listeners.some((listener) => !isSentry(listener))).toBe(true);
+      const handler = listeners.findLast(isSentry);
+      expect(handler).toBeDefined();
+      handler?.(err, "uncaughtException");
+    });
+
+    expect(events).toHaveLength(1);
+    expectFramesFromCode(events[0]);
+    expect(events[0].level).toBe("fatal");
+    expect(events[0].exception?.values?.at(-1)?.mechanism).toMatchObject({
+      type: "auto.node.onuncaughtexception",
+      handled: false,
+    });
   });
 });
