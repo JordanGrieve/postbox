@@ -165,8 +165,9 @@ interface PublicEntry {
      * the work the key protects. `ungated` is everything allowed to run
      * before the gate passes ("#name" is a function in the route file, and
      * what IT calls must be allowed too). `unlimited` is the work allowed to
-     * run once the key has passed but without a limit's yes: recording the
-     * limit's own refusal. Each of `calls` must be called by the handler itself.
+     * run once the key has passed but without a limit's yes, and only inside
+     * the limit's own refusal: recording it. Each of `calls` must be called
+     * by the handler itself.
      */
     | { kind: "gated"; gate: Guard; limits: Guard[]; ungated: Id[]; unlimited: Id[]; calls: Id[] };
 }
@@ -707,6 +708,8 @@ interface Gate {
    * and skip the IP bucket when there is no IP.
    */
   pastBranches: Array<[number, number]>;
+  /** The branch a refused caller runs: if (!limit.ok) { this }. Empty unless the test is negative. */
+  refusedIn: Array<[number, number]>;
 }
 
 function enclosingFunction(node: ts.Node): ts.Node | undefined {
@@ -831,11 +834,12 @@ function gateFromTest(scope: Scope, guard: Guard, at: number, test: ts.IfStateme
     const elseRange = test.elseStatement ? [rangeOf(test.elseStatement)] : [];
     const { ranges, toEnd } = rangesAfter(test, scope.fn);
     const pastBranches = [...rangesAfter(test, scope.fn, true).ranges, ...elseRange];
-    return exit ? { guard, at, ranges: [...ranges, ...elseRange], refusal: exit, toEnd, pastBranches } : null;
+    const refusedIn = [rangeOf(test.thenStatement)];
+    return exit ? { guard, at, ranges: [...ranges, ...elseRange], refusal: exit, toEnd, pastBranches, refusedIn } : null;
   }
   if (polarity === "positive") {
     const then = [rangeOf(test.thenStatement)];
-    return { guard, at, ranges: then, refusal: "skip", toEnd: false, pastBranches: then };
+    return { guard, at, ranges: then, refusal: "skip", toEnd: false, pastBranches: then, refusedIn: [] };
   }
   return null;
 }
@@ -982,7 +986,7 @@ function gateOf(scope: Scope, node: ts.CallExpression, line: number, guard: Guar
     if (!stmt || enclosingFunction(stmt) !== fn) {
       return `${where} is not ${guard.awaited ? "awaited as " : ""}a statement of its own, so its throw can be caught or lost`;
     }
-    return { guard, at, ...rangesAfter(stmt, fn), refusal: "throw", pastBranches: rangesAfter(stmt, fn, true).ranges };
+    return { guard, at, ...rangesAfter(stmt, fn), refusal: "throw", pastBranches: rangesAfter(stmt, fn, true).ranges, refusedIn: [] };
   }
 
   const what = guard.field ? `its ${guard.field}` : "its result";
@@ -1165,10 +1169,12 @@ function publicHoles(project: Project, entry: PublicEntry, handlers: Handler[]):
       continue;
     }
     const cover = limitGates.map((g) => ({ ...g, ranges: g.pastBranches }));
+    const refused = limitGates.map((g) => ({ ...g, ranges: g.refusedIn }));
     for (const c of a.calls) {
       if (c.kind !== "work" || !inside(keyGates, c.node) || inside(cover, c.node)) continue;
+      // `unlimited` is for recording the refusal, so only inside it: not in a loop before the limit.
       if (unlimited.includes(c.id)) unlimitedUsed.add(c.id);
-      else out.push(`line ${c.line}: ${c.id} runs before ${limit.label} has passed`);
+      if (!unlimited.includes(c.id) || !inside(refused, c.node)) out.push(`line ${c.line}: ${c.id} runs before ${limit.label} has passed`);
     }
   }
   // With no key check or a limit that never refuses, that is the finding; a stale allowance would only be noise.
@@ -1891,6 +1897,7 @@ describe("the detector", () => {
       await recordIngestionFailure({ reason: "rate_limited" });
       await createTicket({ id });`;
     expect(checkPublic(CONTACT, "POST", contact(`${keyCheck} ${inverted}`))).toEqual([
+      "line 17: lib/ingestion-log#recordIngestionFailure runs before rateLimitDurable() has passed",
       "line 18: lib/data#createTicket runs before rateLimitDurable() has passed",
     ]);
     // Recording the refusal is allowed there; the work is not.
@@ -1911,6 +1918,14 @@ describe("the detector", () => {
       }
       await createTicket({ id });`;
     expect(checkPublic(CONTACT, "POST", contact(`${keyCheck} ${perBucket}`))).toEqual([]);
+  });
+
+  it("allows recording a refusal only inside the rate limit's refusal", () => {
+    const flood = `
+      for (let i = 0; i < 1000; i++) await recordIngestionFailure({ reason: "rate_limited" });`;
+    expect(checkPublic(CONTACT, "POST", contact(`${keyCheck} ${flood} ${limit} await createTicket({ id });`))).toEqual([
+      "line 15: lib/ingestion-log#recordIngestionFailure runs before rateLimitDurable() has passed",
+    ]);
   });
 
   it("does not carry a rate limit's cover out of a branch that always leaves", () => {
