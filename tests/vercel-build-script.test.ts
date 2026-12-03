@@ -126,6 +126,9 @@ describe("node scripts/vercel-build.mjs", { timeout: 60_000 }, () => {
   it("migrates, then builds, and passes", () => {
     const r = runBuildWith(production, { migrate: 0, build: 0 });
     expect(r.status, r.out).toBe(0);
+    // Node 24 (CI and Vercel) warns when spawn gets an args array AND a
+    // shell, because the args are joined unescaped. The command is one string.
+    expect(r.out).not.toContain("DEP0190");
     expect(r.out.indexOf("MIGRATE-STUB-RAN"), r.out).toBeGreaterThan(-1);
     expect(r.out.indexOf("BUILD-STUB-RAN"), r.out).toBeGreaterThan(
       r.out.indexOf("MIGRATE-STUB-RAN"),
