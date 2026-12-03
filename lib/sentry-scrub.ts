@@ -30,7 +30,11 @@
  * scrubEvent applies it to the parts of an event that carry URLs: the
  * request, the transaction name, breadcrumbs, spans, contexts, tags, extra
  * and exception messages. NOT stack frames, whose file paths
- * (app/u/[token]/route.ts) are code, not data. Every one of those strings
+ * (app/u/[token]/route.ts) are code, not data. That holds for a logged
+ * error, whose text is kept out of its frames before capture
+ * (lib/sentry-console.ts, "STACKS"). It does not yet hold for a thrown one:
+ * onRequestError hands the SDK the error itself, and the SDK's parser can
+ * read lines of a multi-line message as frames. Every one of those strings
  * also loses its email addresses and a failed query's values (scrubText,
  * below).
  *
@@ -79,18 +83,29 @@ export function scrubUrl(value: string): string {
  * it can be trusted: an earlier version stopped at the next stack frame line,
  * and a blank line followed by "at 3pm tomorrow" ended the filter there.
  *
- * The address pattern's parts are bounded at the RFC's own limits (64 before
- * the @, 63 a label) so a long run with no @ in it costs a scan, not a scan
- * from every position in it. No lookbehind: this file runs in the browser too.
+ * Letters, marks and digits of any script, since 3 Dec 2026: an ASCII-only
+ * pattern let "x@bücher.de" through whole, and kept "jü" of
+ * "jürgen@example.de". Marks count because a decomposed "ü" is a "u" and a
+ * combining mark. An apostrophe counts before the @, where the RFC allows it
+ * and names have one: "o'brien@example.com" used to leave "o'" behind. So
+ * does the typographic one (U+2019) a phone keyboard types in its place.
+ *
+ * An address starts only where a run of the characters before an @ starts:
+ * the start of the text, or just after a character that cannot be in one,
+ * which group 1 keeps for the replacement. So a long run with no @ in it is
+ * scanned once, not once from every position in it (a version that could
+ * start anywhere took 19 s on 200 kB, and one bounded at 64 characters before
+ * the @ still took 0.2 s on letters beyond ASCII). Labels stay bounded at the
+ * RFC's 63. No lookbehind: this file runs in the browser too.
  */
-const EMAIL = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})*\.[A-Za-z]{2,63}/g;
+const EMAIL = /(^|[^\p{L}\p{M}\p{N}._%+'’-])[\p{L}\p{M}\p{N}._%+'’-]+@[\p{L}\p{M}\p{N}-]{1,63}(?:\.[\p{L}\p{M}\p{N}-]{1,63})*\.[\p{L}\p{M}]{2,63}/gu;
 const QUERY_PARAMS = /(Failed query: [\s\S]*?\nparams: )[\s\S]*/g;
 
 /** scrubUrl, then a failed query's values and every email address. */
 export function scrubText(value: string): string {
   return scrubUrl(value)
     .replace(QUERY_PARAMS, `$1${FILTERED}`)
-    .replace(EMAIL, "[email]");
+    .replace(EMAIL, "$1[email]");
 }
 
 /**

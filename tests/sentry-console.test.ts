@@ -6,6 +6,7 @@ import {
   consoleCaptureOf,
   formatConsoleMessage,
   sanitizeConsoleArgument,
+  sentryCopyOf,
   shapeConsoleBreadcrumb,
 } from "../lib/sentry-console";
 import { scrubText } from "../lib/sentry-scrub";
@@ -57,6 +58,27 @@ describe("scrubText", () => {
     expect(scrubText(`ticket+TKT-4821@inbound.postbox.help`)).toBe("[email]");
   });
 
+  it("takes out an address with letters beyond ASCII, or an apostrophe, whole", () => {
+    for (const address of [
+      "x@bücher.de",
+      "jürgen.müller@exämple.de",
+      "o'brien@example.com",
+      // The typographic apostrophe a phone keyboard puts in.
+      "o’brien@example.com",
+      "mary-o'connor+orders@example.co.uk",
+      "用户@例子.广告",
+      "почта@пример.рф",
+      // Decomposed: u then a combining diaeresis, as some clients send it.
+      "jane@bücher.de",
+      // Longer before the @ than the RFC allows: none of it is left behind.
+      `${"x".repeat(80)}@example.com`,
+    ]) {
+      expect(scrubText(`bounced: ${address}.`), address).toBe("bounced: [email].");
+    }
+    // What stands before an address stays, and so do neighbours.
+    expect(scrubText("<a@b.com>,c@d.org;\ne@f.net")).toBe("<[email]>,[email];\n[email]");
+  });
+
   it("leaves package versions, scoped paths and ticket routes alone", () => {
     for (const keep of ["next@16.0.1", "node_modules/@sentry/core/build", "/api/tickets/41/reply"]) {
       expect(scrubText(keep)).toBe(keep);
@@ -70,6 +92,28 @@ describe("scrubText", () => {
     const started = performance.now();
     expect(scrubText(blob)).toBe(blob);
     expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it("stays linear on long runs of letters beyond ASCII and of address-like text", () => {
+    // Each is 200 kB or more of what the address pattern's parts accept: a
+    // local part with no @ or with one only at its end (two-byte text, where
+    // a pattern that could start anywhere was slowest), apostrophes, a domain
+    // of 100,000 labels with no valid ending, and an @ every few characters.
+    const runs = [
+      "ü".repeat(200_000),
+      "ü".repeat(100_000),
+      `${"ü".repeat(100_000)}@x`,
+      `${"例".repeat(200_000)}@x`,
+      "'".repeat(200_000),
+      `jane@${"b.".repeat(100_000)}1`,
+      `${"o'b".repeat(21)}@${"é.".repeat(100_000)}`,
+      "a@b.a".repeat(40_000),
+    ];
+    for (const run of runs) {
+      const started = performance.now();
+      scrubText(run);
+      expect(performance.now() - started, run.slice(0, 12)).toBeLessThan(500);
+    }
   });
 
   it("takes out a failed query's values and keeps its SQL", () => {
@@ -199,6 +243,90 @@ describe("consoleCaptureOf", () => {
     });
     // The array the console prints is not touched.
     expect(args[1]).toBe(err);
+  });
+});
+
+describe("sentryCopyOf", () => {
+  const framesIn = (error: Error) => (error.stack ?? "").split("\n").slice(1);
+
+  it("keeps the frames V8 wrote and none of the message's lines", () => {
+    const err = new Error("refused\n    at jane.doe@example.com (inbox:1:2)\nsee you at the cafe");
+    const copy = sentryCopyOf(err);
+    expect(copy.message).toBe(err.message);
+    expect(copy.name).toBe("Error");
+    expect(copy.stack?.split("\n")[0]).toBe("Error");
+    const frames = framesIn(copy);
+    expect(frames.length).toBeGreaterThan(0);
+    expect(frames).toEqual(framesIn(err).slice(2));
+    expect(copy.stack).not.toContain("jane.doe");
+    expect(copy.stack).not.toContain("cafe");
+  });
+
+  it("keeps the frames when the name changed after the stack was written", () => {
+    // V8 writes the header when the stack is first read, with the name then.
+    const err = new Error("row 3\n    at Jane Doe (row:3:4)");
+    const written = err.stack;
+    err.name = "RowError";
+    expect(written?.startsWith("Error: row 3\n")).toBe(true);
+    expect(err.stack).toBe(written);
+    const copy = sentryCopyOf(err);
+    expect(copy.name).toBe("RowError");
+    expect(copy.stack?.split("\n")[0]).toBe("RowError");
+    expect(framesIn(copy).length).toBeGreaterThan(0);
+    expect(framesIn(copy)).toEqual(framesIn(err).slice(1));
+    expect(copy.stack).not.toContain("Jane Doe");
+  });
+
+  it("trusts no line when the stack's header is not the message", () => {
+    // V8 writes the header when the stack is first read; each message below
+    // is changed after that, so the old one is still in the stack.
+    const cases: [written: string, now: string][] = [
+      // Changed outright.
+      ["query failed\n    at jane.doe@example.com (inbox:1:2)", "the query failed"],
+      // Cut short of a line break: the header ends mid-line.
+      ["query failed\n    at jane.doe@example.com (inbox:1:2)", "query"],
+      // Found only on a later line of the old message.
+      ["a\nb: c\n    at jane.doe@example.com (inbox:1:2)", "c"],
+      // Emptied: the first line is not the name alone.
+      ["first\n    at jane.doe@example.com (inbox:1:2)", ""],
+    ];
+    for (const [written, now] of cases) {
+      const err = new Error(written);
+      const stack = err.stack;
+      err.message = now;
+      expect(err.stack).toBe(stack);
+      expect(sentryCopyOf(err).stack, `${written} → ${now}`).toBe("Error");
+    }
+  });
+
+  it("copies causes and an AggregateError's errors the same way", () => {
+    const leaf = new Error("refused\n    at jane.doe@example.com (inbox:1:2)");
+    const group = new AggregateError(["not an error", leaf], "all failed");
+    const top = new Error("send failed", { cause: group });
+    const copy = sentryCopyOf(top);
+    const cause = copy.cause;
+    expect(cause).toBeInstanceOf(Error);
+    const errors: unknown = cause instanceof Error ? Reflect.get(cause, "errors") : undefined;
+    expect(Array.isArray(errors) && errors.length).toBe(1);
+    const child: unknown = Array.isArray(errors) ? errors[0] : undefined;
+    expect(child).toBeInstanceOf(Error);
+    const childStack = child instanceof Error ? child : new Error("missing");
+    expect(framesIn(childStack).length).toBeGreaterThan(0);
+    expect(framesIn(childStack)).toEqual(framesIn(leaf).slice(1));
+  });
+
+  it("copies only as many linked errors as the SDK reads, however they loop", () => {
+    const group = new AggregateError([], "loop");
+    group.errors.push(group, group, group, group, group, group, group);
+    group.cause = group;
+    const count = (error: Error): number => {
+      const linked: unknown = Reflect.get(error, "errors");
+      const children = Array.isArray(linked) ? linked.filter((e): e is Error => e instanceof Error) : [];
+      const cause = error.cause instanceof Error ? count(error.cause) : 0;
+      return 1 + cause + children.reduce((sum, e) => sum + count(e), 0);
+    };
+    // The captured error and five linked: linkedErrorsIntegration's limit.
+    expect(count(sentryCopyOf(group))).toBe(6);
   });
 });
 
@@ -388,5 +516,160 @@ describe("the server config, end to end", () => {
       name: "NeonDbError",
       message: "duplicate key value violates unique constraint",
     });
+  });
+});
+
+/**
+ * Runs `log` with the server config's own options live in the real SDK and a
+ * transport that sends nothing, and returns every event as beforeSend left it:
+ * the payload that would reach Sentry.
+ *
+ * Keep every caller BELOW "the server config, end to end". The SDK wraps the
+ * console once per process, around whatever is there at its first init, and
+ * restoring the spy below takes that wrapper away: console breadcrumbs are
+ * recorded only by the first init in this file, which that test asserts on.
+ */
+async function eventsSentWhile(log: (sentry: typeof import("@sentry/nextjs")) => void): Promise<Event[]> {
+  const options = await optionsOf("server", "production");
+  const Sentry = await vi.importActual<typeof import("@sentry/nextjs")>("@sentry/nextjs");
+  const quietError = vi.spyOn(console, "error").mockImplementation(() => {});
+  Sentry.init({
+    ...options,
+    dsn: "https://public@o0.ingest.sentry.io/0",
+    tracesSampleRate: 0,
+    transport: () => ({ send: async () => ({ statusCode: 200 }), flush: async () => true }),
+  });
+  const events: Event[] = [];
+  Sentry.getClient()?.on("beforeSendEvent", (event) => events.push(event));
+  try {
+    log(Sentry);
+    await Sentry.flush(2000);
+  } finally {
+    await Sentry.close(2000);
+    quietError.mockRestore();
+  }
+  return events;
+}
+
+/**
+ * Every stack frame an event carries, as text, without the source lines the
+ * SDK reads from each frame's file (frameContextLines): those are code, and
+ * here they are this file's own literals.
+ */
+function framesOf(event: Event): string[] {
+  const source = new Set(["pre_context", "context_line", "post_context"]);
+  return (event.exception?.values ?? []).flatMap((value) =>
+    (value.stacktrace?.frames ?? []).map((frame) =>
+      JSON.stringify(frame, (key, field: unknown) => (source.has(key) ? undefined : field)),
+    ),
+  );
+}
+
+/*
+  Text a logged error carries, in the shapes Sentry's Node stack parser reads
+  as frames. It parses every line of a stack after the first, and " at "
+  anywhere in a line is enough: the rest of the line becomes a filename.
+*/
+const BODY = "Hi\n    at jane.doe@example.com (inbox:1:2)\nsee you at the cafe on Tuesday";
+const BODY_SECRETS = ["jane.doe", "inbox", "the cafe", "Tuesday", "Jane Doe", "row:"];
+
+describe("what a console line sends", () => {
+  it("groups a line by its call site with no part of an address in the fingerprint", async () => {
+    // Digits in the domain: folded to <n> first, the address no longer read
+    // as one, and the fingerprint carried "jane.doe@mx<n>.example.com".
+    const events = await eventsSentWhile(() => {
+      console.error("[import] stopped: jane.doe@mx42.example.com is not a valid row");
+      console.error("[import] stopped: sam99@mail7.example.org is not a valid row");
+    });
+    expect(events).toHaveLength(2);
+    for (const event of events) {
+      expect(event.fingerprint).toEqual(["console", "[import] stopped: [email] is not a valid row"]);
+      expect(event.message).toBe("[import] stopped: [email] is not a valid row");
+    }
+  });
+
+  it("takes out addresses beyond ASCII, and with an apostrophe, whole", async () => {
+    const events = await eventsSentWhile(() => {
+      console.error("[email] bounced: x@bücher.de");
+      console.error("[email] bounced: o'brien@example.com");
+    });
+    expect(events).toHaveLength(2);
+    for (const event of events) {
+      expect(event.message).toBe("[email] bounced: [email]");
+      expect(event.fingerprint).toEqual(["console", "[email] bounced: [email]"]);
+      expect(event.exception?.values?.map((value) => value.value)).toEqual(["[email] bounced: [email]"]);
+    }
+  });
+
+  it("takes a logged error's frames from its code, never from its text or its cause's", async () => {
+    const cause = new NeonDbError("insert failed\n    at Jane Doe (row:3:4)");
+    const err = new DrizzleQueryError("insert into messages (body, name) values ($1, $2)", [BODY, "Jane Doe"], cause);
+    const stack = err.stack;
+    const events = await eventsSentWhile(() => console.error("[inbound] could not store:", err));
+
+    expect(events).toHaveLength(1);
+    const [event] = events;
+    const frames = framesOf(event);
+    for (const secret of BODY_SECRETS) {
+      expect(frames.filter((frame) => frame.includes(secret)), secret).toEqual([]);
+    }
+    // The real frames are still there, so it still groups by its stack.
+    const values = event.exception?.values ?? [];
+    expect(values.map((value) => value.type)).toEqual(["NeonDbError", "Error"]);
+    for (const value of values) {
+      const files = (value.stacktrace?.frames ?? []).map((frame) => frame.filename ?? "");
+      expect(files.some((file) => file.endsWith("tests/sentry-console.test.ts")), value.type).toBe(true);
+    }
+    expect(values.at(-1)?.value).toMatch(/params: \[Filtered\]$/);
+    expect(values.at(-1)?.mechanism).toMatchObject({ type: "auto.console.postbox", handled: true });
+    // The console printed the error it was given, untouched.
+    expect(err.stack).toBe(stack);
+    expect(err.cause).toBe(cause);
+  });
+
+  it("takes a message's frames from its call site, never from the line's text", async () => {
+    const failed = new DrizzleQueryError("insert into messages (body, name) values ($1, $2)", [BODY, "Jane Doe"]);
+    const events = await eventsSentWhile(() => {
+      console.error("[email] provider refused: %s", BODY);
+      console.error("[inbound] could not store: %s", failed.message);
+    });
+
+    expect(events).toHaveLength(2);
+    for (const event of events) {
+      const frames = framesOf(event);
+      const files = (event.exception?.values ?? []).flatMap((value) =>
+        (value.stacktrace?.frames ?? []).map((frame) => frame.filename ?? ""),
+      );
+      // The logging call is in it: Node keeps ten frames, counted from the top.
+      expect(files.some((file) => file.endsWith("tests/sentry-console.test.ts")), event.message).toBe(true);
+      for (const secret of BODY_SECRETS) {
+        expect(frames.filter((frame) => frame.includes(secret)), `${event.message}: ${secret}`).toEqual([]);
+      }
+    }
+  });
+
+  it("reports a logged error once, however often it is logged", async () => {
+    const err = new Error("connection reset");
+    const events = await eventsSentWhile(() => {
+      console.error("[email] send failed:", err);
+      // Another event between: the SDK's dedupe only compares with the last.
+      console.error("[usage] could not record a send");
+      console.error("[tickets] reply not sent:", err);
+    });
+    expect(events.map((event) => event.tags?.log_area).sort()).toEqual(["email", "usage"]);
+  });
+
+  it("leaves a logged error marked reported, so a later capture of it sends nothing", async () => {
+    // What a log-then-rethrow does in Next: onRequestError reports the same
+    // object (tests/console-calls.test.ts forbids the pattern; this pins what
+    // it costs if one slips through).
+    const err = new Error("route handler failed");
+    const events = await eventsSentWhile((Sentry) => {
+      console.error("[tickets] reply failed:", err);
+      // Another event between: the SDK's dedupe only compares with the last.
+      console.error("[usage] could not record a reply");
+      Sentry.captureException(err, { mechanism: { type: "auto.function.nextjs.on_request_error", handled: false } });
+    });
+    expect(events.map((event) => event.tags?.log_area).sort()).toEqual(["tickets", "usage"]);
   });
 });
