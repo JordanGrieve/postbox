@@ -116,12 +116,14 @@ export default function Thread({
    */
   const [unsure, setUnsure] = useState<string | null>(null);
   /**
-   * What the error region says: a failure, then that warning. When both end
-   * by saying to keep the page open, it is said once, at the end.
+   * What the error region says: a failure, then that warning. When either
+   * says to keep the page open, that is said once, at the end.
    */
-  const failure =
-    error?.endsWith(KEEP_OPEN) && unsure?.endsWith(KEEP_OPEN) ? error.slice(0, -KEEP_OPEN.length) : error;
-  const alertText = [failure, unsure].filter((part) => part !== null).join(" ") || null;
+  const keepOpen = error?.endsWith(KEEP_OPEN) || unsure?.endsWith(KEEP_OPEN) ? KEEP_OPEN : "";
+  const alertParts = [error, unsure]
+    .filter((part) => part !== null)
+    .map((part) => (part.endsWith(KEEP_OPEN) ? part.slice(0, -KEEP_OPEN.length) : part));
+  const alertText = alertParts.length > 0 ? `${alertParts.join(" ")}${keepOpen}` : null;
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const transcriptRef = useRef<HTMLElement>(null);

@@ -542,4 +542,28 @@ describe("a failed send", () => {
     });
     expect(alert?.textContent).toMatch(new RegExp(`^Unauthorized\\. ${unsure} Keep this page open\\.$`));
   });
+
+  it("says it at the end when only the refusal says it", async () => {
+    // Kept when it could not tell, so that said nothing; signed out in
+    // another tab before the retry, so the refusal does (the branch's review:
+    // the advice landed between the two).
+    await failSend(noAnswer, { signOutElsewhere: false, offline: false });
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: "pb:drafts-cleared", newValue: String(Date.now()) }));
+    });
+    expect(kept()).toBeNull();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ error: "Unauthorized" } satisfies ReplyRefused), { status: 401 })),
+    );
+    await act(async () => {
+      fireEvent.click(send());
+    });
+    const alert = await vi.waitFor(() => {
+      const found = said("alert", /Unauthorized/);
+      expect(found).toBeTruthy();
+      return found;
+    });
+    expect(alert?.textContent).toMatch(new RegExp(`^Unauthorized\\. ${unsure} Keep this page open\\.$`));
+  });
 });
