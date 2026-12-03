@@ -807,6 +807,36 @@ describe("an answer that arrives after the editor has moved on", () => {
     expect(kept(KEY_7)).toBeNull();
   });
 
+  it("Put the recipients back, answered after another campaign was opened, leaves its button usable", async () => {
+    // Two campaigns that reached nobody: each offers to put its recipients back.
+    const allFailed = { queued: 0, sent: 0, delivered: 0, bounced: 0, complained: 0, failed: 5 };
+    const failed = { ...server, status: "failed", recipientCount: 5 } satisfies CampaignJson;
+    let answer!: (r: Response) => void;
+    serve({
+      "GET /api/campaigns/7": () => json({ campaign: failed, recipients: allFailed }),
+      "GET /api/campaigns/8": () => json({ campaign: { ...other, status: "failed", recipientCount: 5 }, recipients: allFailed }),
+      "GET /api/campaigns/7/audience": notCounted,
+      "GET /api/campaigns/8/audience": notCounted,
+      "GET /api/campaigns": () => json({ campaigns: [] }),
+      "POST /api/campaigns/7/requeue": () => new Promise<Response>((r) => (answer = r)),
+    });
+    show(null, { rail: true, campaigns: rows });
+    await openFromRail(/Christmas orders are open/, "Christmas orders are open");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Put the recipients back and edit" }));
+    });
+    expect(screen.getByRole("button", { name: "Putting them back…" })).toBeTruthy();
+    await openFromRail(/Easter specials/, "Easter specials");
+    expect(screen.queryByRole("button", { name: "Putting them back…" })).toBeNull();
+    const button = () => screen.getByRole("button", { name: "Put the recipients back and edit" }) as HTMLButtonElement;
+    expect(button().disabled).toBe(false);
+    await act(async () => {
+      answer(json({ requeued: 5 }));
+    });
+    expect(field("Campaign name").value).toBe("Easter specials");
+    expect(button().disabled).toBe(false);
+  });
+
   it("New pressed while a campaign loads stays new when that campaign arrives", async () => {
     let answerOpen!: (r: Response) => void;
     serve({

@@ -542,6 +542,7 @@ export default function Composer({
     setFailedOffline(false);
     setQueue({ kind: "idle" });
     setSchedule({ kind: "idle" });
+    setRequeue({ kind: "idle" });
   }
 
   /**
@@ -712,6 +713,7 @@ export default function Composer({
       setQueue({ kind: "idle" });
       setSchedule({ kind: "idle" });
       setAbort({ kind: "idle" });
+      setRequeue({ kind: "idle" });
     } catch {
       if (opened.current !== mine) return;
       setError("Couldn’t reach the server.");
@@ -1185,6 +1187,7 @@ export default function Composer({
       };
       // Another campaign is on screen now (`opened`). Re-opening this one
       // would pull the editor back to it, over whatever is being written.
+      // The switch set this control idle, so there is nothing to undo.
       if (opened.current !== mine) {
         await refreshList();
         return;
@@ -1197,7 +1200,8 @@ export default function Composer({
         status has changed underneath this screen — sent/failed back to draft,
         and every recipient row back to queued — so re-reading is the only way
         the panel, the counts and the health line agree with the database.
-        `open` clears the requeue state, so it is set idle afterwards.
+        `open` sets this control idle when the campaign arrives; it is set
+        idle here too, for when that read fails.
       */
       await open(savedId);
       await refreshList();
