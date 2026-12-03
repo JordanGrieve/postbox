@@ -188,6 +188,24 @@ describe("the transcript, message by message (NVDA 2026.3 run, 2 Dec 2026)", () 
   });
 });
 
+describe("Mark as done / Reopen is one pattern, not two (NVDA, 2 Dec 2026)", () => {
+  /*
+    It changed its name AND carried aria-pressed, so a done conversation
+    read "Reopen, toggle button, pressed". The name changes with the state,
+    so per the APG it is a plain button: no aria-pressed in either state.
+  */
+  it("names the action it will take and claims no pressed state, open or done", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
+    render(<Thread {...props} />);
+    const open = screen.getByRole("button", { name: "Mark as done" });
+    expect(open.hasAttribute("aria-pressed"), "an open conversation's button claims a pressed state").toBe(false);
+
+    fireEvent.click(open);
+    const reopen = await screen.findByRole("button", { name: "Reopen" });
+    expect(reopen.hasAttribute("aria-pressed"), "Reopen reads as a pressed toggle").toBe(false);
+  });
+});
+
 describe("a message arriving by live refresh", () => {
   const reply = { ...first, id: 2, body: "Also a cake?", sentAtIso: "2026-11-19T10:00:00.000Z" };
 

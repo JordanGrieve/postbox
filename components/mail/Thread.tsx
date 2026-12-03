@@ -288,12 +288,21 @@ export default function Thread({
             {/* aria-disabled, not disabled: a disabled button drops the
                 keyboard focus that just pressed it to <body>. toggleDone
                 already ignores a press while either request is out. */}
+            {/*
+              ── A CHANGING NAME, SO NO aria-pressed (2 Dec 2026) ──
+              It had both, and NVDA read a done conversation as "Reopen,
+              toggle button, pressed": pressed what? The APG button pattern
+              says a toggle's name must NOT change with its state, and a
+              button whose name does change is not a toggle. This one names
+              the action it will take ("Mark as done", then "Reopen"), with
+              the icon changing alongside, so it is a plain button and the
+              name alone says which state the conversation is in.
+            */}
             <button
               type="button"
               className="pbm-done-btn"
               onClick={() => void toggleDone()}
               aria-disabled={busy || sending || undefined}
-              aria-pressed={done}
             >
               <Icon name={done ? "mail" : "check"} size={15} strokeWidth={2.2} />
               {done ? "Reopen" : "Mark as done"}
