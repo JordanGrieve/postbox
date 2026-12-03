@@ -135,6 +135,11 @@ describe("scrubText", () => {
       ["/newsletters/write?login_hint=jane.doe%40example.com&x=1", "/newsletters/write?[email]&x=1"],
       ["/sign-in?redirect=%2Fs%2Fcheck%3Fe%3Djane.doe%2540example.com", "/sign-in?[email]"],
       ["/inbox?to=j%C3%BCrgen%40b%C3%BCcher.de", "/inbox?[email]"],
+      // A label of nine encoded characters (27 bytes, 81 characters of text),
+      // an encoded ending, and a double-encoded domain.
+      ["/inbox?to=jane%40%E6%9D%B1%E4%BA%AC%E9%83%BD%E5%8D%83%E4%BB%A3%E7%94%B0%E5%8C%BA%E5%BD%B9%E6%89%80.jp", "/inbox?[email]"],
+      ["/inbox?to=jane%40%E4%BE%8B%E3%81%88.%E4%B8%AD%E5%9B%BD", "/inbox?[email]"],
+      ["/sign-in?redirect=%3Fe%3Djane%2540b%25C3%25BCcher.de", "/sign-in?[email]"],
       ["/inbox?to=jane%2Border%40example.co.uk%26x%3D1", "/inbox?[email]%26x%3D1"],
     ]) {
       expect(scrubText(raw), raw).toBe(want);
@@ -182,6 +187,13 @@ describe("scrubText", () => {
       "%2540".repeat(40_000),
       "%25".repeat(70_000),
       `jane%40${"b%C3.".repeat(50_000)}1`,
+      // An encoded @ every few labels, none with an ending: a domain that
+      // could run on through the next encoded @ scanned to the end from each
+      // one (the branch's review measured 5 s on the second).
+      "react%4019.0.0%2C".repeat(12_000),
+      "x%40y.".repeat(33_000),
+      "x%2540y.".repeat(33_000),
+      `jane%40b.${"%E4".repeat(70_000)}`,
     ];
     for (const run of runs) {
       const started = performance.now();
