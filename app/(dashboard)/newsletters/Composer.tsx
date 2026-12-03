@@ -27,14 +27,27 @@ import {
 import { readinessSteps, readyToSend } from "@/lib/campaign-readiness";
 import type { RecipientStatus } from "@/db/schema";
 import { useDismiss } from "@/lib/use-dismiss";
+import {
+  formatKeptTime,
+  useLocalDraft,
+  type DraftScope,
+} from "@/lib/use-local-draft";
 import ProductsHeroEditor from "@/components/newsletter/ProductsHeroEditor";
 import LiveRegion from "@/components/LiveRegion";
+import DraftConflict from "@/components/DraftConflict";
 import {
   STATUS_LABELS,
+  adoptIfUnchanged,
+  authoredFields,
   blankProduct,
+  describeChanges,
   draftFrom,
   emptyDraft,
+  keptCopyText,
+  parseAuthored,
   productFrom,
+  serverCopy,
+  type ServerCopy,
   type AbortState,
   type ArmTarget,
   type AudienceJson,
@@ -147,6 +160,9 @@ const SUBJECT_DISPLAY_LIMIT = 70;
 
 type FieldKey = "subject" | "preheader" | "body";
 
+/** What a campaign's unsaved changes are kept under (lib/use-local-draft.ts). */
+const keptEntity = (id: number | null) => (id === null ? "campaign:new" : `campaign:${id}`);
+
 // ── Component ────────────────────────────────────────────────────
 
 export default function Composer({
@@ -162,6 +178,7 @@ export default function Composer({
   viewerEmail,
   recipientsPerSweep,
   welcomeEnabled,
+  draftScope = null,
 }: {
   initialCampaigns: CampaignRowDTO[];
   /**
@@ -209,6 +226,12 @@ export default function Composer({
    * rail answers "is anything going out automatically?" without a click.
    */
   welcomeEnabled: boolean;
+  /**
+   * Who to keep unsaved changes on this device for (lib/use-local-draft.ts).
+   * Optional so a test can leave it out and keep nothing; the page always
+   * passes it (tests/local-draft-callers.test.ts).
+   */
+  draftScope?: DraftScope | null;
 }) {
   const [campaigns, setCampaigns] = useState(initialCampaigns);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
@@ -267,10 +290,148 @@ export default function Composer({
   const preheaderRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const errorRef = useRef<HTMLElement>(null);
+  const duplicateRef = useRef<HTMLButtonElement>(null);
   const lastFocused = useRef<FieldKey>("body");
   const router = useRouter();
 
   const editable = isEditableStatus(draft.status);
+
+  /*
+    ── UNSAVED CHANGES SURVIVE A RELOAD (2 Dec 2026) ──
+    Nothing here autosaves to the server, and that is unchanged: a draft on
+    the server is something a colleague can open, and half a sentence is not
+    that. What changed is that unsaved work is kept on THIS device while it
+    is unsaved (lib/use-local-draft.ts), so a reload, a closed tab or a
+    dropped connection no longer takes it.
+
+     - Coming back to a campaign whose server copy is the one the changes
+       were made to puts them straight back, marked unsaved, and says so.
+     - If the campaign has changed since (saved elsewhere, scheduled, sent),
+       DraftConflict asks, and the form is read-only until it is answered.
+     - A save that failed is never made again by itself, not even after the
+       connection comes back (release review, 3 Dec 2026). A failed request
+       may have landed with only its answer lost: a second POST would make a
+       second campaign, and an unattended PATCH would replace a colleague's
+       newer save with nobody looking. The kept copy holds the work, and the
+       person saves when they are back.
+     - The kept copy is removed when a save is CONFIRMED — `dirty` goes
+       false — or when the person discards the changes. Words typed while a
+       save was on its way are kept, on screen and on the device (2 Dec
+       review: the answer used to replace them with what had been sent).
+
+    `known` is what the server held when these edits began (ServerCopy in
+    composer-model.ts): set from open() and save(), and moved on by the
+    schedule actions and refreshDiagnosis() only when the words are the
+    same, so a colleague's newer save never looks like the one these edits
+    were made to.
+  */
+  const [known, setKnown] = useState<ServerCopy | null>(null);
+  // A campaign that can no longer be edited has a version no kept copy can
+  // match, so one is never put back into it silently: it always asks, and
+  // offers only what can be done (discard, or copy the words out).
+  const serverVersion =
+    known === null ? null : editable ? known.version : `locked:${known.version}`;
+  /**
+   * The draft, its dirty flag and whether a copy is being kept, as of the
+   * last commit, for the async handlers: a save or a schedule change answers
+   * after the person may have typed more (or signed out in another tab), and
+   * the closure that sent it cannot see that. Kept current below `local`.
+   */
+  const latest = useRef({ draft, dirty, keeping: false });
+  /*
+    ── AN ANSWER IS FOR THE CAMPAIGN IT WAS ASKED ABOUT (3 Dec 2026 review) ──
+    Bumped every time the screen changes to another campaign: New, or open()
+    of a different one once it has ARRIVED — which Duplicate, a row in the
+    rail and "Discard changes" all reach while a save, a schedule change, a
+    delete, a stop or a recipients change may still be on its way. Each of
+    those notes the number it started under, and an answer that arrives under
+    a different one changes nothing on screen. Duplicate during a save used to
+    merge campaign A's answer into the copy: the editor held A's id with the
+    copy's words, the next save overwrote A, and the copy's kept changes
+    were deleted. A stop answered late pulled the editor back to A; a delete
+    answered late blanked the next campaign.
+
+    Not while the next one loads (release review of #59): a load that fails
+    leaves A on screen, and counting it threw away A's answers — a first
+    save's id, so Create made a second campaign. open() checks the number
+    too, so New pressed while a campaign loads is not replaced by it.
+
+    So an answer about A can land while the next campaign loads, and one
+    that changes the screen itself must not get in its way: a delete leaves
+    A to be replaced by the campaign the person asked for (`gone`), and a
+    stop says nothing once that campaign is on screen.
+  */
+  const opened = useRef(0);
+  /** How many open() calls are waiting for their campaign. */
+  const loads = useRef(0);
+  /**
+   * A campaign deleted while the next one loaded, still on screen until that
+   * one arrives. If it cannot be opened, open() takes this one away then.
+   */
+  const gone = useRef<number | null>(null);
+  /**
+   * The last save failed while the browser was offline. Only so that coming
+   * back online can replace that error with "save again": nothing is ever
+   * saved by itself.
+   */
+  const [failedOffline, setFailedOffline] = useState(false);
+  /** What the draft status region says: a restore, coming back online. */
+  const [draftNote, setDraftNote] = useState<string | null>(null);
+  /** Opening ?id= on arrival: nothing is keyed until it is open. */
+  const [arriving, setArriving] = useState(initialOpenId !== null);
+  const authored = useMemo(() => authoredFields(draft), [draft]);
+  const local = useLocalDraft({
+    scope: draftScope,
+    entity: arriving || loadingId !== null ? null : keptEntity(draft.id),
+    serverVersion,
+    value: authored,
+    unsaved: dirty && editable,
+    parse: parseAuthored,
+    rebaseOnNewVersion: true,
+    onRestore: (fields, savedAt) => {
+      setDraft((d) => ({ ...d, ...fields }));
+      setDirty(true);
+      setSaved(false);
+      setDraftNote(
+        `Your unsaved changes from ${formatKeptTime(savedAt)} are back. Save the draft to keep them.`,
+      );
+    },
+    // Says so, and never saves by itself (see the note above). The error from
+    // a save that failed offline gives way to that, so it is announced; any
+    // other error stays.
+    onReconnect: () => {
+      // A first save that failed offline may have made the campaign: being
+      // back does not settle that, so it says to look, and reads the list.
+      if (failedOffline && draft.id === null) {
+        setFailedOffline(false);
+        setError(
+          "You’re back online. We couldn’t tell whether this draft was created. Check the campaign list for it before you create it again.",
+        );
+        void refreshList();
+        return;
+      }
+      if (failedOffline) {
+        setFailedOffline(false);
+        setError(null);
+      }
+      setDraftNote(
+        dirty && canEdit
+          ? "You’re back online. Save the draft to keep your changes."
+          : "You’re back online.",
+      );
+    },
+  });
+  const keeping = local.keeping;
+  useEffect(() => {
+    latest.current = { draft, dirty, keeping };
+  });
+  /** Editable, and not waiting on the kept-changes question. */
+  const canEdit = editable && local.conflict === null;
+  const offlineNote = local.online
+    ? null
+    : dirty && local.keeping
+      ? "You’re offline. Your changes are kept on this device until you can save them."
+      : "You’re offline.";
 
   // ── The count ──────────────────────────────────────────────────
   // Fetched for what the SERVER holds, never for the unsaved form: an audience
@@ -333,6 +494,11 @@ export default function Composer({
           : { kind: "error", message: counted.result.message };
 
   function patch(next: Partial<Draft>) {
+    // Every edit comes through here. None is taken while kept changes are
+    // still to be looked for: the restore would put them over it
+    // (lib/use-local-draft.ts). Ignored rather than disabling the fields,
+    // which would take the keyboard focus away for that render.
+    if (local.checking) return;
     setDraft((d) => ({ ...d, ...next }));
     setDirty(true);
     setSaved(false);
@@ -378,6 +544,9 @@ export default function Composer({
     setPendingNav(null);
     navReturnFocus.current = null;
     if (!next) return;
+    // "Discard changes" means the kept copy too, or it would come back the
+    // next time this campaign is opened.
+    local.clear();
     if (next.kind === "new") startNew(true);
     else void open(next.id, true);
   }
@@ -388,14 +557,19 @@ export default function Composer({
   /** `force` is the panel replaying a parked call after "Discard changes". */
   function startNew(force = false) {
     if (!force && !guardNavigation({ kind: "new" })) return;
+    opened.current++;
     setDraft(emptyDraft());
     setStartedFrom("blank");
     setSavedId(null);
+    setKnown(null);
     setDirty(false);
     setSaved(false);
     setError(null);
+    setDraftNote(null);
+    setFailedOffline(false);
     setQueue({ kind: "idle" });
     setSchedule({ kind: "idle" });
+    setRequeue({ kind: "idle" });
   }
 
   /**
@@ -462,20 +636,36 @@ export default function Composer({
     }
     setDeleting(true);
     setError(null);
+    const id = draft.id;
+    const mine = opened.current;
     try {
-      const res = await fetch(`/api/campaigns/${draft.id}`, { method: "DELETE" });
+      const res = await fetch(`/api/campaigns/${id}`, { method: "DELETE" });
       if (!res.ok) {
         const payload = (await res.json().catch(() => ({}))) as { error?: string };
+        if (opened.current !== mine) return;
         setError(payload.error ?? "Couldn’t delete this campaign.");
         setConfirmingDelete(false);
         return;
       }
+      // Another campaign is on screen now (`opened`): it stays, and only the
+      // deleted one's kept copy goes.
+      if (opened.current !== mine) {
+        local.clear(undefined, keptEntity(id));
+        await refreshList();
+        return;
+      }
       // `force`: the draft is gone from the server, so the unsaved-changes
       // guard has nothing left to protect and would only ask about a campaign
-      // that no longer exists.
-      startNew(true);
+      // that no longer exists. Nor does a kept copy of it.
+      local.clear();
+      // Unless the person has already asked for another campaign: that one
+      // takes its place when it arrives, and a new draft now would throw it
+      // away (`opened`). If it cannot be opened, open() clears this then.
+      if (loads.current > 0) gone.current = id;
+      else startNew(true);
       await refreshList();
     } catch {
+      if (opened.current !== mine) return;
       setError("Couldn’t reach the server. Check your connection and retry.");
       setConfirmingDelete(false);
     } finally {
@@ -515,6 +705,19 @@ export default function Composer({
     if (loadingId !== null) return;
     if (id !== draft.id && !force && !guardNavigation({ kind: "open", id }))
       return;
+    // The campaign on screen stays there until this one arrives, so answers
+    // about it are still for it while this loads (`opened`). And if the
+    // screen moves on first — New — this answer is not for it either.
+    const mine = opened.current;
+    /** Not opened: the screen stays, unless what is on it was deleted. */
+    const refused = (message: string) => {
+      if (gone.current !== null && gone.current === latest.current.draft.id) {
+        gone.current = null;
+        startNew(true);
+      }
+      setError(message);
+    };
+    loads.current++;
     setLoadingId(id);
     setError(null);
     try {
@@ -525,12 +728,29 @@ export default function Composer({
         recipients?: Record<RecipientStatus, number>;
         error?: string;
       };
+      if (opened.current !== mine) return;
       if (!res.ok || !payload.campaign) {
-        setError(payload.error ?? "Couldn’t open that campaign.");
+        refused(payload.error ?? "Couldn’t open that campaign.");
         return;
       }
+      // Read before its delete committed and answered after it: it is gone,
+      // and the new draft the delete held back for this load takes its place.
+      if (payload.campaign.id === gone.current) {
+        gone.current = null;
+        startNew(true);
+        return;
+      }
+      // Now the screen changes, and a refusal shown about the last campaign
+      // while this loaded goes with it. Re-reading the same one leaves the
+      // count.
+      if (payload.campaign.id !== latest.current.draft.id) opened.current++;
+      gone.current = null;
+      setError(null);
       setDraft(draftFrom(payload.campaign));
       setSavedId(payload.campaign.id);
+      setKnown(serverCopy(payload.campaign));
+      setDraftNote(null);
+      setFailedOffline(false);
       setRecipients(payload.recipients ?? null);
       // The server computed this on the way past. It was already being
       // computed before today and thrown away here, which is how a campaign
@@ -541,9 +761,12 @@ export default function Composer({
       setQueue({ kind: "idle" });
       setSchedule({ kind: "idle" });
       setAbort({ kind: "idle" });
+      setRequeue({ kind: "idle" });
     } catch {
-      setError("Couldn’t reach the server.");
+      if (opened.current !== mine) return;
+      refused("Couldn’t reach the server.");
     } finally {
+      loads.current--;
       setLoadingId(null);
     }
   }
@@ -556,7 +779,9 @@ export default function Composer({
   useEffect(() => {
     if (initialOpenId === null || openedOnArrival.current) return;
     openedOnArrival.current = true;
-    void open(initialOpenId, true);
+    // Kept changes are looked for once it is open (or has failed to open,
+    // when the blank form is what is on screen).
+    void open(initialOpenId, true).finally(() => setArriving(false));
     // Arrival only: `open` is a new function every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialOpenId]);
@@ -565,6 +790,10 @@ export default function Composer({
     if (saving) return;
     setSaving(true);
     setError(null);
+    setFailedOffline(false);
+    /** What this request sends, to tell afterwards whether more was typed. */
+    const sent = draft;
+    const mine = opened.current;
     try {
       const body = JSON.stringify({
         name: draft.name,
@@ -589,37 +818,138 @@ export default function Composer({
             url: p.url.trim() || null,
           })),
       });
-      const res =
-        draft.id === null
-          ? await fetch("/api/campaigns", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body,
-            })
-          : await fetch(`/api/campaigns/${draft.id}`, {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body,
-            });
-
-      const payload = (await res.json()) as {
-        campaign?: CampaignJson;
-        error?: string;
-      };
-      if (!res.ok || !payload.campaign) {
-        setError(payload.error ?? "Couldn’t save this campaign.");
+      let res: Response;
+      try {
+        res =
+          draft.id === null
+            ? await fetch("/api/campaigns", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body,
+              })
+            : await fetch(`/api/campaigns/${draft.id}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body,
+              });
+      } catch {
+        // About a campaign no longer on screen, whose kept copy still holds
+        // the work (see `opened`).
+        if (opened.current !== mine) return;
+        // No answer. Offline or not, it may have landed with only the answer
+        // lost, so it is left to the person and never sent again by itself:
+        // a second POST would be a second campaign.
+        setFailedOffline(!navigator.onLine);
+        // Whether the work is kept NOW, not when the save left: another tab
+        // signing out meanwhile clears it and stops this one keeping any.
+        const keptNow = latest.current.keeping;
+        // A first save may have made the campaign, so it is never "save
+        // again" (the branch's review, 3 Dec 2026): look first, as for a 5xx.
+        if (sent.id === null) {
+          const kept = keptNow ? " Your changes are kept on this device." : " Keep this page open.";
+          setError(
+            !navigator.onLine
+              ? `You’re offline, so we couldn’t tell whether this draft was created. When you’re back online, check the campaign list for it before you create it again.${kept}`
+              : `We couldn’t tell whether this draft was created. Check the campaign list for it before you create it again.${kept}`,
+          );
+          focusError();
+          if (navigator.onLine) await refreshList();
+          return;
+        }
+        setError(
+          !navigator.onLine
+            ? keptNow
+              ? "You’re offline, so this may not have been saved. Your changes are kept on this device — save again when you’re back online."
+              : "You’re offline, so this may not have been saved. Keep this page open and save again when you’re back online."
+            : keptNow
+              ? "Couldn’t reach the server. Your changes are kept on this device — try saving again."
+              : // Nothing kept, so a reload would lose them: say so (CodeRabbit on #56).
+                "Couldn’t reach the server. Keep this page open and try saving again.",
+        );
         focusError();
         return;
       }
 
-      setDraft(draftFrom(payload.campaign));
+      // A server error is often an HTML page, not JSON. Reading it as JSON
+      // threw, and the catch said "Couldn't reach the server" for what was
+      // the server answering (2 Dec 2026).
+      const payload = (await res.json().catch(() => ({}))) as {
+        campaign?: CampaignJson;
+        error?: string;
+      };
+      if (opened.current !== mine) {
+        // Saved or refused, it is not the campaign on screen any more
+        // (`opened`), so nothing on screen changes. A confirmed save still
+        // takes its own kept copy, if that holds exactly what was sent:
+        // otherwise opening it again would ask about changes that are saved.
+        if (res.ok && payload.campaign) {
+          local.clear(authoredFields(sent), keptEntity(sent.id));
+          await refreshList();
+        }
+        return;
+      }
+      if (!res.ok || !payload.campaign) {
+        // Kept NOW, as above.
+        const keptNow = latest.current.keeping;
+        // A server error on a first save, with none of the route's own words,
+        // may have followed the create (a crash, a gateway timeout): saving
+        // again would make a second campaign, so it says to look first, and
+        // the list is read again to look in (release review, 3 Dec 2026).
+        if (sent.id === null && res.status >= 500 && payload.error === undefined) {
+          setError(
+            `We couldn’t tell whether this draft was created. Check the campaign list for it before you create it again.${
+              keptNow ? " Your changes are kept on this device." : " Keep this page open."
+            }`,
+          );
+          focusError();
+          await refreshList();
+          return;
+        }
+        const refusal = payload.error ?? "Couldn’t save this campaign.";
+        // Ended as a sentence so another can follow it: the routes' own
+        // "Unauthorized" has no full stop.
+        const reason = /[.!?]$/.test(refusal) ? refusal : `${refusal}.`;
+        // A 5xx is worth another try; a 4xx would only be refused again. And
+        // with nothing kept on the device, a reload loses the work whatever
+        // the status — including the 401 that signing out in another tab
+        // brings, the likeliest way to have nothing kept (3 Dec 2026).
+        setError(
+          res.status >= 500
+            ? keptNow
+              ? `${reason} Your changes are kept on this device — try saving again.`
+              : `${reason} Keep this page open and try saving again.`
+            : keptNow
+              ? refusal
+              : `${reason} Keep this page open.`,
+        );
+        focusError();
+        return;
+      }
+
+      // Confirmed, so the kept copy goes — if it is still this tab's. A
+      // first save moves the key from campaign:new to the new id, and the
+      // writer only tends the current key, so campaign:new would otherwise
+      // be offered back the next time somebody pressed New; and another tab
+      // writing the same key since is not this tab's to delete.
+      const now = latest.current.draft;
+      local.clear(authoredFields(now));
+      const fresh = draftFrom(payload.campaign);
       setSavedId(payload.campaign.id);
-      setDirty(false);
+      setKnown(serverCopy(payload.campaign));
       setSaved(true);
+      if (now === sent) {
+        setDraft(fresh);
+        setDraftNote(null);
+        setDirty(false);
+      } else {
+        // Typed while it saved. The server's answer is what was SENT, and
+        // replacing the screen with it threw the newer words away, from the
+        // screen and from the device. Keep them; they are unsaved, against
+        // the version just saved.
+        setDraft((cur) => ({ ...fresh, ...authoredFields(cur) }));
+        setDraftNote("Saved. You’ve changed it since — save again to keep that too.");
+      }
       await refreshList();
-    } catch {
-      setError("Couldn’t reach the server. Check your connection and retry.");
-      focusError();
     } finally {
       setSaving(false);
     }
@@ -632,6 +962,20 @@ export default function Composer({
   */
   function focusError() {
     requestAnimationFrame(() => errorRef.current?.focus());
+  }
+
+  /*
+    Both of the kept-changes buttons take themselves away when pressed, which
+    would drop the keyboard focus to <body> (2.4.3). It goes to the form
+    instead, once the fields are enabled again — or, on a campaign that can
+    no longer be edited, to Duplicate, which is the way forward from there.
+  */
+  function focusAfterChoice() {
+    requestAnimationFrame(() => {
+      const name = document.getElementById("nl-name");
+      if (name instanceof HTMLInputElement && !name.disabled) name.focus();
+      else duplicateRef.current?.focus();
+    });
   }
 
   /**
@@ -651,16 +995,23 @@ export default function Composer({
    * the draft, and this runs after actions somebody takes mid-edit — it would
    * throw away whatever they had typed since.
    */
-  async function refreshDiagnosis(id: number) {
+  async function refreshDiagnosis(id: number, mine: number) {
     try {
       const res = await fetch(`/api/campaigns/${id}`);
       const payload = (await res.json()) as {
+        campaign?: CampaignJson;
         health?: CampaignHealth;
         recipients?: Record<RecipientStatus, number>;
       };
-      if (!res.ok) return;
+      // Not for another campaign's screen (`opened`): the stop confirmation
+      // is built from `recipients`.
+      if (!res.ok || opened.current !== mine) return;
       setHealth(payload.health ?? null);
       setRecipients(payload.recipients ?? null);
+      // Queueing and discarding recipients move updated_at; follow it when
+      // the words are the ones this screen holds (ServerCopy).
+      const campaign = payload.campaign;
+      if (campaign) setKnown((k) => adoptIfUnchanged(k, campaign));
     } catch {
       // Best effort, and deliberately silent: the action it follows has
       // already succeeded and said so. An error here would report a failure
@@ -679,6 +1030,7 @@ export default function Composer({
   async function queueRecipients() {
     if (savedId === null || queue.kind === "working") return;
     setQueue({ kind: "working" });
+    const mine = opened.current;
     try {
       const res = await fetch(`/api/campaigns/${savedId}/audience`, {
         method: "POST",
@@ -688,6 +1040,11 @@ export default function Composer({
         total?: number;
         error?: string;
       };
+      // About a campaign no longer on screen (`opened`): the rail shows it.
+      if (opened.current !== mine) {
+        await refreshList();
+        return;
+      }
       if (!res.ok) {
         setQueue({
           kind: "error",
@@ -699,8 +1056,9 @@ export default function Composer({
       setQueue({ kind: "done", inserted: payload.inserted ?? 0, total });
       setDraft((d) => ({ ...d, recipientCount: total }));
       setAudienceTick((n) => n + 1);
-      await Promise.all([refreshList(), refreshDiagnosis(savedId)]);
+      await Promise.all([refreshList(), refreshDiagnosis(savedId, mine)]);
     } catch {
+      if (opened.current !== mine) return;
       setQueue({
         kind: "error",
         message: "Couldn’t reach the server.",
@@ -729,6 +1087,7 @@ export default function Composer({
     if (savedId === null || queue.kind === "working") return;
 
     setQueue({ kind: "working" });
+    const mine = opened.current;
     try {
       const res = await fetch(`/api/campaigns/${savedId}/audience`, {
         method: "DELETE",
@@ -738,6 +1097,11 @@ export default function Composer({
         total?: number;
         error?: string;
       };
+      // About a campaign no longer on screen (`opened`): the rail shows it.
+      if (opened.current !== mine) {
+        await refreshList();
+        return;
+      }
       if (!res.ok) {
         setQueue({
           kind: "error",
@@ -749,8 +1113,9 @@ export default function Composer({
       setQueue({ kind: "discarded", deleted: payload.deleted ?? 0, total });
       setDraft((d) => ({ ...d, recipientCount: total }));
       setAudienceTick((n2) => n2 + 1);
-      await Promise.all([refreshList(), refreshDiagnosis(savedId)]);
+      await Promise.all([refreshList(), refreshDiagnosis(savedId, mine)]);
     } catch {
+      if (opened.current !== mine) return;
       setQueue({ kind: "error", message: "Couldn’t reach the server." });
     }
   }
@@ -774,6 +1139,7 @@ export default function Composer({
     const scheduledAt = target.iso;
 
     setSchedule({ kind: "working" });
+    const mine = opened.current;
     try {
       const res = await fetch(`/api/campaigns/${savedId}/schedule`, {
         method: "POST",
@@ -786,6 +1152,11 @@ export default function Composer({
         sent?: SweepSummary | null;
         error?: string;
       };
+      // About a campaign no longer on screen (`opened`): the rail shows it.
+      if (opened.current !== mine) {
+        await refreshList();
+        return;
+      }
       if (!res.ok || !payload.campaign) {
         setSchedule({
           kind: "error",
@@ -793,22 +1164,55 @@ export default function Composer({
         });
         return;
       }
-      setDraft(draftFrom(payload.campaign));
+      takeServerState(payload.campaign);
       setSchedule({
         kind: "armed",
         immediate: payload.immediate === true,
         sent: payload.sent ?? null,
       });
-      await Promise.all([refreshList(), refreshDiagnosis(savedId)]);
+      await Promise.all([refreshList(), refreshDiagnosis(savedId, mine)]);
     } catch {
-      setSchedule({ kind: "error", message: "Couldn’t reach the server." });
+      if (opened.current === mine) {
+        setSchedule({ kind: "error", message: "Couldn’t reach the server." });
+      }
     }
+  }
+
+  /**
+   * The server's answer to a schedule change: its status, times and counts.
+   *
+   * Its words only when there are no unsaved ones. Cancelling a schedule
+   * with edits on screen used to replace them with the server's text, leave
+   * `dirty` set, and so overwrite the copy kept on the device with the very
+   * words it existed to protect (2 Dec 2026 review).
+   *
+   * ── SENT WHILE IT WAS BEING CHANGED (3 Dec 2026 review) ──
+   * Typing while "Send now" is on its way, then the answer saying it went:
+   * the campaign can no longer take those words, `unsaved` went false with
+   * `editable`, and the kept copy was deleted with the form locked over it.
+   * Now the screen shows what was sent, and the changes are asked about the
+   * way a reload would ask (DraftConflict: copy them out, or discard them,
+   * confirmed). With nowhere to keep them, they stay on screen as before.
+   */
+  function takeServerState(c: CampaignJson) {
+    const fresh = draftFrom(c);
+    const keepWords = latest.current.dirty;
+    if (keepWords && !isEditableStatus(c.status) && latest.current.keeping) {
+      setDraft(fresh);
+      setDirty(false);
+      setKnown((k) => adoptIfUnchanged(k, c));
+      local.askAgain();
+      return;
+    }
+    setDraft((cur) => (keepWords ? { ...fresh, ...authoredFields(cur) } : fresh));
+    setKnown((k) => adoptIfUnchanged(k, c));
   }
 
   /** Disarm it again: scheduled → draft. The recipient rows are left alone. */
   async function cancelSchedule() {
     if (savedId === null || schedule.kind === "working") return;
     setSchedule({ kind: "working" });
+    const mine = opened.current;
     try {
       const res = await fetch(`/api/campaigns/${savedId}/schedule`, {
         method: "DELETE",
@@ -817,6 +1221,11 @@ export default function Composer({
         campaign?: CampaignJson;
         error?: string;
       };
+      // About a campaign no longer on screen (`opened`): the rail shows it.
+      if (opened.current !== mine) {
+        await refreshList();
+        return;
+      }
       if (!res.ok || !payload.campaign) {
         setSchedule({
           kind: "error",
@@ -824,11 +1233,13 @@ export default function Composer({
         });
         return;
       }
-      setDraft(draftFrom(payload.campaign));
+      takeServerState(payload.campaign);
       setSchedule({ kind: "cancelled" });
-      await Promise.all([refreshList(), refreshDiagnosis(savedId)]);
+      await Promise.all([refreshList(), refreshDiagnosis(savedId, mine)]);
     } catch {
-      setSchedule({ kind: "error", message: "Couldn’t reach the server." });
+      if (opened.current === mine) {
+        setSchedule({ kind: "error", message: "Couldn’t reach the server." });
+      }
     }
   }
 
@@ -844,6 +1255,7 @@ export default function Composer({
   async function requeueFailed() {
     if (savedId === null || requeue.kind === "working") return;
     setRequeue({ kind: "working" });
+    const mine = opened.current;
     try {
       const res = await fetch(`/api/campaigns/${savedId}/requeue`, {
         method: "POST",
@@ -852,6 +1264,13 @@ export default function Composer({
         requeued?: number;
         error?: string;
       };
+      // Another campaign is on screen now (`opened`). Re-opening this one
+      // would pull the editor back to it, over whatever is being written.
+      // The switch set this control idle, so there is nothing to undo.
+      if (opened.current !== mine) {
+        await refreshList();
+        return;
+      }
       if (!res.ok) {
         throw new Error(payload.error ?? "Couldn't put those back.");
       }
@@ -860,12 +1279,17 @@ export default function Composer({
         status has changed underneath this screen — sent/failed back to draft,
         and every recipient row back to queued — so re-reading is the only way
         the panel, the counts and the health line agree with the database.
-        `open` clears the requeue state, so it is set idle afterwards.
+        `open` sets this control idle when the campaign arrives; it is set
+        idle here too, for when that read fails.
       */
       await open(savedId);
       await refreshList();
+      // As for a stop: the campaign the person went to may have arrived
+      // since, and this control is now its own.
+      if (opened.current !== mine) return;
       setRequeue({ kind: "idle" });
     } catch (err) {
+      if (opened.current !== mine) return;
       setRequeue({
         kind: "error",
         message:
@@ -901,6 +1325,7 @@ export default function Composer({
     if (savedId === null || abort.kind === "working") return;
 
     setAbort({ kind: "working" });
+    const mine = opened.current;
     try {
       const res = await fetch(`/api/campaigns/${savedId}/abort`, {
         method: "POST",
@@ -910,6 +1335,12 @@ export default function Composer({
         alreadySent?: number;
         error?: string;
       };
+      // Another campaign is on screen now (`opened`). Re-opening this one
+      // would pull the editor back to it, over whatever is being written.
+      if (opened.current !== mine) {
+        await refreshList();
+        return;
+      }
       if (!res.ok) {
         setAbort({
           kind: "error",
@@ -926,12 +1357,16 @@ export default function Composer({
       // it is per-campaign, so opening one has to forget the last one's result.
       await open(savedId);
       await refreshList();
+      // The campaign the person went to while this was answered (it was
+      // loading) may have arrived since: the result is not about it.
+      if (opened.current !== mine) return;
       setAbort({
         kind: "stopped",
         stopped: payload.stopped ?? 0,
         alreadySent: payload.alreadySent ?? 0,
       });
     } catch {
+      if (opened.current !== mine) return;
       setAbort({ kind: "error", message: "Couldn’t reach the server." });
     }
   }
@@ -945,7 +1380,7 @@ export default function Composer({
         : key === "preheader"
           ? preheaderRef.current
           : bodyRef.current;
-    if (!el || !editable) return;
+    if (!el || !canEdit) return;
 
     const value = el.value;
     const start = el.selectionStart ?? value.length;
@@ -1154,7 +1589,7 @@ export default function Composer({
 
   const subjectLong = draft.subject.length > SUBJECT_DISPLAY_LIMIT;
   const canSave =
-    editable &&
+    canEdit &&
     dirty &&
     !saving &&
     draft.name.trim().length > 0 &&
@@ -1173,7 +1608,13 @@ export default function Composer({
           welcomeEnabled={welcomeEnabled}
           // Not `onNew={startNew}`: an argument would arrive as `force`.
           onNew={() => startNew()}
-          onOpen={(id) => void open(id)}
+          // The campaign already open, with unsaved changes: re-reading it
+          // would put the server's copy over them, and the guard does not
+          // ask about the campaign on screen. Nothing to open.
+          onOpen={(id) => {
+            if (id === draft.id && dirty) return;
+            void open(id);
+          }}
           onKeepEditing={keepEditing}
           onDiscardAndGo={discardAndGo}
         />
@@ -1240,6 +1681,7 @@ export default function Composer({
             */}
             {draft.id !== null && (
               <button
+                ref={duplicateRef}
                 type="button"
                 className="nl-duplicate"
                 onClick={duplicate}
@@ -1271,6 +1713,42 @@ export default function Composer({
           {error}
         </LiveRegion>
 
+        {/* Offline, a restore, coming back online: results, not errors.
+            Quiet while an error is up, which already says what matters. */}
+        <LiveRegion className="nl-note">{error ? null : (offlineNote ?? draftNote)}</LiveRegion>
+
+        <DraftConflict
+          question={
+            local.conflict
+              ? editable
+                ? `You have changes to this campaign from ${formatKeptTime(local.conflict.savedAt)} that were never saved, and it has changed since then.`
+                : `You have changes to this campaign from ${formatKeptTime(local.conflict.savedAt)} that were never saved, but it is ${STATUS_LABELS[draft.status].toLowerCase()} now and can’t take them. Copy them from the box below into a duplicate.`
+              : null
+          }
+          // What differs, by field: the body alone said nothing when only the
+          // name had changed (2 Dec 2026 review).
+          excerpt={local.conflict ? describeChanges(local.conflict.value, authored) : undefined}
+          // Sent since: the words cannot go back in, so they can be copied
+          // out — every field, not only the subject and message.
+          copyText={local.conflict && !editable ? keptCopyText(local.conflict.value) : undefined}
+          copyLabel="Your unsaved changes, to copy"
+          keepLocalLabel="Use my unsaved changes"
+          keepServerLabel="Discard my unsaved changes"
+          discardTitle="Discard your unsaved changes?"
+          onKeepLocal={
+            editable
+              ? () => {
+                  local.keepLocal();
+                  focusAfterChoice();
+                }
+              : undefined
+          }
+          onKeepServer={() => {
+            local.keepServer();
+            focusAfterChoice();
+          }}
+        />
+
         {draft.status === "imported" ? (
           /* A past issue from another tool. Not a warning: nothing is wrong,
              it was simply never ours to send. */
@@ -1297,7 +1775,7 @@ export default function Composer({
               replace work somebody has already done — and the undo for that
               is "retype it".
             */}
-            {draft.id === null && editable && (
+            {draft.id === null && canEdit && (
               <section className="nl-card">
                 <h2 className="nl-card-title">Start from</h2>
                 <div className="nl-seg nl-seg--wrap" role="group" aria-label="Start from a template">
@@ -1349,7 +1827,7 @@ export default function Composer({
                   autoComplete="off"
                   value={draft.name}
                   maxLength={CAMPAIGN_NAME_MAX}
-                  disabled={!editable}
+                  disabled={!canEdit}
                   onChange={(e) => patch({ name: e.target.value })}
                 />
               </div>
@@ -1368,7 +1846,7 @@ export default function Composer({
                   autoComplete="off"
                   value={draft.subject}
                   maxLength={CAMPAIGN_SUBJECT_MAX}
-                  disabled={!editable}
+                  disabled={!canEdit}
                   onFocus={() => {
                     lastFocused.current = "subject";
                   }}
@@ -1397,7 +1875,7 @@ export default function Composer({
                   autoComplete="off"
                   value={draft.preheader}
                   maxLength={CAMPAIGN_PREHEADER_MAX}
-                  disabled={!editable}
+                  disabled={!canEdit}
                   onFocus={() => {
                     lastFocused.current = "preheader";
                   }}
@@ -1409,7 +1887,7 @@ export default function Composer({
                 heroImageUrl={draft.heroImageUrl}
                 heroImageAlt={draft.heroImageAlt}
                 products={draft.products}
-                disabled={!editable}
+                disabled={!canEdit}
                 onChange={patch}
                 newProduct={blankProduct}
               />
@@ -1422,7 +1900,7 @@ export default function Composer({
                   id="nl-template"
                   className="nl-select"
                   value={draft.templateKey}
-                  disabled={!editable}
+                  disabled={!canEdit}
                   onChange={(e) =>
                     patch({ templateKey: e.target.value as TemplateKey })
                   }
@@ -1449,7 +1927,7 @@ export default function Composer({
                     key={t.name}
                     type="button"
                     className="nl-token"
-                    disabled={!editable}
+                    disabled={!canEdit}
                     title={t.hint}
                     onClick={() => insertToken(t.token)}
                   >
@@ -1474,7 +1952,7 @@ export default function Composer({
                   value={draft.body}
                   maxLength={CAMPAIGN_BODY_MAX}
                   rows={14}
-                  disabled={!editable}
+                  disabled={!canEdit}
                   onFocus={() => {
                     lastFocused.current = "body";
                   }}

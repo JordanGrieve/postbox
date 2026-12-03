@@ -45,13 +45,18 @@ import "server-only";
  *
  * A missing value here is a real fault and still deserves attention, but taking
  * the whole app down for the pilot client is a worse outcome than degraded mail
- * addressing. It logs — which reaches Sentry — and carries on.
+ * addressing. It logs with console.error and carries on. Since 2 Dec 2026 that
+ * line reaches Sentry too, in production builds, through the console capture
+ * in the server and edge configs (lib/sentry-console.ts; it needs the
+ * "[config]" prefix). Before then it went only to Vercel's logs, whatever this
+ * comment said. It is logged when a server instance first loads this module,
+ * so expect one event per instance, not one per request.
  */
-function orDefault(name: string, value: string | undefined, fallback: string): string {
+function orDefault(variable: string, value: string | undefined, fallback: string): string {
   if (value) return value;
   if (process.env.NODE_ENV === "production") {
     console.error(
-      `[config] ${name} is not set; falling back to ${fallback}. ` +
+      `[config] ${variable} is not set; falling back to ${fallback}. ` +
         `This is a misconfiguration — set it in the deployment environment.`,
     );
   }

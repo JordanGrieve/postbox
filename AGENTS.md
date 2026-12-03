@@ -1,3 +1,7 @@
+Before any change, review, PR or merge, read ENGINEERING.md and follow it. If a request conflicts with it, say so before proceeding.
+
+@ENGINEERING.md
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know
@@ -79,19 +83,28 @@ So:
 
 Almost every screen in this product is behind Clerk, and most also need a
 workspace with data in it. That is why layout bugs survived here for months:
-nobody could look. Five test files fix that, and they are the first thing to
-reach for before opening a browser.
+nobody could look. Seven test files fix that, and they are the first thing to
+reach for before opening a browser. `.claude/skills/verify-ui` maps each one
+to its env var and says how to probe what it writes.
 
-- `tests/admin-sections-render.test.tsx` — the six console panes
-- `tests/mail-views-render.test.tsx` — inbox, thread, rail, labels, onboarding
+- `tests/admin-sections-render.test.tsx` — every console section, bug reports
+  included, rendered through the real `app/(admin)/admin/page.tsx` (since
+  3 Dec 2026; it used to hand-draw a nav that no longer existed)
+- `tests/mail-views-render.test.tsx` — inbox, thread, rail, onboarding and the
+  phone setup strip, report-a-bug
 - `tests/settings-views-render.test.tsx` — themes, sender, brand, auto-reply, install
-- `tests/newsletter-views-render.test.tsx` — the composer
+- `tests/newsletter-views-render.test.tsx` — the composer, through the real
+  `/newsletters/write` page
 - `tests/subscribers-views-render.test.tsx` — the subscriber list
 - `tests/public-views-render.test.tsx` — home, pricing, contact, privacy, terms,
   no-access, 404, and the subscribe/unsubscribe pages a client's customer sees
 - `tests/dashboard-views-render.test.tsx` — MailNav, /search, /settings/billing,
-  /settings/contacts, /settings/forms, /settings/team, /settings/access-log and
+  /settings/website, /settings/forms, /settings/team, /settings/access-log and
   /subscribers/[id]
+
+`tests/harness-stylesheets.test.ts` checks that each harness copies every
+stylesheet the components it renders import: two banners were measured
+unstyled for months, which hid a 5.24:1 pill.
 
 **Check the harnesses against the route tree, not against themselves.** The
 five component harnesses covered the screens somebody had thought to build a

@@ -95,9 +95,8 @@ export async function POST(req: Request): Promise<Response> {
       const result = await syncClerkUserEmail(user.id, email);
       if (result === "taken") {
         console.warn(
-          "[clerk-webhook] user.updated %s: %s is held by another agent row; address not synced",
+          "[clerk-webhook] user.updated %s: the address is held by another agent row; not synced",
           user.id,
-          email,
         );
       }
     }

@@ -17,10 +17,16 @@ You never edit. You report.
 
 ## What you are reviewing against
 
-CLAUDE.md pulls in AGENTS.md and STYLE-GUIDE.md, so you already
-have them. AGENTS.md wins wherever it and STYLE-GUIDE.md disagree.
+CLAUDE.md pulls in AGENTS.md (which imports ENGINEERING.md) and
+STYLE-GUIDE.md, so you already have them. AGENTS.md wins wherever it and
+STYLE-GUIDE.md disagree. Hold the PR description to the definition of done
+in ENGINEERING.md section 11: a box ticked without evidence is a finding.
 
-Read the change first: `git diff main...HEAD`, or the diff the caller names.
+Read the change first: `git fetch origin`, then the diff the caller names.
+By default that is `git diff origin/staging...HEAD` for a feature PR (they
+merge into `staging`), and `git diff origin/main...origin/staging` for the
+release PR. Never a bare `main` or `staging`: in a worktree the local copy can
+be weeks old, and the diff then includes PRs already merged.
 Read the whole of every file the diff touches, not just the changed lines. Most
 of the failures below are invisible in a hunk and obvious in a file.
 

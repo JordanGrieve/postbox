@@ -131,6 +131,33 @@ export default function MailNavShell({
   }, [drawerOpen]);
 
   /*
+    ── FOLLOWING A LINK CLOSES THE DRAWER, HEARD AT THE DOCUMENT ──
+    Tapping any link in the drawer navigates, so the drawer must close. That
+    was a delegated onClick on the <nav> until 2 Dec 2026, and NVDA called
+    the navigation landmark and the workspace name "clickable": React gives
+    any element with an onClick prop a no-op `onclick` (a Safari
+    workaround), and Chrome exposes any element with a click listener as
+    clickable. A listener added on the <nav> by hand would be found the same
+    way, so it is on the document, only while the drawer is open, and acts
+    only on a click inside an <a> inside the nav. Enter on a link fires the
+    same click, so the keyboard gets the same behaviour, and the jsx-a11y
+    disable the onClick needed is gone.
+  */
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!drawerOpen || !nav) return;
+    const onClick = (e: MouseEvent) => {
+      const target = e.target;
+      if (target instanceof Element && nav.contains(target) && target.closest("a")) {
+        returnFocusRef.current = false;
+        setNavOpen(false);
+      }
+    };
+    document.addEventListener("click", onClick);
+    return () => document.removeEventListener("click", onClick);
+  }, [drawerOpen]);
+
+  /*
     ── A DISCLOSURE, NOT AN ARIA MENU ──
     This claimed role="menu" until 28 Nov 2026 without any of what a menu
     promises a screen-reader user: arrow keys, Home/End, focus moved into it.
@@ -201,11 +228,6 @@ export default function MailNavShell({
         <div className="pb-scrim" onClick={() => closeNav(true)} aria-hidden />
       )}
 
-      {/* The rules report on the ELEMENT, not on the onClick line, so the
-          directive below has to sit here rather than beside the handler — and
-          it has to be a comment of its own, because ESLint only reads a
-          directive when it is the first text in the comment. */}
-      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions */}
       <nav
         ref={navRef}
         className="pb-sidebar pbm-nav"
@@ -214,22 +236,6 @@ export default function MailNavShell({
         // Never on desktop, where this is the visible column.
         inert={phone && !drawerOpen}
         aria-label="Mail folders"
-        // Tapping any link in the drawer navigates, so the drawer must close.
-        //
-        // ── WHY THE RULE IS DISABLED HERE AND NOT SATISFIED ──
-        // This is delegation, not a click target: the handler does nothing
-        // unless the click came from inside an <a>. Those anchors are already
-        // keyboard-operable, and activating one with Enter fires a click that
-        // bubbles to exactly this handler, so a keyboard user gets identical
-        // behaviour. The rule cannot see through delegation.
-        //
-        // Satisfying it would be worse than disabling it. An onKeyDown on the
-        // <nav> fires for every keystroke inside the drawer, including typing
-        // in any future field, and a tabIndex would put a stop on the tab
-        // order in front of the links people actually want.
-        onClick={(e) => {
-          if ((e.target as HTMLElement).closest("a")) closeNav(false);
-        }}
       >
         {/*
           NO CLOSE BUTTON. Tapping anywhere outside the drawer closes it, and
@@ -272,8 +278,14 @@ export default function MailNavShell({
             <Icon name="mail" size={18} />
             <span className="pbm-folder-label">Inbox</span>
             {/* What is waiting on a reply, the number the list's "To reply"
-                tab shows. */}
+                tab shows. Read as "Inbox, 12 to reply" rather than
+                "Inbox12" (NVDA, 2 Dec 2026): the row is a flex row, Chrome
+                drops a space between flex items from what it reads out, and
+                a hidden no-break space is kept. The hidden words say what
+                the number counts, which the screen shows by position only. */}
+            <span className="pbm-sr">,&nbsp;</span>
             <span className="pbm-folder-count">{counts.inbox}</span>
+            <span className="pbm-sr">&nbsp;to reply</span>
           </Link>
           <Link prefetch={false}
             href="/newsletters"

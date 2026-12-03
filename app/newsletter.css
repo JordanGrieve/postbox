@@ -463,6 +463,16 @@
   color: var(--pdf-fg);
 }
 
+/* The messages across the top of the composer, which otherwise run the
+   width of the page: 195 characters to a line at 1280 (1.4.8 wants 80).
+   The offline and kept-on-this-device messages (2 Dec 2026) are the long
+   ones, and the not-editable note already ran past it. The notes inside
+   the panels sit in narrow cards and are left as they are. */
+.nl-main > .nl-error,
+.nl-main > .nl-note {
+  max-width: 46ch;
+}
+
 /* ── merge tags ─────────────────────────────────────────────── */
 
 .nl-tokens {

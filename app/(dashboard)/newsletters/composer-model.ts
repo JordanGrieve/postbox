@@ -3,6 +3,8 @@ import type { SweepSummary } from "@/lib/campaign-cron";
 import {
   DEFAULT_TEMPLATE_KEY,
   STARTER_CAMPAIGN_BODY,
+  TEMPLATE_LABELS,
+  isTemplateKey,
   lookFor,
   type AudienceSkipReason,
   type TemplateKey,
@@ -200,6 +202,187 @@ export function draftFrom(c: CampaignJson): Draft {
     recipientCount: c.recipientCount,
     scheduledAtIso: c.scheduledAt,
   };
+}
+
+// ── Kept on this device (lib/use-local-draft.ts) ─────────────────
+
+/**
+ * The fields the server holds and the person never types. Everything else on
+ * a Draft is authored, so a new field is kept on the device by default — and
+ * `authoredFields` and `parseAuthored` stop compiling until they name it.
+ */
+type ServerHeld = "id" | "listId" | "status" | "recipientCount" | "scheduledAtIso";
+
+/** What a kept draft of a campaign holds: the person's words, nothing else. */
+export type AuthoredFields = Omit<Draft, ServerHeld>;
+
+export function authoredFields(d: Draft): AuthoredFields {
+  return {
+    name: d.name,
+    subject: d.subject,
+    preheader: d.preheader,
+    templateKey: d.templateKey,
+    body: d.body,
+    heroImageUrl: d.heroImageUrl,
+    heroImageAlt: d.heroImageAlt,
+    products: d.products,
+  };
+}
+
+/**
+ * A kept campaign read back, or null when it is not one. Storage outlives a
+ * deploy, so a shape from an older Postbox is refused rather than trusted.
+ */
+export function parseAuthored(stored: unknown): AuthoredFields | null {
+  if (typeof stored !== "object" || stored === null) return null;
+  const s = stored as Record<string, unknown>;
+  const text = ["name", "subject", "preheader", "body", "heroImageUrl", "heroImageAlt"] as const;
+  if (!text.every((k) => typeof s[k] === "string")) return null;
+  if (!isTemplateKey(s.templateKey) || !Array.isArray(s.products)) return null;
+  const products: DraftProduct[] = [];
+  for (const p of s.products as unknown[]) {
+    if (typeof p !== "object" || p === null) return null;
+    const q = p as Record<string, unknown>;
+    if (![q.name, q.imageUrl, q.price, q.url].every((v) => typeof v === "string")) return null;
+    // A fresh key: the counter that issued the stored one started again at
+    // 1 when the page loaded, and two rows sharing a key confuse React.
+    // Every field named, not spread over a blank row: a field added to
+    // DraftProduct must fail here rather than come back silently empty.
+    products.push({
+      id: blankProduct().id,
+      name: q.name as string,
+      imageUrl: q.imageUrl as string,
+      price: q.price as string,
+      url: q.url as string,
+    } satisfies DraftProduct);
+  }
+  return {
+    name: s.name as string,
+    subject: s.subject as string,
+    preheader: s.preheader as string,
+    templateKey: s.templateKey,
+    body: s.body as string,
+    heroImageUrl: s.heroImageUrl as string,
+    heroImageAlt: s.heroImageAlt as string,
+    products,
+  };
+}
+
+/**
+ * The version a kept draft is written against. The status is part of it: a
+ * draft written while the campaign was a draft must not be put back silently
+ * into one that has since been scheduled or sent.
+ */
+export function campaignVersion(c: Pick<CampaignJson, "status" | "updatedAt">): string {
+  return `${c.status}@${c.updatedAt}`;
+}
+
+/** The authored words as one comparable string; a product's row key is not a word. */
+export function contentKey(a: AuthoredFields): string {
+  return JSON.stringify([
+    a.name,
+    a.subject,
+    a.preheader,
+    a.templateKey,
+    a.body,
+    a.heroImageUrl,
+    a.heroImageAlt,
+    a.products.map((p) => [p.name, p.imageUrl, p.price, p.url]),
+  ]);
+}
+
+/**
+ * What the server held when this screen last read it: the version, and the
+ * words at that version.
+ *
+ * ── WHY THE WORDS TOO ──
+ * Scheduling, cancelling and queueing all move updated_at. Keeping the old
+ * version after those made the person's own later edits come back as "it has
+ * changed since" (2 Dec 2026 review). Taking the new version blindly would
+ * be worse: if a colleague's edit came with it, a kept draft would be put
+ * back over words this screen never loaded. So a newer version is adopted
+ * only when its words are the ones already known — the status or a count
+ * moved, nobody rewrote it.
+ */
+export type ServerCopy = { version: string; content: string };
+
+export function serverCopy(c: CampaignJson): ServerCopy {
+  return { version: campaignVersion(c), content: contentKey(authoredFields(draftFrom(c))) };
+}
+
+/** `known`, moved on to `c`'s version only if `c` holds the same words. */
+export function adoptIfUnchanged(known: ServerCopy | null, c: CampaignJson): ServerCopy | null {
+  const next = serverCopy(c);
+  return known !== null && known.content === next.content ? next : known;
+}
+
+const FIELD_NAMES: Record<keyof AuthoredFields, string> = {
+  name: "campaign name",
+  subject: "subject line",
+  preheader: "preheader",
+  templateKey: "layout",
+  body: "message",
+  heroImageUrl: "image",
+  heroImageAlt: "image",
+  products: "products",
+};
+
+/**
+ * "Changed on this device: subject line and message." — what a kept draft
+ * differs from the server's copy in, so the choice is not made blind.
+ */
+export function describeChanges(kept: AuthoredFields, server: AuthoredFields): string {
+  const names: string[] = [];
+  for (const key of Object.keys(FIELD_NAMES) as (keyof AuthoredFields)[]) {
+    const same =
+      key === "products"
+        ? JSON.stringify(kept.products.map((p) => [p.name, p.imageUrl, p.price, p.url])) ===
+          JSON.stringify(server.products.map((p) => [p.name, p.imageUrl, p.price, p.url]))
+        : kept[key] === server[key];
+    if (!same && !names.includes(FIELD_NAMES[key])) names.push(FIELD_NAMES[key]);
+  }
+  if (names.length === 0) return "Nothing differs from the saved copy.";
+  const list =
+    names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return `Changed on this device: ${list}.`;
+}
+
+/**
+ * Every kept field written out, for the box a campaign that can no longer
+ * take them offers to copy from. It held the subject and message only, so a
+ * changed name, preheader, image or product could not be got out at all;
+ * Duplicate copies the server's campaign, not these (3 Dec 2026 review).
+ * Each field is named, so a new one does not compile until it is here too.
+ * In the order the form shows them; empty optional ones are left out.
+ */
+export function keptCopyText(a: AuthoredFields): string {
+  const products = a.products.filter((p) =>
+    [p.name, p.imageUrl, p.price, p.url].some((v) => v.trim()),
+  );
+  const parts = {
+    name: `Campaign name: ${a.name}`,
+    subject: `Subject line: ${a.subject}`,
+    preheader: a.preheader.trim() ? `Preheader: ${a.preheader}` : null,
+    heroImageUrl: a.heroImageUrl.trim() ? `Image: ${a.heroImageUrl}` : null,
+    heroImageAlt: a.heroImageAlt.trim() ? `Image description: ${a.heroImageAlt}` : null,
+    products:
+      products.length === 0
+        ? null
+        : [
+            "",
+            "Products:",
+            ...products.flatMap((p) => [
+              `- ${p.name.trim() || "(no name)"}${p.price.trim() ? `, ${p.price}` : ""}`,
+              ...(p.imageUrl.trim() ? [`  Image: ${p.imageUrl}`] : []),
+              ...(p.url.trim() ? [`  Link: ${p.url}`] : []),
+            ]),
+          ].join("\n"),
+    templateKey: `Layout: ${TEMPLATE_LABELS[a.templateKey].name}`,
+    body: `\nMessage:\n${a.body}`,
+  } satisfies Record<keyof AuthoredFields, string | null>;
+  return Object.values(parts)
+    .filter((part) => part !== null)
+    .join("\n");
 }
 
 // ── Labels ───────────────────────────────────────────────────────

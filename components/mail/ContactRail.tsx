@@ -266,15 +266,19 @@ export default function ContactRail({
           {emailTypo && (
             <p className="pbm-rail-warn">{describeEmailTypo(emailTypo)}</p>
           )}
-          <Field
-            label="First got in touch"
-            value={firstSeen}
-            fallback="Not recorded"
-          />
-          <Field
-            label="Conversations with you"
-            value={String(contact.ticketCount)}
-          />
+          {/* A label and its value, so a description list (NVDA run,
+              2 Dec 2026): as paragraphs they read as four unrelated lines. */}
+          <dl className="pbm-rail-facts">
+            <Field
+              label="First got in touch"
+              value={firstSeen}
+              fallback="Not recorded"
+            />
+            <Field
+              label="Conversations with you"
+              value={String(contact.ticketCount)}
+            />
+          </dl>
         </div>
 
         {notes && addNote && deleteNote ? (
@@ -319,11 +323,11 @@ function Field({
 }) {
   return (
     <div>
-      <p className="pbm-rail-label">{label}</p>
+      <dt className="pbm-rail-label">{label}</dt>
       {value ? (
-        <p className="pbm-rail-value">{value}</p>
+        <dd className="pbm-rail-value">{value}</dd>
       ) : (
-        <p className="pbm-rail-void">{fallback ?? "Not recorded"}</p>
+        <dd className="pbm-rail-void">{fallback ?? "Not recorded"}</dd>
       )}
     </div>
   );

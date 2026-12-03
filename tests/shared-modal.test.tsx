@@ -99,6 +99,65 @@ describe("Modal", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  /*
+    NVDA, 2 Dec 2026: "clickable" before the cross in every modal. The
+    backdrop gesture was an onClick on the <dialog>; React gives such an
+    element a no-op `onclick`, and Chrome announces anything with a click
+    listener as clickable. It is heard at the document now.
+  */
+  describe("the backdrop closes it, with no click handler on the dialog", () => {
+    const shown = (props: { closeOnLinkClick?: boolean } = {}) => {
+      const onClose = vi.fn();
+      const { container } = render(
+        <Modal open onClose={onClose} title="Hello" closeLabel="Close hello" {...props}>
+          <p className="body">body</p>
+          <a href="#where">Somewhere</a>
+        </Modal>,
+      );
+      const link = screen.getByRole("link", { name: "Somewhere" });
+      link.addEventListener("click", (e) => e.preventDefault());
+      return { dialog: container.querySelector("dialog")!, onClose, link };
+    };
+
+    it("carries none, so Chrome does not call it clickable", () => {
+      const { dialog } = shown();
+      expect(dialog.onclick, "the dialog has a click handler").toBeNull();
+    });
+
+    it("is still a click target on iOS, which needs a listener or cursor: pointer on what was tapped", () => {
+      /*
+        React's no-op onclick was what made iOS Safari turn a backdrop tap
+        into a click. Without it, the dialog must say cursor: pointer, and
+        hand auto back to its children so nothing inside changes.
+      */
+      const css = read("app/globals.css");
+      expect(css).toMatch(/\n\.pb-modal\s*\{\s*cursor:\s*pointer;\s*\}/);
+      expect(css).toMatch(/\n:where\(\.pb-modal\)\s*>\s*\*\s*\{\s*cursor:\s*auto;\s*\}/);
+    });
+
+    it("closes on a click on the backdrop, which lands on the dialog itself", () => {
+      const { dialog, onClose } = shown();
+      fireEvent.click(dialog);
+      expect(dialog.open).toBe(false);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("stays open on a click inside, and on a link unless asked to close on one", () => {
+      const { dialog, link } = shown();
+      fireEvent.click(dialog.querySelector(".body")!);
+      fireEvent.click(link);
+      expect(dialog.open).toBe(true);
+    });
+
+    it("closes on a link inside when asked to", () => {
+      const { dialog, link } = shown({ closeOnLinkClick: true });
+      fireEvent.click(dialog.querySelector(".body")!);
+      expect(dialog.open).toBe(true);
+      fireEvent.click(link);
+      expect(dialog.open).toBe(false);
+    });
+  });
+
   it("Escape can be held by the caller", () => {
     const { container } = render(
       <Modal open onClose={vi.fn()} title="Hello" closeLabel="Close hello" onEscape={() => true}>

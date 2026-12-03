@@ -216,6 +216,25 @@ heading, the consequence is one sentence, the buttons are Cancel and the
 verb (never "OK"), and focus starts on Cancel. Destructive verbs are
 `.stg-button--danger`; a send that destroys nothing is the primary button.
 
+### Work kept on the device (3 Dec 2026)
+
+An editor whose text would be lost by a reload, a closed tab or a dropped
+connection keeps it with `useLocalDraft` (`lib/use-local-draft.ts`; the reply
+box and the newsletter composer do). Coming back to unchanged server data, the
+text simply returns and the editor's `LiveRegion` says so. Coming back to a
+record that changed on the server since, the editor asks through
+`components/DraftConflict.tsx`: the question names what differs, shows the
+start of the kept text, and the editor is read-only until it is answered.
+A campaign sent while it is being changed asks the same question there and
+then, instead of locking the form over the changes (3 Dec 2026). One that
+can no longer take them offers every kept field, written out, in a box to
+copy from.
+Keeping the server's copy discards the kept one, so it confirms first like
+any other act that cannot be undone. Offline, the editor says so; it never
+saves or sends on its own, even when the connection comes back, because a
+request that failed may still have landed. With no answer from the server it
+says it cannot tell whether the save or send happened, never that it did not.
+
 ### Focus
 
 `outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 2px`

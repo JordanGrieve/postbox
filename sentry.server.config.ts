@@ -1,6 +1,8 @@
 import * as Sentry from "@sentry/nextjs";
 import { scrubEvent } from "./lib/sentry-scrub";
 import { SENTRY_DATA_COLLECTION } from "./lib/sentry-data-collection";
+import { consoleIntegrations } from "./lib/sentry-console";
+import { errorFramesIntegrations } from "./lib/sentry-stacks";
 
 /**
  * Node.js server runtime. Loaded from instrumentation.ts's register().
@@ -30,6 +32,15 @@ Sentry.init({
 
   environment: process.env.VERCEL_ENV ?? process.env.NODE_ENV,
   release: process.env.VERCEL_GIT_COMMIT_SHA,
+
+  // A console.error line with an "[area]" prefix becomes an event in
+  // production builds, each argument cut down to name, message, code and
+  // status first. Caught-and-logged failures were only in Vercel's logs before
+  // 2 Dec 2026. See lib/sentry-console.ts for what is captured, grouped and
+  // left alone (Next's own request-error log, so onRequestError keeps it).
+  // Every exception's frames, logged or thrown, are read from a copy without
+  // its message, which can hold a customer's text (lib/sentry-stacks.ts).
+  integrations: [...errorFramesIntegrations(), ...consoleIntegrations(process.env.NODE_ENV)],
 
   // Tokens, keys and addresses travel in some URLs here; lib/sentry-scrub.ts
   // takes them out of everything that carries a URL. Spans, not transactions:

@@ -49,7 +49,7 @@ up, confirm or reply to on the AWS side any more.
   should show 200. **10 min.**
 - [ ] **Migrations 0034 and 0035 reach production before the new code** —
   28 Nov 2026. Both are applied by the deploy's own build
-  (`npm run db:migrate && npm run build`, see `DEPLOYMENT.md`), so nothing
+  (`scripts/vercel-build.mjs`: `db:migrate`, then `build`; see `DEPLOYMENT.md`), so nothing
   to run by hand; just do not deploy this code any other way. 0035 also
   deletes bug reports and access requests left behind by workspaces deleted
   before it (the privacy policy says those went with the workspace), and
@@ -103,12 +103,13 @@ up, confirm or reply to on the AWS side any more.
 
 ## 2 · Do soon
 
-- [ ] **Set up staging** — ten minutes of dashboard clicks, documented in
-  `DEPLOYMENT.md`: a Neon branch, a Preview-scoped `DATABASE_URL`, dev-instance
-  Clerk keys for previews. Until then every merge to `main` deploys straight
-  to the live clients. Branch protection (11 Nov) now makes that merge wait
-  for CI, which catches a broken build but not a change that works and is
-  wrong.
+- [x] **Set up staging** — done 2 Dec 2026. A Neon `staging` branch (from
+  dev, fake data); Vercel Preview has its own `DATABASE_URL` for it,
+  `DATABASE_ENV=staging`, Clerk test keys, a placeholder Resend key and the
+  staging URL; only `main` and `staging` deploy; a long-lived `staging` branch
+  that everything merges into, released to `main` in one reviewed PR.
+  `DEPLOYMENT.md`, "Staging", has the details. Until that day Preview shared
+  production's `DATABASE_URL`, so every pushed branch migrated production.
 - [ ] **Read your Neon CU-hours for last month** — the one number
   `PRICING.md` could not compute. Three scheduled jobs wake the compute on a
   fixed cadence (auto-reply sweep every 15 minutes, campaign sweep hourly,

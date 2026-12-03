@@ -15,5 +15,8 @@ export async function register() {
 }
 
 // Reports unhandled server errors (Server Components, route handlers, Server
-// Actions) that Next.js catches before our error boundaries see them.
+// Actions) that Next.js catches before our error boundaries see them. It is
+// given the error itself, so the SDK skips one already reported (a logged
+// error) and marks this one; the event's frames are read from a copy without
+// the message, which can hold a customer's text (lib/sentry-stacks.ts).
 export const onRequestError = Sentry.captureRequestError;

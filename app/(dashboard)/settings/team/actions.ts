@@ -249,9 +249,9 @@ export async function revokeTeammateAction(formData: FormData): Promise<void> {
   if (removed.length === 0) back("That person isn’t on your team.");
 
   console.info(
-    "[team] %s removed %s from workspace %d",
-    viewer.email,
-    removed[0].email,
+    "[team] %s removed agent %d from workspace %d",
+    self ? `agent ${self.id}` : "an operator",
+    targetId,
     workspace.id,
   );
   back(undefined, `Removed ${removed[0].email}.`);
