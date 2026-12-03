@@ -276,32 +276,55 @@ describe("sentryCopyOf", () => {
   });
 
   it("trusts no line when the stack's header is not the message", () => {
-    const err = new Error("query failed\n    at jane.doe@example.com (inbox:1:2)");
-    const written = err.stack;
-    err.message = "the query failed";
-    expect(err.stack).toBe(written);
-    expect(sentryCopyOf(err).stack).toBe("Error");
+    // V8 writes the header when the stack is first read; each message below
+    // is changed after that, so the old one is still in the stack.
+    const cases: [written: string, now: string][] = [
+      // Changed outright.
+      ["query failed\n    at jane.doe@example.com (inbox:1:2)", "the query failed"],
+      // Cut short of a line break: the header ends mid-line.
+      ["query failed\n    at jane.doe@example.com (inbox:1:2)", "query"],
+      // Found only on a later line of the old message.
+      ["a\nb: c\n    at jane.doe@example.com (inbox:1:2)", "c"],
+      // Emptied: the first line is not the name alone.
+      ["first\n    at jane.doe@example.com (inbox:1:2)", ""],
+    ];
+    for (const [written, now] of cases) {
+      const err = new Error(written);
+      const stack = err.stack;
+      err.message = now;
+      expect(err.stack).toBe(stack);
+      expect(sentryCopyOf(err).stack, `${written} → ${now}`).toBe("Error");
+    }
   });
 
-  it("copies causes and an AggregateError's errors the same way, and stops", () => {
+  it("copies causes and an AggregateError's errors the same way", () => {
     const leaf = new Error("refused\n    at jane.doe@example.com (inbox:1:2)");
-    const group = new AggregateError([leaf, "not an error"], "all failed");
+    const group = new AggregateError(["not an error", leaf], "all failed");
     const top = new Error("send failed", { cause: group });
     const copy = sentryCopyOf(top);
     const cause = copy.cause;
     expect(cause).toBeInstanceOf(Error);
     const errors: unknown = cause instanceof Error ? Reflect.get(cause, "errors") : undefined;
     expect(Array.isArray(errors) && errors.length).toBe(1);
-    const child = Array.isArray(errors) ? errors[0] : undefined;
+    const child: unknown = Array.isArray(errors) ? errors[0] : undefined;
     expect(child).toBeInstanceOf(Error);
-    expect(child instanceof Error && child.stack).not.toContain("jane.doe");
-    expect(framesIn(top).length).toBeGreaterThan(0);
+    const childStack = child instanceof Error ? child : new Error("missing");
+    expect(framesIn(childStack).length).toBeGreaterThan(0);
+    expect(framesIn(childStack)).toEqual(framesIn(leaf).slice(1));
+  });
 
-    const loop = new Error("loop");
-    loop.cause = loop;
-    let depth = 0;
-    for (let e: unknown = sentryCopyOf(loop); e instanceof Error; e = e.cause) depth += 1;
-    expect(depth).toBe(6);
+  it("copies only as many linked errors as the SDK reads, however they loop", () => {
+    const group = new AggregateError([], "loop");
+    group.errors.push(group, group, group, group, group, group, group);
+    group.cause = group;
+    const count = (error: Error): number => {
+      const linked: unknown = Reflect.get(error, "errors");
+      const children = Array.isArray(linked) ? linked.filter((e): e is Error => e instanceof Error) : [];
+      const cause = error.cause instanceof Error ? count(error.cause) : 0;
+      return 1 + cause + children.reduce((sum, e) => sum + count(e), 0);
+    };
+    // The captured error and five linked: linkedErrorsIntegration's limit.
+    expect(count(sentryCopyOf(group))).toBe(6);
   });
 });
 
@@ -612,7 +635,11 @@ describe("what a console line sends", () => {
     expect(events).toHaveLength(2);
     for (const event of events) {
       const frames = framesOf(event);
-      expect(frames.length, event.message).toBeGreaterThan(0);
+      const files = (event.exception?.values ?? []).flatMap((value) =>
+        (value.stacktrace?.frames ?? []).map((frame) => frame.filename ?? ""),
+      );
+      // The logging call is in it: Node keeps ten frames, counted from the top.
+      expect(files.some((file) => file.endsWith("tests/sentry-console.test.ts")), event.message).toBe(true);
       for (const secret of BODY_SECRETS) {
         expect(frames.filter((frame) => frame.includes(secret)), `${event.message}: ${secret}`).toEqual([]);
       }

@@ -157,7 +157,10 @@ export function formatConsoleMessage(args: readonly unknown[]): string {
 /** A line V8 writes for a frame: indented, then "at ". */
 const FRAME_LINE = /^\s+at \S/;
 
-/** How deep the SDK follows an error's causes (linkedErrorsIntegration's limit). */
+/**
+ * How many linked errors (causes, an AggregateError's errors) the SDK reads
+ * beside the one captured: linkedErrorsIntegration's limit.
+ */
 const LINKED_LIMIT = 5;
 
 /**
@@ -184,7 +187,10 @@ function frameLinesOf(error: Error): string[] {
   const message = typeof error.message === "string" ? error.message : "";
   let frames: string;
   if (message === "") {
+    // V8 writes the name alone; Next's formatter (patch-error-inspect) "name: ".
     const end = stack.indexOf("\n");
+    const header = end < 0 ? stack : stack.slice(0, end);
+    if (header !== error.name && header !== `${error.name}: `) return [];
     frames = end < 0 ? "" : stack.slice(end);
   } else {
     const header = `: ${message}`;
@@ -200,22 +206,34 @@ function frameLinesOf(error: Error): string[] {
  * The error the SDK is given in place of a logged one: its name, its message,
  * and a stack of one header line (which the parser skips) and the original's
  * frame lines. Its cause, and an AggregateError's errors, are copied the same
- * way, as deep as the SDK follows them; anything else linked is left out, so
- * it is never parsed raw. See "STACKS".
+ * way, in the order the SDK walks them (cause first, depth first) and only as
+ * many as it reads; anything else linked is left out, so it is never parsed
+ * raw. See "STACKS".
  */
-export function sentryCopyOf(error: Error, depth = 0): Error {
-  const copy = new Error(error.message);
-  copy.name = error.name;
-  copy.stack = [String(copy.name).split("\n").join(" "), ...frameLinesOf(error)].join("\n");
-  if (depth < LINKED_LIMIT) {
-    if (error.cause instanceof Error) copy.cause = sentryCopyOf(error.cause, depth + 1);
-    const errors: unknown = Reflect.get(error, "errors");
-    if (Array.isArray(errors)) {
-      const linked = errors.slice(0, LINKED_LIMIT).filter((e): e is Error => e instanceof Error);
-      Object.assign(copy, { errors: linked.map((e) => sentryCopyOf(e, depth + 1)) });
+export function sentryCopyOf(error: Error): Error {
+  let left = LINKED_LIMIT;
+  const copyOf = (original: Error): Error => {
+    const copy = new Error(original.message);
+    copy.name = original.name;
+    copy.stack = [String(copy.name).split("\n").join(" "), ...frameLinesOf(original)].join("\n");
+    if (left > 0 && original.cause instanceof Error) {
+      left -= 1;
+      copy.cause = copyOf(original.cause);
     }
-  }
-  return copy;
+    const errors: unknown = Reflect.get(original, "errors");
+    if (Array.isArray(errors)) {
+      const linked: Error[] = [];
+      for (const child of errors) {
+        if (left <= 0) break;
+        if (!(child instanceof Error)) continue;
+        left -= 1;
+        linked.push(copyOf(child));
+      }
+      Object.assign(copy, { errors: linked });
+    }
+    return copy;
+  };
+  return copyOf(error);
 }
 
 function markReported(error: Error): void {
@@ -260,6 +278,11 @@ export function consoleCaptureOf(args: readonly unknown[]): ConsoleCapture | nul
 
 function send(capture: ConsoleCapture): void {
   if (capture.kind === "exception" && Reflect.get(capture.error, REPORTED)) return;
+  // Left to itself the SDK makes a message's stack as `new Error(message)`,
+  // and would read the message's lines as frames (see "STACKS"). Made here,
+  // before the scope's own frames, so the logging call stays inside Node's
+  // ten-frame stack.
+  const syntheticException = new Error();
   Sentry.withScope((scope) => {
     scope.setTag("log_area", capture.area);
     scope.setExtra("arguments", capture.args);
@@ -270,9 +293,7 @@ function send(capture: ConsoleCapture): void {
       markReported(capture.error);
     } else {
       scope.setFingerprint(capture.fingerprint);
-      // Left to itself the SDK makes this as `new Error(message)`, and would
-      // read the message's lines as frames. See "STACKS".
-      scope.captureMessage(capture.message, "error", { syntheticException: new Error() });
+      scope.captureMessage(capture.message, "error", { syntheticException });
     }
   });
 }
