@@ -46,11 +46,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          # The Node major production runs on Vercel (24.x since 3 Dec 2026,
-          # when CI was found testing on 22). Move both jobs, .nvmrc and
-          # @types/node with it.
-          node-version: 24
+          # .nvmrc holds the Node major, the one Vercel's project setting runs
+          # (24.x). CI tested on 22 until 3 Dec 2026 while production ran 24.
+          # tests/node-version.test.ts keeps both jobs and @types/node on it.
+          node-version-file: .nvmrc
           cache: npm
+      # Node 24 already bundles npm 11; this keeps the major pinned here
+      # rather than left to whichever npm a Node release ships.
+      #
       # npm 11, not the npm 10 that shipped with Node 22. npm 10 crashes on this
       # project's peer-dependency tree ("Cannot read properties of null
       # (reading 'edgesOut')") whenever the lockfile has to change, so the
@@ -176,7 +179,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: npm
       # npm 11 for the same reason as the job above: the lockfile is written
       # with npm 11 and npm 10's `npm ci` rejects it.

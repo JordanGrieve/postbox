@@ -45,7 +45,7 @@ way: `app/` → `components/` → `lib/` → `db/`.
 
 | Do | Run |
 | --- | --- |
-| Install | `npm ci` with **npm 11** and **Node 24**, the major Vercel runs (`.nvmrc`). If `npm -v` says 10: `npx npm@11 ci` |
+| Install | `npm ci` with **npm 11** and **Node 24** (`.nvmrc`, which CI reads; Vercel's Node setting is in its dashboard and must match). If `npm -v` says 10: `npx npm@11 ci` |
 | Run locally | `npm run dev`. Needs `.env.local` on the Neon **dev** branch with `DATABASE_ENV=development` (docs/DEV-DATABASE.md) |
 | **Check everything** | `npm run check`: typecheck, lint (zero warnings), unit tests, production build. Exactly what CI runs |
 | One step | `npm run typecheck`, `npm run lint`, `npm test`, `npm run build` |
