@@ -27,6 +27,7 @@ vi.mock("@/lib/use-inbox-live", () => ({ useInboxLive: () => undefined }));
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  window.matchMedia = realMatchMedia;
 });
 
 const ticket = {
@@ -53,12 +54,21 @@ const contact = {
 */
 const KEEP_OPEN = " Keep this page open.";
 
+/** A phone-width window, stood in for happy-dom's matchMedia and put back after each test. */
+const realMatchMedia = window.matchMedia;
+const narrow = {
+  matches: false,
+  media: "(min-width: 1181px)",
+  onchange: null,
+  addEventListener: () => {},
+  removeEventListener: () => {},
+  addListener: () => {},
+  removeListener: () => {},
+  dispatchEvent: () => false,
+} satisfies MediaQueryList;
+
 function showThread() {
-  window.matchMedia = vi.fn().mockReturnValue({
-    matches: false,
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-  });
+  window.matchMedia = () => narrow;
   render(
     <Thread
       ticket={ticket}
