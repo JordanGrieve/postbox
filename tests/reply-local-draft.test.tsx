@@ -163,7 +163,8 @@ describe("an unsent reply", () => {
     show();
     fireEvent.change(box(), { target: { value: "Yes, we deliver on Saturdays." } });
     fireEvent.click(send());
-    await vi.waitFor(() => expect(said("alert", /Couldn't send your reply/)).toBeTruthy());
+    // A server error with no reason may have followed a reply that went.
+    await vi.waitFor(() => expect(said("alert", /couldn’t tell whether your reply was sent/)).toBeTruthy());
     expect(kept()?.value).toBe("Yes, we deliver on Saturdays.");
   });
 });

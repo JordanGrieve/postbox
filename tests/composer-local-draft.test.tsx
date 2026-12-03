@@ -203,17 +203,38 @@ describe("a new campaign", () => {
   });
 
 
-  it("is kept through a server error, which is called a server error", async () => {
-    serve({ "POST /api/campaigns": () => new Response("<html>Bad gateway</html>", { status: 502 }) });
+  /*
+    Release review, 3 Dec 2026. A server error is not a refusal: the create
+    may have happened, with a crash or a gateway timeout after it. "Try
+    saving again" was a second POST, and a second campaign.
+  */
+  it("through a server error, says it cannot tell whether it was created, and keeps it", async () => {
+    const fetchMock = serve({
+      "POST /api/campaigns": () => new Response("<html>Bad gateway</html>", { status: 502 }),
+      "GET /api/campaigns": () => json({ campaigns: [] }),
+    });
     show();
     fill();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
     });
-    const alert = said("alert", /Couldn’t save this campaign\. Your changes are kept on this device/);
-    expect(alert, "the refusal did not say the work is safe").toBeTruthy();
-    expect(said("alert", /reach the server/)).toBeUndefined();
+    const alert = said("alert", /We couldn’t tell whether this draft was created\. Check the campaign list for it before you create it again\. Your changes are kept on this device\./);
+    expect(alert, "it did not say to look first, and that the work is safe").toBeTruthy();
+    expect(said("alert", /try saving again|reach the server/)).toBeUndefined();
     expect(kept(NEW_KEY)?.value.body).toBe("Hello all.");
+    // The list is read again, so the one to look at is up to date.
+    const listed = fetchMock.mock.calls.filter(([url, init]) => url === "/api/campaigns" && init?.method === undefined);
+    expect(listed).toHaveLength(1);
+  });
+
+  it("through a refusal with a reason, shows the reason", async () => {
+    serve({ "POST /api/campaigns": () => json({ error: "That audience list doesn't exist." }, 404) });
+    show();
+    fill();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
+    });
+    expect(said("alert", /^That audience list doesn't exist\.$/)).toBeTruthy();
   });
 });
 

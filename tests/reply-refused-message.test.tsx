@@ -87,8 +87,37 @@ describe("a refused reply", () => {
     expect((screen.getByLabelText("Reply to Lesley") as HTMLTextAreaElement).value).toBe("Thanks!");
   });
 
-  it("falls back to the general message when the route gave none", async () => {
-    const text = await sendAndGetError(new Response("Bad gateway", { status: 502 }));
+  it("shows the route's reason for a server error too", async () => {
+    // Refused before anything was sent: an operator's reply that could not
+    // be recorded in the client's access log (lib/operator-actions.ts).
+    const message = "Could not record this in the client's access log, so it has not been done. Try again.";
+    const text = await sendAndGetError(new Response(JSON.stringify({ error: message }), { status: 503 }));
+    expect(text).toBe(message);
+  });
+
+  it("falls back to the general message for a refusal that gave no reason", async () => {
+    const text = await sendAndGetError(new Response("Payload too large", { status: 413 }));
     expect(text).toBe("Couldn't send your reply. Please try again.");
+  });
+
+  /*
+    Release review, 3 Dec 2026. The route sends the email BEFORE it saves the
+    message, so a crash in between, or a gateway giving up on a slow answer,
+    can follow a reply that went. "Try again" invited a second email to the
+    customer.
+  */
+  it("says it cannot tell, and to look first, for a server error that gave no reason", async () => {
+    for (const response of [
+      new Response("Internal Server Error", { status: 500 }),
+      new Response("<html>Bad gateway</html>", { status: 502 }),
+      new Response("An error occurred with your deployment", { status: 504 }),
+    ]) {
+      const text = await sendAndGetError(response);
+      expect(text, String(response.status)).toBe(
+        "We couldn’t tell whether your reply was sent. Check the conversation for it before sending again.",
+      );
+      expect((screen.getByLabelText("Reply to Lesley") as HTMLTextAreaElement).value).toBe("Thanks!");
+      cleanup();
+    }
   });
 });

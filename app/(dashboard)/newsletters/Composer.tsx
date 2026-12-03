@@ -821,6 +821,20 @@ export default function Composer({
         return;
       }
       if (!res.ok || !payload.campaign) {
+        // A server error on a first save, with none of the route's own words,
+        // may have followed the create (a crash, a gateway timeout): saving
+        // again would make a second campaign, so it says to look first, and
+        // the list is read again to look in (release review, 3 Dec 2026).
+        if (sent.id === null && res.status >= 500 && payload.error === undefined) {
+          setError(
+            `We couldn’t tell whether this draft was created. Check the campaign list for it before you create it again.${
+              local.keeping ? " Your changes are kept on this device." : ""
+            }`,
+          );
+          focusError();
+          await refreshList();
+          return;
+        }
         const refusal = payload.error ?? "Couldn’t save this campaign.";
         setError(
           res.status >= 500 && local.keeping

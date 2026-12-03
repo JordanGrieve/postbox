@@ -316,9 +316,13 @@ export default function Thread({
       } else {
         // The route's own words when it has some: a paused workspace or a
         // trial's spent day (lib/outbound-gate.ts) says why and what to do,
-        // and "try again" would be wrong for both.
+        // and "try again" would be wrong for both. A server error WITHOUT
+        // them is no answer (below): the route sends the email before it
+        // saves the message, so a crash or a gateway timeout can follow a
+        // reply that went (release review, 3 Dec 2026).
         const body = (await res.json().catch(() => null)) as { error?: string } | null;
-        refusal = body?.error ?? "Couldn't send your reply. Please try again.";
+        refusal =
+          body?.error ?? (res.status >= 500 ? null : "Couldn't send your reply. Please try again.");
       }
     } catch {
       data = null;
