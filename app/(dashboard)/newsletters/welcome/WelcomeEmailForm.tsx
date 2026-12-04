@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import type { CampaignProduct } from "@/db/schema";
 import {
-  safeImageUrl,
   TEMPLATE_KEYS,
   TEMPLATE_LABELS,
   type TemplateKey,
@@ -13,6 +12,7 @@ import { toShownTokens, toStoredTokens, WELCOME_TOKENS } from "@/lib/welcome-tok
 import ProductsHeroEditor, {
   blankDraftProduct,
   draftProductFrom,
+  unusableLink,
   type DraftProduct,
   type HeroAndProducts,
 } from "@/components/newsletter/ProductsHeroEditor";
@@ -144,21 +144,53 @@ export default function WelcomeEmailForm({
   /** What the last test send did. The reason is shown, not swallowed. */
   const [test, setTest] = useState<string | null>(null);
   const errorRef = useRef<HTMLElement>(null);
+  /**
+   * A save was stopped over an empty subject or message, and they say so
+   * until the next edit. Not until they are filled: emptying the box again
+   * while typing would bring the alert back over the keystrokes.
+   */
+  const [tried, setTried] = useState(false);
 
   function touch() {
     setError(null);
     setTest(null);
+    setTried(false);
   }
 
   /**
-   * A refused save, switch or test. The message takes focus (STYLE-GUIDE,
-   * "Results and errors"): the server's reasons are about the email as a
-   * whole rather than one field, and the button that was pressed may be
-   * busy, so focus left there would sit on a control that cannot act.
+   * A refusal from the server, or no answer at all. The message takes focus
+   * (STYLE-GUIDE, "Results and errors"): it is not about a field, since
+   * those are caught by fieldProblem before asking, and the button that was
+   * pressed may be busy, so focus left there would sit on a control that
+   * cannot act.
    */
   function refuse(message: string) {
     setError(message);
     requestAnimationFrame(() => errorRef.current?.focus());
+  }
+
+  /*
+    ── A REFUSAL ABOUT ONE FIELD GOES TO THAT FIELD (4 Dec 2026) ──
+    app/api/welcome/route.ts refuses an empty subject, an empty message, an
+    unusable picture link and a named product's unusable link, each in one
+    sentence and with no field named. The message used to land in the bar
+    at the bottom, and someone using a keyboard then tabbed back up past the
+    looks, the picture and the products to find what it meant. Each of these
+    is knowable here, so the save stops before asking: the field is marked
+    invalid, says why under itself, and takes focus, which reads the reason
+    out with it. The server still checks; what reaches the bar is what
+    could not be seen from here.
+  */
+  function fieldProblem(): string | null {
+    if (!subject.trim()) return "nw-subject";
+    if (!body.trim()) return "nw-body";
+    if (unusableLink(heroUrl)) return "nw-hero-url";
+    // Only a row with a name is sent; parseProducts skips the rest.
+    for (const p of products.filter((q) => q.name.trim())) {
+      if (unusableLink(p.imageUrl)) return `nl-p-img-${p.id}`;
+      if (unusableLink(p.url)) return `nl-p-url-${p.id}`;
+    }
+    return null;
   }
 
   function patchMedia(next: Partial<HeroAndProducts>) {
@@ -185,6 +217,14 @@ export default function WelcomeEmailForm({
   /** True when the server accepted it. */
   async function save(next?: { enabled: boolean }): Promise<boolean> {
     if (saving) return false;
+    const field = fieldProblem();
+    if (field) {
+      setTried(true);
+      setError(null);
+      requestAnimationFrame(() => document.getElementById(field)?.focus());
+      return false;
+    }
+    setTried(false);
     setSaving(true);
     setError(null);
     const sent = content;
@@ -254,7 +294,9 @@ export default function WelcomeEmailForm({
       ? "Sending a test…"
       : (test ?? (dirty ? "You have changes that aren’t saved." : "Everything is saved."));
 
-  const heroInvalid = Boolean(heroUrl.trim()) && !safeImageUrl(heroUrl);
+  const heroInvalid = unusableLink(heroUrl);
+  const subjectMissing = tried && !subject.trim();
+  const bodyMissing = tried && !body.trim();
   // aria-disabled rather than disabled on everything that can be busy: a
   // disabled button drops the focus that pressed it to the top of the page,
   // which is where a keyboard user found themselves after every save.
@@ -265,9 +307,12 @@ export default function WelcomeEmailForm({
   return (
     <div className="nw">
       <header className="nw-head">
+        {/* Named "Newsletter", the word on it: a hidden "Back to" in front
+            made the spoken name start with words nobody can see, and someone
+            using speech input says what they see (2.5.3). The arrow is a
+            drawing, not a word, so it is not read. */}
         <Link prefetch={false} className="stg-button stg-button--secondary nw-back" href="/newsletters">
           <span aria-hidden="true">← </span>
-          <span className="stg-sr-only">Back to </span>
           Newsletter
         </Link>
         <div className="nw-head-row">
@@ -318,11 +363,16 @@ export default function WelcomeEmailForm({
               value={subject}
               maxLength={200}
               disabled={saving}
+              aria-invalid={subjectMissing || undefined}
+              aria-describedby={subjectMissing ? "nw-subject-error" : undefined}
               onChange={(e) => {
                 setSubject(e.target.value);
                 touch();
               }}
             />
+            <LiveRegion kind="alert" id="nw-subject-error" className="nl-warn">
+              {subjectMissing && "Give the email a subject line."}
+            </LiveRegion>
           </div>
 
           <div className="nw-field">
@@ -337,11 +387,16 @@ export default function WelcomeEmailForm({
               rows={10}
               maxLength={5000}
               disabled={saving}
+              aria-invalid={bodyMissing || undefined}
+              aria-describedby={bodyMissing ? "nw-body-error" : undefined}
               onChange={(e) => {
                 setBody(e.target.value);
                 touch();
               }}
             />
+            <LiveRegion kind="alert" id="nw-body-error" className="nl-warn">
+              {bodyMissing && "Write something to send."}
+            </LiveRegion>
             {/* Named as a group, so a screen reader moving into the chips
                 hears what they do before it hears "+ Their first name". */}
             <div className="nw-insert" role="group" aria-label="Insert into the message">

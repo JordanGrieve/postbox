@@ -2321,6 +2321,26 @@ body:has(.pbi-banner) .nl-overview {
   outline: none;
 }
 
+/*
+  ── THE CHOICE, IN FORCED COLOURS (4 Dec 2026) ──
+  Windows' contrast themes repaint every colour with the system's own and
+  drop box-shadow, so the chosen look (an accent border and an inset shadow)
+  and the chosen preview segment (a lighter ground and a shadow) were drawn
+  exactly like the others. Highlight is the system's colour for "this one is
+  selected"; the look's border also thickens, so it is not colour alone. The
+  padding gives back what the border takes, so nothing moves.
+*/
+@media (forced-colors: active) {
+  .nw-look:has(> .nw-look-input:checked) {
+    border: 3px solid Highlight;
+    padding: 8px 8px 10px;
+  }
+  .nw-seg-btn:has(> .nw-seg-input:checked) {
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
 @media (max-width: 1100px) {
   .nw-body {
     grid-template-columns: minmax(0, 1fr);
