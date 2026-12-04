@@ -12,11 +12,13 @@
 
 .prc-title {
   max-width: 720px;
-  margin-left: auto;
-  margin-right: auto;
 }
 
-.prc-sub {
+/* Centred by naming both classes, so the margins win over home.css's
+   whichever sheet the build puts last (tests/stylesheet-order.test.ts,
+   4 Dec 2026). */
+.home-h2.prc-title,
+.home-sub.prc-sub {
   margin-left: auto;
   margin-right: auto;
 }
