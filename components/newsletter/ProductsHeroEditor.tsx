@@ -59,8 +59,11 @@ export type HeroAndProducts = {
 
 type ProductField = "name" | "price" | "imageUrl" | "url";
 
-/** A link typed in but not usable: the field says so and is marked invalid. */
-function unusableLink(value: string): boolean {
+/**
+ * A link typed in but not usable: the field says so and is marked invalid,
+ * and a save is refused over it (parseProducts, for a row with a name).
+ */
+export function unusableLink(value: string): boolean {
   return Boolean(value.trim()) && !safeImageUrl(value);
 }
 
@@ -100,36 +103,68 @@ export default function ProductsHeroEditor({
     that took its place, or the one before, or Add a product when none are
     left. Set here, moved after the render that draws the target.
   */
-  const focusNext = useRef<string | null>(null);
-  const [removed, setRemoved] = useState("");
+  /** Where focus goes, and what is said, once the parent has drawn the change. */
+  const pending = useRef<{ focus: string; say?: string; gone?: number } | null>(null);
   const addRef = useRef<HTMLButtonElement>(null);
-  // After every render: the rows arrive as props, so the render that draws
-  // the target is the parent's, not one this component asked for.
+
+  /*
+    ── WHAT IS SAID, AND FOR HOW LONG (4 Dec 2026) ──
+    Each message is a new node with its own key, put into the region in one
+    step. The region used to hold a string, and two removals that read the
+    same ("Removed product 1." twice, for two rows without names) left the
+    page unchanged the second time, so nothing was said. Emptying it and
+    refilling it a moment apart does not help: NVDA drops a region that is
+    cleared and refilled in quick succession.
+
+    And it is emptied two seconds later. Left there, "Removed Sourdough
+    loaf." sat in the products section for anyone reading it line by line
+    afterwards, long after it meant anything.
+  */
+  const [said, setSaid] = useState<{ n: number; text: string } | null>(null);
+  function say(text: string) {
+    setSaid((s) => ({ n: (s?.n ?? 0) + 1, text }));
+  }
   useEffect(() => {
-    const target = focusNext.current;
-    if (!target) return;
-    focusNext.current = null;
-    (target === "add" ? addRef.current : document.getElementById(target))?.focus();
+    if (!said) return;
+    const timer = setTimeout(() => setSaid(null), 2000);
+    return () => clearTimeout(timer);
+  }, [said]);
+
+  // After every render: the rows arrive as props, so the render that draws
+  // the target is the parent's, not one this component asked for. A parent
+  // can also decline a change (the composer does while it checks a draft);
+  // then the row that was removed is still here, and nothing is said or moved.
+  useEffect(() => {
+    const next = pending.current;
+    if (!next) return;
+    pending.current = null;
+    if (next.gone !== undefined && products.some((p) => p.id === next.gone)) return;
+    if (next.say) say(next.say);
+    (next.focus === "add" ? addRef.current : document.getElementById(next.focus))?.focus();
   });
 
   function addProduct() {
     const row = newProduct();
     onChange({ products: [...products, row] });
-    setRemoved("");
-    focusNext.current = `nl-p-name-${row.id}`;
+    pending.current = {
+      focus: `nl-p-name-${row.id}`,
+      // The Add button has gone, under the focus that is now in the new row.
+      say: products.length + 1 >= MAX_PRODUCTS ? `That’s ${MAX_PRODUCTS}, the most one newsletter can carry.` : undefined,
+    };
   }
 
   function removeProduct(index: number) {
     const gone = products[index];
     const rest = products.filter((_, i) => i !== index);
     onChange({ products: rest });
-    // Said, because the focus lands on a different row's field and nothing
-    // else would tell a screen reader that one went. By name where it has
-    // one, which also keeps two removals in a row from reading the same
-    // words, which a live region would not repeat.
-    setRemoved(`Removed ${gone?.name.trim() || `product ${index + 1}`}.`);
     const next = rest[index] ?? rest[index - 1];
-    focusNext.current = next ? `nl-p-name-${next.id}` : "add";
+    pending.current = {
+      focus: next ? `nl-p-name-${next.id}` : "add",
+      // Said, because the focus lands on a different row's field and
+      // nothing else would tell a screen reader that one went.
+      say: `Removed ${gone?.name.trim() || `product ${index + 1}`}.`,
+      gone: gone?.id,
+    };
   }
 
   return (
@@ -343,12 +378,14 @@ export default function ProductsHeroEditor({
             Add a product
           </button>
         )}
-        <LiveRegion className="nl-help">
-          {products.length >= MAX_PRODUCTS &&
-            `That’s ${MAX_PRODUCTS}, the most one newsletter can carry.`}
-        </LiveRegion>
-        <LiveRegion as="span" className="stg-sr-only">
-          {removed}
+        {/* Shown, not live: a campaign that opens already full would have
+            had this read out with nobody having done anything. Reaching
+            the limit by adding is said through the region below. */}
+        {products.length >= MAX_PRODUCTS && (
+          <p className="nl-help">That&rsquo;s {MAX_PRODUCTS}, the most one newsletter can carry.</p>
+        )}
+        <LiveRegion as="span" id="nl-products-said" className="stg-sr-only">
+          {said && <span key={said.n}>{said.text}</span>}
         </LiveRegion>
       </div>
     </>

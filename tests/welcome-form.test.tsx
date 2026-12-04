@@ -43,6 +43,12 @@ const saveButton = () => screen.getByRole("button", { name: "Save changes" }) as
 const preview = () => screen.getByTitle("Welcome email preview") as HTMLIFrameElement;
 /** Unavailable, said with aria-disabled so the button keeps its focus. */
 const blocked = (b: HTMLElement) => b.getAttribute("aria-disabled") === "true";
+/** The bar's alert, for refusals about no one field (the fields have their own). */
+const barAlert = () => {
+  const found = document.querySelector<HTMLElement>(".nw-bar [role='alert']");
+  expect(found, "the bar's alert region").not.toBeNull();
+  return found!;
+};
 const look = (name: string) => screen.getByRole("radio", { name }) as HTMLInputElement;
 const lookCards = () =>
   within(screen.getByRole("group", { name: "Look" }))
@@ -132,7 +138,7 @@ describe("the welcome email screen", () => {
       vi.fn(async () => new Response(JSON.stringify({ error: "Subject is too long." }), { status: 400 })),
     );
     show();
-    const alertRegion = screen.getByRole("alert");
+    const alertRegion = barAlert();
     expect(alertRegion.textContent, "the alert region is there before it has anything to say").toBe("");
     fireEvent.change(message(), { target: { value: "Hi [First name]! Welcome." } });
     await act(async () => {
@@ -141,9 +147,51 @@ describe("the welcome email screen", () => {
     await act(async () => {
       await new Promise((r) => requestAnimationFrame(() => r(null)));
     });
-    expect(screen.getByRole("alert")).toBe(alertRegion);
+    expect(barAlert()).toBe(alertRegion);
     expect(alertRegion.textContent).toBe("Subject is too long.");
     expect(document.activeElement).toBe(alertRegion);
+  });
+
+  it("stops a save over an empty subject, without asking: the field says why and takes focus", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    show();
+    const subject = screen.getByLabelText("Subject") as HTMLInputElement;
+    fireEvent.change(subject, { target: { value: "  " } });
+    await act(async () => {
+      fireEvent.click(saveButton());
+    });
+    await act(async () => {
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(subject);
+    expect(subject.getAttribute("aria-invalid")).toBe("true");
+    const reason = document.getElementById(subject.getAttribute("aria-describedby") ?? "");
+    expect(reason?.textContent).toBe("Give the email a subject line.");
+    expect(reason?.getAttribute("role")).toBe("alert");
+    expect(barAlert().textContent, "not said again in the bar").toBe("");
+
+    fireEvent.change(subject, { target: { value: "Welcome to {company}" } });
+    expect(subject.getAttribute("aria-invalid")).toBeNull();
+    expect(reason?.textContent).toBe("");
+  });
+
+  it("stops a save over a named product's unusable link, and focuses that link", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    show({
+      ...DEFAULT_WELCOME,
+      products: [{ name: "Sourdough loaf", price: "£4.20", imageUrl: null, url: "http://shop.example/loaf" }],
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("switch"));
+    });
+    await act(async () => {
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(screen.getByLabelText("Buy link"));
   });
 
   it("saves the stored tokens, not the words in the box", async () => {
@@ -387,6 +435,6 @@ describe("the welcome email screen", () => {
       fireEvent.click(sw);
     });
     expect(sw.getAttribute("aria-checked")).toBe("false");
-    expect(screen.getByRole("alert").textContent).toBe("No postal address");
+    expect(barAlert().textContent).toBe("No postal address");
   });
 });
