@@ -101,7 +101,10 @@ export function planBuild(env) {
 function run(step) {
   console.log(`\n── vercel-build: npm run ${step} ──`);
   // shell: npm is npm.cmd on Windows, which spawn cannot start directly.
-  const result = spawnSync("npm", ["run", step], {
+  // One string, not an args array: Node 24 deprecates args with a shell
+  // (DEP0190), because they are joined unescaped. `step` comes from
+  // planBuild, never from the environment.
+  const result = spawnSync(`npm run ${step}`, {
     stdio: "inherit",
     env: process.env,
     shell: true,

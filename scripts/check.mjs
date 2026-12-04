@@ -64,7 +64,9 @@ function run(step) {
   const started = Date.now();
   console.log(`\n── check: ${step} ──`);
   // shell: npm is npm.cmd on Windows, which spawn cannot start directly.
-  const result = spawnSync("npm", ["run", step], {
+  // One string, not an args array: Node 24 deprecates args with a shell
+  // (DEP0190), because they are joined unescaped. `step` is one of STEPS.
+  const result = spawnSync(`npm run ${step}`, {
     stdio: "inherit",
     env,
     shell: true,

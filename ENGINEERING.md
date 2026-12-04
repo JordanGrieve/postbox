@@ -45,7 +45,7 @@ way: `app/` → `components/` → `lib/` → `db/`.
 
 | Do | Run |
 | --- | --- |
-| Install | `npm ci` with **npm 11** and Node 22. If `npm -v` says 10: `npx npm@11 ci` |
+| Install | `npm ci` with **npm 11** and **Node 24** (`.nvmrc`, which CI reads; Vercel's Node setting is in its dashboard and must match). If `npm -v` says 10: `npx npm@11 ci` |
 | Run locally | `npm run dev`. Needs `.env.local` on the Neon **dev** branch with `DATABASE_ENV=development` (docs/DEV-DATABASE.md) |
 | **Check everything** | `npm run check`: typecheck, lint (zero warnings), unit tests, production build. Exactly what CI runs |
 | One step | `npm run typecheck`, `npm run lint`, `npm test`, `npm run build` |
@@ -436,8 +436,12 @@ once it has merged into `staging` (feature branches get no Vercel preview).
 - **Dependencies:** run releases one to three months old, never the newest:
   Dependabot (`.github/dependabot.yml`) waits 30 days before proposing one, and
   a hand-made bump installs with `--before` a month back so what it pulls in
-  has settled too. `npm audit --omit=dev` before a release. Add one only when
-  nothing in `lib/` or the platform does the job, and say why in the PR.
+  has settled too. `npm audit --omit=dev` before a release. Add a dependency
+  only when nothing in `lib/` or the platform does the job, and say why in
+  the PR. Two are held back on purpose, each with its reason and its way out
+  in that file: `@types/node` stays on the Node major the code runs on, and
+  TypeScript stays below 6.1 until typescript-eslint and two guard tests can
+  take it.
 
 ## 9. Performance
 
