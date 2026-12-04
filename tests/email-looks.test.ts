@@ -10,12 +10,19 @@ import {
   TEMPLATE_LABELS,
   emailAccent,
   isTemplateKey,
+  parseProducts,
   renderCampaign,
   type Brand,
   type TemplateKey,
 } from "../lib/newsletter";
 import { contrastRatio, parseHex, AAA_CONTRAST } from "../lib/email-colour";
-import { CAMPAIGN_TEMPLATES, PREVIEW_SAMPLE_HERO } from "../lib/campaign-templates";
+import {
+  CAMPAIGN_TEMPLATES,
+  PREVIEW_SAMPLE_HERO,
+  PREVIEW_SAMPLE_PRODUCTS,
+  SAMPLE_IMAGE_URLS,
+  isSampleImage,
+} from "../lib/campaign-templates";
 
 /**
  * The five looks a newsletter or a welcome email can be sent in.
@@ -301,5 +308,43 @@ describe("the preview's sample photograph", () => {
     const photo = PREVIEW_SAMPLE_HERO.url.match(/photo-[0-9a-f-]+/)?.[0];
     expect(photo, "the sample is not an Unsplash photo id").toBeTruthy();
     expect(css).toMatch(new RegExp(`\\.nw-look-photo \\{[^}]*${photo}`));
+  });
+});
+
+describe("the Look picker's sample products", () => {
+  it("are two different photographs the templates already bring", () => {
+    // The readiness checklist only knows the templates' photographs, so the
+    // picker draws two of those rather than a stock photo of its own.
+    const css = readFileSync(join(process.cwd(), "app/newsletter.css"), "utf8");
+    const known = new Set(
+      [...SAMPLE_IMAGE_URLS].map((u) => u.match(/photo-[0-9a-f]+-[0-9a-f]+/)?.[0]),
+    );
+    const drawn = [1, 2].map(
+      (n) =>
+        css.match(
+          new RegExp(`\\.nw-look-product-photo--${n} \\{[^}]*(photo-[0-9a-f]+-[0-9a-f]+)`),
+        )?.[1],
+    );
+    for (const [i, photo] of drawn.entries()) {
+      expect(photo, `product ${i + 1} has no Unsplash photo`).toBeTruthy();
+      expect(known.has(photo), `${photo} is not a template's sample`).toBe(true);
+    }
+    expect(drawn[0]).not.toBe(drawn[1]);
+  });
+
+  it("are the two the welcome preview borrows, at the email's own crop", () => {
+    // The cards and the preview show the same products, as they show the same
+    // photo. Exact template URLs, so isSampleImage knows them.
+    const css = readFileSync(join(process.cwd(), "app/newsletter.css"), "utf8");
+    expect(PREVIEW_SAMPLE_PRODUCTS).toHaveLength(2);
+    for (const [i, p] of PREVIEW_SAMPLE_PRODUCTS.entries()) {
+      expect(isSampleImage(p.imageUrl), p.name).toBe(true);
+      expect(p.name, "a sample says so in its own name").toMatch(/^Sample /);
+      const photo = p.imageUrl!.match(/photo-[0-9a-f]+-[0-9a-f]+/)![0];
+      expect(css).toMatch(new RegExp(`\\.nw-look-product-photo--${i + 1} \\{[^}]*${photo}`));
+    }
+    // And they are products the email would accept from a client.
+    const parsed = parseProducts(PREVIEW_SAMPLE_PRODUCTS);
+    expect(parsed.ok && parsed.value).toEqual(PREVIEW_SAMPLE_PRODUCTS);
   });
 });

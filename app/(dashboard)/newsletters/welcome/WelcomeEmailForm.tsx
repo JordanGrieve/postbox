@@ -16,6 +16,7 @@ import ProductsHeroEditor, {
   type DraftProduct,
   type HeroAndProducts,
 } from "@/components/newsletter/ProductsHeroEditor";
+import LiveRegion from "@/components/LiveRegion";
 import WelcomePreview from "./WelcomePreview";
 
 /** The subscriber the "With a name" preview is addressed to. */
@@ -142,10 +143,22 @@ export default function WelcomeEmailForm({
   const [testing, setTesting] = useState(false);
   /** What the last test send did. The reason is shown, not swallowed. */
   const [test, setTest] = useState<string | null>(null);
+  const errorRef = useRef<HTMLElement>(null);
 
   function touch() {
     setError(null);
     setTest(null);
+  }
+
+  /**
+   * A refused save, switch or test. The message takes focus (STYLE-GUIDE,
+   * "Results and errors"): the server's reasons are about the email as a
+   * whole rather than one field, and the button that was pressed may be
+   * busy, so focus left there would sit on a control that cannot act.
+   */
+  function refuse(message: string) {
+    setError(message);
+    requestAnimationFrame(() => errorRef.current?.focus());
   }
 
   function patchMedia(next: Partial<HeroAndProducts>) {
@@ -186,14 +199,14 @@ export default function WelcomeEmailForm({
       });
       const payload = (await res.json()) as { error?: string };
       if (!res.ok) {
-        setError(payload.error ?? "Couldn’t save that.");
+        refuse(payload.error ?? "Couldn’t save that.");
         return false;
       }
       if (next) setEnabled(next.enabled);
       setSavedContent(sent);
       return true;
     } catch {
-      setError("Couldn’t reach the server. Check your connection and try again.");
+      refuse("Couldn’t reach the server. Check your connection and try again.");
       return false;
     } finally {
       setSaving(false);
@@ -209,10 +222,11 @@ export default function WelcomeEmailForm({
    * person reading it is the only one who can fix it.
    */
   async function sendTest() {
-    if (testing) return;
+    if (testing || saving) return;
     if (dirty && !(await save())) return;
     setTesting(true);
     setTest(null);
+    setError(null);
     try {
       const res = await fetch("/api/welcome/test", { method: "POST" });
       const p = (await res.json()) as {
@@ -222,11 +236,13 @@ export default function WelcomeEmailForm({
         detail?: string;
         error?: string;
       };
-      if (!res.ok) setTest(p.error ?? "Couldn’t send a test.");
+      // Only a test that went is a result; every other answer is a refusal,
+      // and is said as one.
+      if (!res.ok) refuse(p.error ?? "Couldn’t send a test.");
       else if (p.sent) setTest(`Test sent to ${p.to}.`);
-      else setTest([p.message, p.detail].filter(Boolean).join(" — "));
+      else refuse([p.message, p.detail].filter(Boolean).join(" — ") || "Couldn’t send a test.");
     } catch {
-      setTest("Couldn’t reach the server.");
+      refuse("Couldn’t reach the server.");
     } finally {
       setTesting(false);
     }
@@ -238,11 +254,21 @@ export default function WelcomeEmailForm({
       ? "Sending a test…"
       : (test ?? (dirty ? "You have changes that aren’t saved." : "Everything is saved."));
 
+  const heroInvalid = Boolean(heroUrl.trim()) && !safeImageUrl(heroUrl);
+  // aria-disabled rather than disabled on everything that can be busy: a
+  // disabled button drops the focus that pressed it to the top of the page,
+  // which is where a keyboard user found themselves after every save.
+  const switchBlocked = saving || !hasPostalAddress;
+  const saveBlocked = saving || !dirty;
+  const testBlocked = testing || saving;
+
   return (
     <div className="nw">
       <header className="nw-head">
         <Link prefetch={false} className="stg-button stg-button--secondary nw-back" href="/newsletters">
-          ← Newsletter
+          <span aria-hidden="true">← </span>
+          <span className="stg-sr-only">Back to </span>
+          Newsletter
         </Link>
         <div className="nw-head-row">
           <div className="nw-head-text">
@@ -251,15 +277,19 @@ export default function WelcomeEmailForm({
           </div>
           {/* The whole pill is the switch, so its words are its name and the
               target is the pill rather than the 48px track. Saves at once:
-              on or off is not a draft. */}
+              on or off is not a draft. Unavailable rather than disabled
+              without an address, so it can still be found, and it says why. */}
           <button
             type="button"
             role="switch"
             aria-checked={enabled}
             className="nw-onoff"
             data-on={enabled}
-            disabled={saving || !hasPostalAddress}
-            onClick={() => void save({ enabled: !enabled })}
+            aria-disabled={switchBlocked || undefined}
+            aria-describedby={hasPostalAddress ? undefined : "nw-no-address"}
+            onClick={() => {
+              if (!switchBlocked) void save({ enabled: !enabled });
+            }}
           >
             <span>{enabled ? "On — sending automatically" : "Off — not sending"}</span>
             <span className="st-switch" data-on={enabled} aria-hidden>
@@ -268,7 +298,7 @@ export default function WelcomeEmailForm({
           </button>
         </div>
         {!hasPostalAddress && (
-          <p className="stg-identity-warn nw-warn" role="status">
+          <p className="stg-identity-warn nw-warn" id="nw-no-address">
             <b>Postal address missing.</b> It can&rsquo;t send until you add
             one in <Link prefetch={false} href="/settings">Settings</Link>.
           </p>
@@ -312,8 +342,10 @@ export default function WelcomeEmailForm({
                 touch();
               }}
             />
-            <div className="nw-insert">
-              <span className="nw-insert-label">Insert:</span>
+            {/* Named as a group, so a screen reader moving into the chips
+                hears what they do before it hears "+ Their first name". */}
+            <div className="nw-insert" role="group" aria-label="Insert into the message">
+              <span className="nw-insert-label" aria-hidden="true">Insert:</span>
               {WELCOME_TOKENS.map((t) => (
                 <button
                   key={t.stored}
@@ -328,26 +360,39 @@ export default function WelcomeEmailForm({
             </div>
           </div>
 
-          <fieldset className="nw-field nw-fieldset">
+          {/*
+            One choice of five, so a radio group, as the theme picker is: one
+            tab stop into the group, arrow keys between the looks, and "2 of
+            5, checked" read out instead of five unrelated toggle buttons.
+            The radio's name is the look's name alone; its line of
+            description is read after it, not run into it.
+          */}
+          <fieldset className="nw-field nw-fieldset" disabled={saving}>
             <legend className="nw-label">Look</legend>
             <div className="nw-looks">
               {TEMPLATE_KEYS.map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  className="nw-look"
-                  data-look={key}
-                  aria-pressed={templateKey === key}
-                  disabled={saving}
-                  onClick={() => {
-                    setTemplateKey(key);
-                    touch();
-                  }}
-                >
+                <label key={key} className="nw-look" data-look={key}>
+                  <input
+                    className="nw-look-input"
+                    type="radio"
+                    name="nw-look"
+                    value={key}
+                    checked={templateKey === key}
+                    aria-labelledby={`nw-look-name-${key}`}
+                    aria-describedby={`nw-look-desc-${key}`}
+                    onChange={() => {
+                      setTemplateKey(key);
+                      touch();
+                    }}
+                  />
                   <LookPicture look={key} />
-                  <span className="nw-look-name">{TEMPLATE_LABELS[key].name}</span>
-                  <span className="nw-look-desc">{TEMPLATE_LABELS[key].description}</span>
-                </button>
+                  <span className="nw-look-name" id={`nw-look-name-${key}`}>
+                    {TEMPLATE_LABELS[key].name}
+                  </span>
+                  <span className="nw-look-desc" id={`nw-look-desc-${key}`}>
+                    {TEMPLATE_LABELS[key].description}
+                  </span>
+                </label>
               ))}
             </div>
           </fieldset>
@@ -383,15 +428,20 @@ export default function WelcomeEmailForm({
                   value={heroUrl}
                   maxLength={2000}
                   disabled={saving}
-                  aria-describedby="nw-hero-help"
+                  aria-invalid={heroInvalid || undefined}
+                  aria-describedby={heroInvalid ? "nw-hero-help nw-hero-error" : "nw-hero-help"}
                   onChange={(e) => patchMedia({ heroImageUrl: e.target.value })}
                 />
-                {heroUrl.trim() && !safeImageUrl(heroUrl) && (
-                  <p className="nl-warn" role="status">
-                    That link can&rsquo;t be used. It needs to start with{" "}
-                    <b>https://</b>
-                  </p>
-                )}
+                {/* Polite, not an alert: it appears on the first letter typed,
+                    and an assertive voice there would talk over the typing. */}
+                <LiveRegion id="nw-hero-error" className="nl-warn">
+                  {heroInvalid && (
+                    <>
+                      That link can&rsquo;t be used. It needs to start with{" "}
+                      <b>https://</b>
+                    </>
+                  )}
+                </LiveRegion>
                 {heroUrl.trim() && (
                   <>
                     <label className="nw-sublabel" htmlFor="nw-hero-alt">
@@ -432,23 +482,28 @@ export default function WelcomeEmailForm({
         <aside className="nw-preview" aria-label="What they’ll get">
           <div className="nw-preview-head">
             <h2 className="nw-preview-title">What they&rsquo;ll get</h2>
-            <div className="nw-seg" role="group" aria-label="Preview the subscriber">
-              <button
-                type="button"
-                className="nw-seg-btn"
-                aria-pressed={withName}
-                onClick={() => setWithName(true)}
-              >
+            {/* A choice of two, so radios too, for the same reason as Look. */}
+            <div className="nw-seg" role="radiogroup" aria-label="Preview the subscriber">
+              <label className="nw-seg-btn">
+                <input
+                  className="nw-seg-input"
+                  type="radio"
+                  name="nw-preview-name"
+                  checked={withName}
+                  onChange={() => setWithName(true)}
+                />
                 With a name
-              </button>
-              <button
-                type="button"
-                className="nw-seg-btn"
-                aria-pressed={!withName}
-                onClick={() => setWithName(false)}
-              >
+              </label>
+              <label className="nw-seg-btn">
+                <input
+                  className="nw-seg-input"
+                  type="radio"
+                  name="nw-preview-name"
+                  checked={!withName}
+                  onChange={() => setWithName(false)}
+                />
                 Without
-              </button>
+              </label>
             </div>
           </div>
           <WelcomePreview
@@ -471,29 +526,32 @@ export default function WelcomeEmailForm({
       </div>
 
       <footer className="nw-bar">
-        {error ? (
-          <p className="nw-bar-status" data-tone="bad" role="alert">
-            {error}
-          </p>
-        ) : (
-          <p className="nw-bar-status" role="status">
-            {status}
-          </p>
-        )}
+        {/* Both regions are always in the page (components/LiveRegion.tsx):
+            the error used to replace the status with a new element that
+            arrived already holding its text, which screen readers often do
+            not read. Only one shows at a time. */}
+        <LiveRegion kind="alert" className="nw-bar-status nw-bar-status--bad" ref={errorRef} focusable>
+          {error}
+        </LiveRegion>
+        <LiveRegion className="nw-bar-status">{error ? null : status}</LiveRegion>
         <div className="nw-bar-actions">
           <button
             className="stg-button stg-button--secondary"
             type="button"
-            disabled={testing || saving}
-            onClick={() => void sendTest()}
+            aria-disabled={testBlocked || undefined}
+            onClick={() => {
+              if (!testBlocked) void sendTest();
+            }}
           >
             Send me a test
           </button>
           <button
             className="stg-button"
             type="button"
-            disabled={saving || !dirty}
-            onClick={() => void save()}
+            aria-disabled={saveBlocked || undefined}
+            onClick={() => {
+              if (!saveBlocked) void save();
+            }}
           >
             {saving ? "Saving…" : "Save changes"}
           </button>
@@ -521,6 +579,13 @@ export default function WelcomeEmailForm({
  * The photograph is the same one the preview shows until the client adds
  * theirs (PREVIEW_SAMPLE_HERO), drawn by the stylesheet. Decorative: the
  * card's name and description are what a screen reader hears.
+ *
+ * Every look also ends in a pair of products (Jordan, 3 Dec 2026: "add fake
+ * products to them as well to show the variety of what they can do"), because
+ * every look can carry them: the products grid follows the message in all
+ * five, two across, a photo over a name and a price. Same two in every card,
+ * for the same reason as the one photograph: what changes between cards is
+ * the shape, not the pictures.
  */
 function LookPicture({ look }: { look: TemplateKey }) {
   const photo = <span className="nw-look-photo" />;
@@ -528,6 +593,19 @@ function LookPicture({ look }: { look: TemplateKey }) {
     <span className="nw-look-text">
       <span className="nw-look-line" />
       <span className="nw-look-line nw-look-line--short" />
+    </span>
+  );
+  const product = (n: 1 | 2) => (
+    <span className="nw-look-product">
+      <span className={`nw-look-product-photo nw-look-product-photo--${n}`} />
+      <span className="nw-look-product-name" />
+      <span className="nw-look-product-price" />
+    </span>
+  );
+  const products = (
+    <span className="nw-look-products">
+      {product(1)}
+      {product(2)}
     </span>
   );
   const picture = (children: ReactNode) => (
@@ -545,6 +623,7 @@ function LookPicture({ look }: { look: TemplateKey }) {
             <span className="nw-look-line" />
             <span className="nw-look-line nw-look-line--short" />
           </span>
+          {products}
         </>,
       );
     case "journal":
@@ -557,6 +636,7 @@ function LookPicture({ look }: { look: TemplateKey }) {
             <span className="nw-look-bar" />
             <span className="nw-look-line" />
           </span>
+          {products}
         </>,
       );
     case "spotlight":
@@ -572,6 +652,7 @@ function LookPicture({ look }: { look: TemplateKey }) {
             </span>
           </span>
           {text}
+          {products}
         </span>,
       );
     case "poster":
@@ -583,6 +664,7 @@ function LookPicture({ look }: { look: TemplateKey }) {
           </span>
           {photo}
           {text}
+          {products}
         </>,
       );
     case "postcard":
@@ -590,6 +672,7 @@ function LookPicture({ look }: { look: TemplateKey }) {
         <span className="nw-look-card">
           {photo}
           {text}
+          {products}
         </span>,
       );
   }

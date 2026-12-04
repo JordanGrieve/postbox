@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import type { CampaignProduct } from "@/db/schema";
-import { PREVIEW_SAMPLE_HERO } from "@/lib/campaign-templates";
+import { PREVIEW_SAMPLE_HERO, PREVIEW_SAMPLE_PRODUCTS } from "@/lib/campaign-templates";
 import {
   NO_BRAND,
   renderCampaign,
@@ -30,8 +30,8 @@ import {
  * placeholder is visibly a placeholder — the client reads it as the gap it is,
  * and the screen says so in words beside this.
  *
- * ── THE SAMPLE PHOTOGRAPH ──
- * The one place this preview shows something the email will not carry, and
+ * ── THE SAMPLE PHOTOGRAPH AND PRODUCTS ──
+ * The two places this preview shows something the email will not carry, and
  * on the same terms as the address: said in words, right above it. Every look
  * is built around a picture (Jordan, 2 Dec 2026: placeholder images "so they
  * get a better understanding of what it looks like"), and a look previewed
@@ -39,6 +39,12 @@ import {
  * the preview borrows PREVIEW_SAMPLE_HERO, and the line above the email says
  * it is a sample and that the email goes without a picture until they add
  * one. The renderer is still the real one; only its `hero` input is borrowed.
+ *
+ * Products the same way, from 3 Dec 2026 (Jordan: "add sample products to the
+ * preview too"): until the client has a product the email would carry, the
+ * preview borrows PREVIEW_SAMPLE_PRODUCTS, and the same line says so. A row
+ * with no name is not one: parseProducts skips it on save, exactly as an
+ * unusable photo link counts as no photo below.
  */
 
 const PREVIEW_ADDRESS_PLACEHOLDER =
@@ -94,6 +100,10 @@ export default function WelcomePreview({
   // A link that cannot be used counts as none: the form already says why
   // under the box, and the email would go without it.
   const ownHero = safeImageUrl(heroImageUrl);
+  // The same for products: a row with no name is skipped on save, so it is
+  // not drawn, and until one has a name the email goes without products.
+  const named = useMemo(() => products.filter((p) => p.name.trim()), [products]);
+  const sampleProducts = named.length === 0;
   const rendered = useMemo(() => {
     try {
       return renderCampaign({
@@ -120,7 +130,7 @@ export default function WelcomePreview({
         // already shipped having quietly dropped a client's image and
         // products, so the guard is strict and this bends to it rather than
         // the other way round.
-        products: products,
+        products: sampleProducts ? PREVIEW_SAMPLE_PRODUCTS : named,
       });
     } catch (err) {
       // Never a blank panel. The renderer refuses for stateable reasons and the
@@ -140,7 +150,8 @@ export default function WelcomePreview({
     templateKey,
     ownHero,
     heroImageAlt,
-    products,
+    named,
+    sampleProducts,
     workspaceName,
     legalName,
     postalAddress,
@@ -163,12 +174,23 @@ export default function WelcomePreview({
           {rendered.subject || "No subject yet"}
         </p>
       </div>
-      {!ownHero && (
+      {!ownHero && sampleProducts ? (
+        <p className="nw-mail-sample">
+          <b>Sample photo and products.</b> They show where yours go. Until
+          you add your own under Picture and Products, the email goes without
+          a picture or products.
+        </p>
+      ) : !ownHero ? (
         <p className="nw-mail-sample">
           <b>Sample photo.</b> It shows where yours goes. Until you add one
           under Picture, the email goes without a picture.
         </p>
-      )}
+      ) : sampleProducts ? (
+        <p className="nw-mail-sample">
+          <b>Sample products.</b> They show where yours go. Until you add
+          some under Products, the email goes without products.
+        </p>
+      ) : null}
       {/*
         Sandboxed with no allow-* flags, so the email's own HTML cannot run a
         script, navigate the page or reach the app's storage. The bytes are the

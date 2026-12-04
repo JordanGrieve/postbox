@@ -189,6 +189,18 @@ describe("the products grid", () => {
     ).toBe(1);
   });
 
+  it("says the product's name once, not again as the photo's alt", () => {
+    // The name is printed under the photo inside the same link, so the photo
+    // takes alt="" (WCAG H2). With the name as alt too, a screen reader read
+    // "Sourdough loaf, Sourdough loaf, £4.50, link" for every product.
+    const out = renderCampaign({ ...base, products: [sourdough] });
+    const gridAt = out.html.indexOf('class="pb-grid"');
+    const grid = out.html.slice(gridAt, out.html.indexOf("</table>", gridAt));
+    const card = grid.slice(grid.indexOf("<a "), grid.indexOf("</a>"));
+    expect(card).toMatch(/<img [^>]*alt=""/);
+    expect(card.split("Sourdough loaf").length - 1, "the name is said more than once").toBe(1);
+  });
+
   it("gives a product with no link the same box, not a smaller one", () => {
     const out = renderCampaign({
       ...base,
