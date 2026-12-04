@@ -572,6 +572,47 @@ describe("the welcome email screen, measured in Chrome", () => {
     }
   }, 60_000);
 
+  it("keeps a gap above the no-address warning whichever stylesheet loaded last", async () => {
+    /*
+      The page imports settings.css, then newsletter.css, and this harness
+      loads them in that order. But /newsletters loads newsletter.css alone,
+      so arriving from there the browser adds settings.css second, and a
+      one-class rule there beat .nw-warn's margin: the warning sat against
+      the switch (Jordan's phone, 4 Dec 2026). Adding settings.css again at
+      the end is that order.
+    */
+    for (const width of [375, 1280]) {
+      const { page } = await open("?noaddress=1", { width, height: 900 });
+      const gap = () =>
+        page.evaluate(() => {
+          const sw = document.querySelector(".nw-onoff")?.getBoundingClientRect();
+          const warn = document.querySelector(".nw-warn")?.getBoundingClientRect();
+          return sw && warn ? Math.round(warn.top - sw.bottom) : "no switch or no warning";
+        });
+      const asImported = await gap();
+      await page.addStyleTag({ path: "app/settings.css" });
+      const settingsLast = await gap();
+      expect(asImported, `${width}px, as imported`).toBeGreaterThanOrEqual(8);
+      expect(settingsLast, `${width}px, settings.css loaded last`).toBe(asImported);
+    }
+  }, 60_000);
+
+  it("draws each look's picture across its whole card, at 375 and 1280", async () => {
+    for (const width of [375, 1280]) {
+      const { page } = await open("", { width, height: 900 });
+      const looks = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>(".nw-look")].map((card) => {
+          const cs = getComputedStyle(card);
+          const inner = card.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+          const pic = card.querySelector(".nw-look-pic")?.getBoundingClientRect().width ?? 0;
+          return { look: card.dataset.look, short: Math.round(inner - pic) };
+        }),
+      );
+      expect(looks.length, "looks on the page").toBe(5);
+      expect(looks.filter((l) => l.short > 1), `${width}px: pictures narrower than their card`).toEqual([]);
+    }
+  }, 60_000);
+
   it("shows which look and which preview is chosen under forced colours, where colour and shadow are not drawn", async () => {
     const { page } = await open();
     await page.emulateMediaFeatures([{ name: "forced-colors", value: "active" }]);

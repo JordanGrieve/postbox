@@ -1670,9 +1670,13 @@ body:has(.pbi-banner) .nl-overview {
   content: none;
 }
 
-.nw-warn {
-  margin: 14px 0 0;
-  padding: 10px 14px;
+/* Two classes, so it wins whichever stylesheet loaded last. As one class it
+   tied with .stg-identity-warn's margin in settings.css, and the later sheet
+   won: arriving from /newsletters, which loads only this sheet, settings.css
+   came second and the warning sat against the switch with no gap (Jordan's
+   phone, 4 Dec 2026). The padding is the shared warning's. */
+.nw-head .nw-warn {
+  margin: 12px 0 0;
 }
 
 .nw-body {
@@ -1807,13 +1811,17 @@ body:has(.pbi-banner) .nl-overview {
    theme its author is in. So the grounds are the fixed --email-* tokens and
    the --brand-panel family, and the in-between greys are mixed from them.
    Every look draws the photograph, because every look is built around one,
-   and ends in two products, because every look can carry them. */
+   and ends in two products, because every look can carry them.
+   It spans the card whatever element the card is: when the cards were
+   buttons, an iPhone drew each picture only as wide as its contents
+   (Jordan's phone, 4 Dec 2026). */
 .nw-look-pic {
   --look-ground: var(--email-card);
   --look-ink: var(--email-ink);
   --look-line: color-mix(in srgb, var(--email-ink) 22%, var(--email-card));
   display: flex;
   flex-direction: column;
+  align-self: stretch;
   gap: 5px;
   height: 144px;
   margin-bottom: 6px;
