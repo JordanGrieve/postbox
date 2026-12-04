@@ -1560,8 +1560,13 @@ function productsHtml(
     // just like 20px off". The `width` attribute has to agree with the
     // max-width: Outlook ignores max-width entirely and lays out to the
     // attribute.
+    //
+    // alt="" because the name is printed right under it, inside the same
+    // link (WCAG technique H2). With the name as alt as well, a screen
+    // reader read every product twice, "Sourdough loaf, Sourdough loaf,
+    // £4.20, link", and with images blocked the name showed twice too.
     const img = p.imageUrl
-      ? `<img src="${escapeHtml(p.imageUrl)}" alt="${escapeHtml(p.name)}" width="216" style="display:block;width:100%;max-width:216px;height:auto;border:0;border-radius:10px;margin:0 0 8px;" />`
+      ? `<img src="${escapeHtml(p.imageUrl)}" alt="" width="216" style="display:block;width:100%;max-width:216px;height:auto;border:0;border-radius:10px;margin:0 0 8px;" />`
       : "";
     /*
       Always a line, even with no price — a non-breaking space rather than

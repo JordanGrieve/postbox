@@ -428,7 +428,10 @@
   cursor: not-allowed;
 }
 
+/* 46ch, the house reading width: across the composer's form column these
+   ran to 94 characters a line (1.4.8). */
 .nl-help {
+  max-width: 46ch;
   margin: 0;
   font-size: 0.75rem;
   line-height: 1.6;
@@ -1658,7 +1661,8 @@ body:has(.pbi-banner) .nl-overview {
   background: var(--accent-soft);
   color: var(--accent-text);
 }
-.nw-onoff:disabled {
+.nw-onoff:disabled,
+.nw-onoff[aria-disabled="true"] {
   cursor: default;
   opacity: 0.6;
 }
@@ -1756,7 +1760,11 @@ body:has(.pbi-banner) .nl-overview {
   gap: 12px;
 }
 
+/* Each look is a <label> around a radio (WelcomeEmailForm). The radio lies
+   over the whole card, invisible, so a click anywhere picks it and focusing
+   it scrolls the whole card into view rather than one corner of it. */
 .nw-look {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1770,12 +1778,24 @@ body:has(.pbi-banner) .nl-overview {
   cursor: pointer;
   min-width: 0;
 }
-.nw-look:hover:not(:disabled) {
+.nw-look-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+.nw-look:hover {
   border-color: var(--border-strong);
 }
-.nw-look[aria-pressed="true"] {
+.nw-look:has(> .nw-look-input:checked) {
   border-color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent);
+}
+.nw-fieldset:disabled .nw-look {
+  cursor: progress;
 }
 
 /* A drawing of what each look sends (LookPicture in WelcomeEmailForm).
@@ -2104,6 +2124,7 @@ body:has(.pbi-banner) .nl-overview {
   font-weight: 700;
 }
 .nw-photo-help {
+  max-width: 46ch;
   margin: 0 0 4px;
   font-size: 0.75rem;
   line-height: 1.5;
@@ -2165,7 +2186,21 @@ body:has(.pbi-banner) .nl-overview {
   position: absolute;
   inset: -3px 0;
 }
-.nw-seg-btn[aria-pressed="true"] {
+/* A <label> around a radio, drawn as the segment. */
+.nw-seg-btn {
+  display: inline-flex;
+  align-items: center;
+}
+.nw-seg-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+.nw-seg-btn:has(> .nw-seg-input:checked) {
   background: var(--surface);
   color: var(--text);
   box-shadow: inset 0 0 0 1px var(--border);
@@ -2201,13 +2236,19 @@ body:has(.pbi-banner) .nl-overview {
 }
 /* The line that says the preview's photograph is a sample (WelcomePreview).
    Between the header and the email, so it is read before the picture is. */
+/* Capped at the house reading width (STYLE-GUIDE section 3); at the
+   preview's full width its lines ran to 86 characters. The rule under it is
+   the frame's, so it still spans the card. */
 .nw-mail-sample {
+  max-width: 46ch;
   margin: 0;
   padding: 10px 16px;
-  border-bottom: 1px solid var(--border-soft);
   font-size: 0.75rem;
   line-height: 1.5;
   color: var(--text-3);
+}
+.nw-mail-sample + .nw-mail-frame {
+  border-top: 1px solid var(--border-soft);
 }
 .nw-mail-sample b {
   color: var(--text);
@@ -2249,8 +2290,13 @@ body:has(.pbi-banner) .nl-overview {
   font-weight: 600;
   color: var(--muted);
 }
-.nw-bar-status[data-tone="bad"] {
+.nw-bar-status--bad {
   color: var(--pdf-fg);
+}
+/* A refusal takes focus (WelcomeEmailForm's refuse), so it draws the ring. */
+.nw-bar-status:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--accent));
+  outline-offset: 2px;
 }
 .nw-bar-actions {
   display: flex;
@@ -2260,10 +2306,16 @@ body:has(.pbi-banner) .nl-overview {
 .nw-back:focus-visible,
 .nw-onoff:focus-visible,
 .nw-chip:focus-visible,
-.nw-look:focus-visible,
-.nw-seg-btn:focus-visible {
+.nw-look:has(> .nw-look-input:focus-visible),
+.nw-seg-btn:has(> .nw-seg-input:focus-visible) {
   outline: 2px solid var(--focus-ring, var(--accent));
   outline-offset: 2px;
+}
+/* The radios carry focus; the ring is drawn on the card or segment you can
+   see, so the global input ring (around an invisible box) is cancelled. */
+.nw-look-input:focus-visible,
+.nw-seg-input:focus-visible {
+  outline: none;
 }
 
 @media (max-width: 1100px) {
