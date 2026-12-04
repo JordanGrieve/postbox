@@ -89,4 +89,8 @@ const props = {
   fromAddress: "replies@postbox.help",
 } satisfies ComponentProps<typeof WelcomeEmailForm>;
 
+// React puts its event listeners on the element it renders into, so NVDA
+// reads this harness's main area as "main landmark, clickable". The product
+// hydrates on the document (next/dist/client/app-index.js), which no screen
+// reader calls clickable. Measured with NVDA 2026.3 on 4 Dec 2026.
 createRoot(document.getElementById("root")!).render(<WelcomeEmailForm {...props} />);

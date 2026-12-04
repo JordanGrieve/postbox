@@ -203,16 +203,23 @@ export async function focused(page: Page): Promise<Focused> {
   const tree = await page.accessibility.snapshot({ interestingOnly: false, includeIframes: true });
   const hit = findFocused(tree);
   const ax = hit?.node;
+  // Chrome's computed names, with runs of whitespace collapsed: a hidden
+  // no-break space beside the space Chrome adds around a hidden span comes
+  // out of the tree as "Remove  product 1" (4 Dec 2026). These are NOT what
+  // NVDA speaks. Chrome named the button "Remove product 1" even while NVDA
+  // heard "Removeproduct 1", so words running together are guarded by
+  // tests/spoken-separators.test.tsx, not here.
+  const spoken = (s: string | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
   return {
     tag: dom?.tag ?? "BODY",
     id: dom?.id ?? "",
     role: ax?.role ?? "",
-    name: ax?.name ?? "",
-    description: ax?.description ?? "",
+    name: spoken(ax?.name),
+    description: spoken(ax?.description),
     checked: ax?.checked,
     disabled: ax?.disabled,
     invalid: ax?.invalid,
-    groups: hit?.groups ?? [],
+    groups: (hit?.groups ?? []).map(spoken),
     visible: (dom?.visible ?? "").replace(/\s+/g, " ").trim(),
     ring: dom?.ring ?? null,
     inFrame: dom?.inFrame ?? false,
