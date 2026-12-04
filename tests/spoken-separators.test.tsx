@@ -5,6 +5,7 @@ import { within } from "@testing-library/react";
 import Pricing from "../app/pricing/page";
 import MessageList from "../components/mail/MessageList";
 import MailNavShell from "../components/mail/MailNavShell";
+import ProductsHeroEditor, { blankDraftProduct } from "../components/newsletter/ProductsHeroEditor";
 import { PLANS, formatPrice } from "../lib/pricing";
 import { INBOX_RIVALS, aboutGbp, teamMonthlyUsd } from "../lib/competitor-prices";
 import type { MailCountsDTO } from "../components/mail/types";
@@ -125,6 +126,29 @@ describe("a count is read apart from its label", () => {
     const inbox = doc.querySelector('.pbm-folder[href="/inbox"]');
     expect(inbox, "no Inbox row in the nav").not.toBeNull();
     expect(spoken(inbox!)).toBe("Inbox, 3 to reply");
+  });
+});
+
+describe("the product editor reads with its spaces", () => {
+  // NVDA 2026.3 on the welcome email screen, 4 Dec 2026: Shift+Tab onto a
+  // row's button said "Removeproduct 1". The hidden words began with a plain
+  // space, which collapses at the edge of an out-of-flow span.
+  it("says each row as 'Product 1' and its button as 'Remove product 1'", () => {
+    const doc = parse(
+      renderToStaticMarkup(
+        <ProductsHeroEditor
+          heroImageUrl=""
+          heroImageAlt=""
+          products={[blankDraftProduct(1), blankDraftProduct(2)]}
+          disabled={false}
+          showHero={false}
+          onChange={() => {}}
+          newProduct={() => blankDraftProduct(3)}
+        />,
+      ),
+    );
+    expect([...doc.querySelectorAll(".nl-product-n")].map(spoken)).toEqual(["Product 1", "Product 2"]);
+    expect([...doc.querySelectorAll(".nl-product-x")].map(spoken)).toEqual(["Remove product 1", "Remove product 2"]);
   });
 });
 

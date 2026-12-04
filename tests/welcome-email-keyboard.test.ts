@@ -137,7 +137,8 @@ function check(f: Focused, want: Expected): string[] {
 /** Puts focus on a button by its words, as a setup step rather than a key. */
 async function focusButton(page: Page, text: string) {
   const found = await page.evaluate((t) => {
-    const button = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === t);
+    // Whitespace collapsed: a hidden separator is a no-break space.
+    const button = [...document.querySelectorAll("button")].find((b) => b.textContent?.replace(/\s+/g, " ").trim() === t);
     button?.focus();
     return document.activeElement === button;
   }, text);

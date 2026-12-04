@@ -276,9 +276,13 @@ export default function ProductsHeroEditor({
             */
             <li key={p.id}>
               <div className="nl-product" role="group" aria-labelledby={`nl-p-n-${p.id}`}>
+                {/* The hidden words start or end with a no-break space. A
+                    plain one at the edge of a hidden span collapses, and NVDA
+                    read the button as "Removeproduct 1" (4 Dec 2026).
+                    tests/spoken-separators.test.tsx. */}
                 <div className="nl-product-head">
                   <span className="nl-product-n" id={`nl-p-n-${p.id}`}>
-                    <span className="stg-sr-only">Product </span>
+                    <span className="stg-sr-only">Product&nbsp;</span>
                     {i + 1}
                   </span>
                   <button
@@ -287,7 +291,7 @@ export default function ProductsHeroEditor({
                     disabled={disabled}
                     onClick={() => removeProduct(i)}
                   >
-                    Remove<span className="stg-sr-only"> product {i + 1}</span>
+                    Remove<span className="stg-sr-only">&nbsp;product {i + 1}</span>
                   </button>
                 </div>
 
