@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Welcome email</title>
+    <script>
+      // Before the first paint, as ThemeApplier does (AGENTS.md: never
+      // switch the theme at runtime in a page being measured).
+      var theme = new URLSearchParams(location.search).get("theme");
+      if (theme) document.documentElement.setAttribute("data-theme", theme);
+    </script>
+  </head>
+  <body>
+    <div class="pb-shell pbm">
+      <main class="pb-main pbm-main" id="main">
+        <div class="pbm-page pb-scroll" id="root"></div>
+      </main>
+    </div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

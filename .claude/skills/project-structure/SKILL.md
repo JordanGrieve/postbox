@@ -29,6 +29,7 @@ closest existing feature and mirror it. Never invent a new top-level directory.
 | Page-specific component | Colocated in that route's folder, not `components/` |
 | Stylesheet | Colocated with its feature (`app/settings.css`, `forms/forms.css`); tokens only — see STYLE-GUIDE.md |
 | Test | `tests/<name>.test.ts(x)` — flat, named after the thing under test; stubs in `tests/stubs/` |
+| Test that presses real keys in Chrome (focus, the accessibility tree, axe-core, reflow, forced colours) | `tests/<screen>-keyboard.test.ts`, driving a page in `tests/browser/<screen>/` (`index.html` + `main.tsx` rendering the real component with its stylesheets, answering its `fetch` in the page) through `serveHarness`, `launchChrome` and `focused` in `tests/browser/harness.ts`. Runs in `npm test` with the machine's Chrome (`CHROME_PATH` overrides). The model is `tests/welcome-email-keyboard.test.ts` (4 Dec 2026) |
 | Test that runs real SQL | `tests/db/<name>.test.ts` (`npm run test:db`, `vitest.db.config.mts`; the unit run excludes the folder). Make the workspace with `throwawayWorkspace` from `tests/db/throwaway-workspace.ts` and `remove()` it in `afterAll` |
 | CI / workflows | `.github/workflows/`. The required `test-and-build` job runs `npm run check` and nothing else (`tests/check-script.test.ts`) |
 | Dev tooling script | `scripts/<name>.mjs`, plain Node ESM (`check.mjs`, `generate-icons.mjs`), wired to an npm script |

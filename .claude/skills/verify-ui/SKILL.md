@@ -97,6 +97,15 @@ element painted over it (the impersonation pill once covered Save draft).
 4. Run `agent-browser snapshot` to read the accessibility tree: names and
    roles.
 
+For a screen with a key path worth keeping, write that sweep down as a test
+that runs in CI: `tests/welcome-email-keyboard.test.ts` presses each key in
+headless Chrome and, after every one, checks what Chrome's accessibility tree
+says has focus (role, name, state, its group), that a ring is drawn, and that
+the spoken name starts with the words on screen. It also runs axe-core and
+checks 320px, 200% zoom, forced colours and reduced motion.
+`KEYBOARD_REPORT_OUT=<file>` writes the key | expected | observed table for
+the PR. The project-structure skill says where its page goes.
+
 If you could not do this step, say so in the PR under "Not checked".
 
 ## 6. Before you finish

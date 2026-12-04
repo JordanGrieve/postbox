@@ -1,0 +1,541 @@
+/*
+  ── THE WELCOME EMAIL SCREEN, BY KEYBOARD, IN A REAL BROWSER (4 Dec 2026) ──
+  The happy-dom tests in tests/welcome-form.test.tsx call focus() and click;
+  they cannot press Tab, draw a focus ring, lay a page out at 320px or build
+  an accessibility tree. This drives the real WelcomeEmailForm in headless
+  Chrome (tests/browser/welcome-email/) with key presses over the DevTools
+  protocol, and after EVERY key reads what Chrome's accessibility tree says
+  has focus: its role, name, state and the groups around it, the ring drawn
+  on it, and that its spoken name starts with the words on screen (2.5.3).
+
+  It also runs axe-core (WCAG 2.2 A and AA, AAA and best practice) on the
+  screen in its idle, invalid and refused states, and checks reflow at 320px
+  and at 200% zoom, the ring under forced colours, and reduced motion.
+
+  KEYBOARD_REPORT_OUT=<file> writes every key as key | expected | observed |
+  pass, which is the table a person reads; the assertions are the same rows.
+
+  A real screen reader is not run here. NVDA and VoiceOver need a desktop;
+  ENGINEERING.md §6 says who runs them and how.
+*/
+import { appendFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { AxeResults, RunOptions } from "axe-core";
+import type { Browser, KeyInput, Page } from "puppeteer-core";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { focused, launchChrome, serveHarness, type Focused, type Served } from "./browser/harness";
+
+const AXE = join(process.cwd(), "node_modules/axe-core/axe.min.js");
+const PROBES = join(process.cwd(), "tests/audit-probes.js");
+const REPORT = process.env.KEYBOARD_REPORT_OUT;
+
+let served: Served | undefined;
+let browser: Browser | undefined;
+
+beforeAll(async () => {
+  served = await serveHarness("welcome-email");
+  browser = await launchChrome();
+  if (REPORT) writeFileSync(REPORT, "");
+}, 120_000);
+
+afterAll(async () => {
+  await browser?.close();
+  await served?.close();
+});
+
+type Opened = { page: Page; errors: string[] };
+
+async function open(query = "", viewport = { width: 1280, height: 900 }): Promise<Opened> {
+  const page = await browser!.newPage();
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.setViewport(viewport);
+  await page.goto(served!.url + query, { waitUntil: "load" });
+  await page.waitForSelector("h1");
+  return { page, errors };
+}
+
+/* ── One key at a time ── */
+
+type Key = KeyInput | `Shift+${KeyInput}`;
+
+type Expected = {
+  role: string;
+  name: string | RegExp;
+  checked?: boolean;
+  /** aria-disabled: busy, or nothing to do. */
+  disabled?: boolean;
+  invalid?: boolean;
+  /** The innermost named group it sits in. */
+  group?: string;
+  description?: RegExp;
+  /** Focus is inside the email preview's frame, where the ring is the browser's. */
+  inFrame?: boolean;
+};
+
+type Row = { key: string; expected: string; observed: string; pass: boolean };
+
+const said = (f: { role: string; name: string | RegExp; checked?: unknown; disabled?: unknown; invalid?: unknown }) =>
+  [
+    f.role,
+    typeof f.name === "string" ? `"${f.name}"` : String(f.name),
+    f.checked === true || f.checked === "true" ? "checked" : "",
+    f.disabled ? "unavailable" : "",
+    f.invalid === true || f.invalid === "true" ? "invalid" : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+/** Text before the first letter or digit: an arrow or a "+" drawn beside a word is not a word (2.5.3). */
+const words = (s: string) => s.replace(/^[^\p{L}\p{N}]+/u, "").replace(/\s+/g, " ").trim();
+
+const MESSAGES = new Set(["alert", "status"]);
+
+function check(f: Focused, want: Expected): string[] {
+  const wrong: string[] = [];
+  if (f.role !== want.role) wrong.push(`role ${f.role}`);
+  const nameOk = typeof want.name === "string" ? f.name === want.name : want.name.test(f.name);
+  if (!nameOk) wrong.push(`name "${f.name}"`);
+  if (want.checked !== undefined && (f.checked === true) !== want.checked) wrong.push(`checked ${String(f.checked)}`);
+  if (want.disabled !== undefined && Boolean(f.disabled) !== want.disabled) wrong.push(`disabled ${String(f.disabled)}`);
+  if (want.invalid !== undefined && (f.invalid === "true") !== want.invalid) wrong.push(`invalid ${String(f.invalid)}`);
+  if (want.group !== undefined && f.groups.at(-1) !== want.group) wrong.push(`in ${f.groups.at(-1) ?? "no group"}`);
+  if (want.description && !want.description.test(f.description)) wrong.push(`description "${f.description}"`);
+  if (Boolean(want.inFrame) !== f.inFrame) wrong.push(f.inFrame ? "in the preview frame" : "not in the frame");
+  // Every stop, whatever it is: a ring, and a name that starts with what is
+  // on screen. Inside the frame the ring is the browser's own.
+  if (!f.inFrame && !f.ring) wrong.push("no focus ring");
+  // A message that takes focus is read for its text; it has no name to say.
+  const seen = words(f.visible);
+  if (seen && !MESSAGES.has(f.role) && !words(f.name).toLowerCase().startsWith(seen.toLowerCase())) {
+    wrong.push(`name does not start with the visible "${seen}"`);
+  }
+  return wrong;
+}
+
+/** Puts focus on a button by its words, as a setup step rather than a key. */
+async function focusButton(page: Page, text: string) {
+  const found = await page.evaluate((t) => {
+    const button = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === t);
+    button?.focus();
+    return document.activeElement === button;
+  }, text);
+  expect(found, `a button reading "${text}"`).toBe(true);
+}
+
+async function press(page: Page, key: Key) {
+  if (key.startsWith("Shift+")) {
+    await page.keyboard.down("Shift");
+    await page.keyboard.press(key.slice(6) as KeyInput);
+    await page.keyboard.up("Shift");
+  } else {
+    await page.keyboard.press(key as KeyInput);
+  }
+}
+
+function journal(screen: string) {
+  const rows: Row[] = [];
+  return {
+    rows,
+    /** Press a key, then record and check what has focus. */
+    async key(page: Page, key: Key, want: Expected, note = "", until?: () => Promise<unknown>): Promise<Focused> {
+      await press(page, key);
+      // A key's effect can be a render later (focus moved in an effect or
+      // a frame); a double rAF is after both. An answer from the "server"
+      // is later still, and says what to wait for.
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      if (until) await until();
+      const f = await focused(page);
+      const wrong = check(f, want);
+      rows.push({
+        key: note ? `${key} (${note})` : key,
+        expected: said(want) + (want.group ? ` in "${want.group}"` : ""),
+        observed: said(f) + (f.groups.length ? ` in "${f.groups.at(-1)}"` : "") + (wrong.length ? ` — ${wrong.join("; ")}` : ""),
+        pass: wrong.length === 0,
+      });
+      return f;
+    },
+    /** Something other than focus, checked after a key. */
+    note(key: string, expected: string, observed: string) {
+      rows.push({ key, expected, observed, pass: expected === observed });
+    },
+    done() {
+      if (REPORT) {
+        const table = rows.map((r) => `| ${r.key} | ${r.expected} | ${r.observed} | ${r.pass ? "pass" : "FAIL"} |`);
+        appendFileSync(
+          REPORT,
+          [`\n### ${screen}\n`, "| Key | Expected | Observed | Result |", "| --- | --- | --- | --- |", ...table, ""].join("\n"),
+        );
+      }
+      expect(rows.filter((r) => !r.pass)).toEqual([]);
+    },
+  };
+}
+
+/* ── What the page says ── */
+
+/** The text of every live region, and whether a sighted person can see it. */
+function regions(page: Page) {
+  return page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('[role="status"], [role="alert"]')].map((el) => {
+      const box = el.getBoundingClientRect();
+      return { role: el.getAttribute("role"), text: el.textContent ?? "", shown: box.width > 1 && box.height > 1 };
+    }),
+  );
+}
+
+const statusText = (page: Page) =>
+  page.evaluate(() => document.querySelector(".nw-bar-status:not(.nw-bar-status--bad)")?.textContent ?? "");
+
+async function settle(page: Page, status: string) {
+  await page.waitForFunction(
+    (want) => document.querySelector(".nw-bar-status:not(.nw-bar-status--bad)")?.textContent === want,
+    { timeout: 5000 },
+    status,
+  );
+}
+
+async function hold(page: Page) {
+  await page.evaluate(() => (window as unknown as { __harness: { hold(): void } }).__harness.hold());
+}
+async function release(page: Page) {
+  await page.evaluate(() => (window as unknown as { __harness: { release(): void } }).__harness.release());
+}
+const calls = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __harness: { calls: string[] } }).__harness.calls.slice());
+
+/* ── The checks ── */
+
+describe("the welcome email screen, by keyboard, in Chrome", () => {
+  it("walks every control in order, operates each one, and keeps focus where it acted", async () => {
+    const { page, errors } = await open();
+    const j = journal("Welcome email, by keyboard (1280px)");
+
+    await j.key(page, "Tab", { role: "link", name: "Newsletter" });
+    await j.key(page, "Tab", { role: "switch", name: "On — sending automatically", checked: true });
+    await j.key(page, "Tab", { role: "textbox", name: "Subject" });
+    await press(page, "End");
+    await page.keyboard.type(" today");
+    j.note('type " today"', "You have changes that aren’t saved.", await statusText(page));
+    await j.key(page, "Tab", { role: "textbox", name: "Message" });
+    await j.key(page, "Tab", { role: "button", name: "+ Their first name", group: "Insert into the message" });
+    await j.key(page, "Tab", { role: "button", name: "+ Your business name", group: "Insert into the message" });
+
+    // The five looks are one stop; arrows choose.
+    await j.key(page, "Tab", { role: "radio", name: "Journal", checked: true, group: "Look" });
+    await j.key(page, "ArrowDown", { role: "radio", name: "Spotlight", checked: true, group: "Look" });
+    await j.key(page, "ArrowRight", { role: "radio", name: "Poster", checked: true, group: "Look" });
+    await j.key(page, "ArrowUp", { role: "radio", name: "Spotlight", checked: true, group: "Look" });
+
+    await j.key(page, "Tab", { role: "textbox", name: "Picture · optional" });
+    await j.key(page, "Tab", { role: "button", name: "Add a product" });
+
+    // Add: focus goes into the new row, which says which product it is.
+    await j.key(page, "Enter", { role: "textbox", name: "Name", group: "Product 1" });
+    await page.keyboard.type("Sourdough loaf");
+    await j.key(page, "Tab", { role: "textbox", name: "Price", group: "Product 1" });
+    await j.key(page, "Tab", { role: "textbox", name: "Photo link", group: "Product 1" });
+    await page.keyboard.type("http://shop.example/loaf.jpg");
+    const invalid = await focused(page);
+    j.note(
+      'type "http://…" in Photo link',
+      "invalid, described by: That photo link can’t be used. It needs to start with https://",
+      `${invalid.invalid === "true" ? "invalid" : "valid"}, described by: ${invalid.description}`,
+    );
+    await j.key(page, "Shift+Tab", { role: "textbox", name: "Price", group: "Product 1" });
+    await j.key(page, "Shift+Tab", { role: "textbox", name: "Name", group: "Product 1" });
+    await j.key(page, "Shift+Tab", { role: "button", name: "Remove product 1", group: "Product 1" });
+
+    // Remove: the button pressed is gone; focus goes on, and the removal is said.
+    await j.key(page, "Enter", { role: "button", name: "Add a product" });
+    const removed = (await regions(page)).find((r) => r.text.startsWith("Removed"));
+    j.note("(after Remove)", "status: Removed Sourdough loaf.", `status: ${removed?.text ?? "(nothing said)"}`);
+
+    // The preview's subscriber, one stop; the frame redraws and focus stays.
+    await j.key(page, "Tab", { role: "radio", name: "With a name", checked: true, group: "Preview the subscriber" });
+    await j.key(page, "ArrowRight", { role: "radio", name: "Without", checked: true, group: "Preview the subscriber" });
+    await j.key(page, "Tab", { role: "link", name: "Unsubscribe", inFrame: true });
+    await j.key(page, "Tab", { role: "button", name: "Send me a test" });
+    await j.key(page, "Tab", { role: "button", name: "Save changes", disabled: false });
+
+    // Save: busy, but focus stays on it, and the result is said.
+    await hold(page);
+    await j.key(page, "Enter", { role: "button", name: "Saving…", disabled: true }, "while saving");
+    j.note("(while saving)", "Saving…", await statusText(page));
+    await release(page);
+    await settle(page, "Everything is saved.");
+    await j.key(page, "Shift+Tab", { role: "button", name: "Send me a test" }, "after the save");
+    await j.key(page, "Tab", { role: "button", name: "Save changes", disabled: true }, "nothing left to save");
+    await j.key(page, "Enter", { role: "button", name: "Save changes", disabled: true }, "does nothing");
+    j.note("(Enter on Save with nothing to save)", "1 save request", `${(await calls(page)).filter((c) => c.startsWith("PATCH")).length} save request`);
+
+    // A test send: focus stays, the result is said.
+    await j.key(page, "Shift+Tab", { role: "button", name: "Send me a test" });
+    await j.key(page, "Space", { role: "button", name: "Send me a test" });
+    await settle(page, "Test sent to hello@opendoorbakery.co.uk.");
+    j.note("(after Space)", "Test sent to hello@opendoorbakery.co.uk.", await statusText(page));
+
+    // No dialog on this screen: Escape changes nothing.
+    await j.key(page, "Escape", { role: "button", name: "Send me a test" });
+
+    // Back up the page: the reverse of the walk down.
+    for (const want of [
+      { role: "link", name: "Unsubscribe", inFrame: true },
+      { role: "radio", name: "Without", checked: true },
+      { role: "button", name: "Add a product" },
+      { role: "textbox", name: "Picture · optional" },
+      { role: "radio", name: "Spotlight", checked: true },
+      { role: "button", name: "+ Your business name" },
+      { role: "button", name: "+ Their first name" },
+      { role: "textbox", name: "Message" },
+      { role: "textbox", name: "Subject" },
+      { role: "switch", name: "On — sending automatically" },
+      { role: "link", name: "Newsletter" },
+    ] satisfies Expected[]) {
+      await j.key(page, "Shift+Tab", want);
+    }
+
+    j.done();
+    expect(errors).toEqual([]);
+  }, 60_000);
+
+  it("stops a save over one field, says why under the field, and moves focus to it", async () => {
+    const { page, errors } = await open();
+    const j = journal("Welcome email, a save stopped over one field");
+
+    // An empty subject.
+    for (let i = 0; i < 3; i++) await press(page, "Tab");
+    await page.keyboard.down("Control");
+    await page.keyboard.press("a");
+    await page.keyboard.up("Control");
+    await press(page, "Backspace");
+    await focusButton(page, "Save changes");
+    await j.key(
+      page,
+      "Enter",
+      { role: "textbox", name: "Subject", invalid: true, description: /^Give the email a subject line\.$/ },
+      "with no subject",
+    );
+    const said = (await regions(page)).find((r) => r.text === "Give the email a subject line.");
+    j.note("(under Subject)", "alert, shown", said ? `${said.role}, ${said.shown ? "shown" : "NOT SHOWN"}` : "nothing");
+    j.note("(requests)", "0 save requests", `${(await calls(page)).length} save requests`);
+    await page.keyboard.type("Welcome to {company}");
+    const typed = await focused(page);
+    j.note('type "Welcome to {company}"', "valid, no message", typed.invalid === "true" || typed.description ? `${typed.invalid}, ${typed.description}` : "valid, no message");
+
+    // A named product's photo link that cannot be used.
+    await focusButton(page, "Add a product");
+    await j.key(page, "Enter", { role: "textbox", name: "Name", group: "Product 1" });
+    await page.keyboard.type("Sourdough loaf");
+    await press(page, "Tab");
+    await press(page, "Tab");
+    await page.keyboard.type("http://shop.example/loaf.jpg");
+    await focusButton(page, "Save changes");
+    await j.key(
+      page,
+      "Enter",
+      { role: "textbox", name: "Photo link", group: "Product 1", invalid: true, description: /That photo link can’t be used/ },
+      "with an http photo link",
+    );
+    j.note("(requests)", "0 save requests", `${(await calls(page)).length} save requests`);
+
+    j.done();
+    expect(errors).toEqual([]);
+  }, 60_000);
+
+  it("says a refusal about no one field in the bar, in words, and moves focus to it", async () => {
+    const { page, errors } = await open("?refuse=1");
+    const j = journal("Welcome email, a refusal from the server");
+    const message = "Select a client workspace first.";
+
+    for (let i = 0; i < 3; i++) await press(page, "Tab");
+    await page.keyboard.type(" today");
+    await focusButton(page, "Save changes");
+    const before = await regions(page);
+    j.note("(before)", "an alert in the page, empty", before.some((r) => r.role === "alert" && r.text === "") ? "an alert in the page, empty" : JSON.stringify(before));
+
+    // Twice: the second refusal reads the same, and must still arrive.
+    for (const attempt of ["first", "second"]) {
+      await j.key(page, "Enter", { role: "alert", name: /.*/ }, `${attempt} refusal`, () =>
+        page.waitForFunction((m) => document.activeElement?.textContent === m, { timeout: 5000 }, message),
+      );
+      const alert = (await regions(page)).find((r) => r.role === "alert" && r.text === message);
+      j.note(`(${attempt} refusal)`, `alert, shown: ${message}`, alert?.shown ? `alert, shown: ${alert.text}` : "not in a shown alert");
+      await j.key(page, "Tab", { role: "button", name: "Send me a test" });
+      await j.key(page, "Tab", { role: "button", name: "Save changes" });
+    }
+
+    j.done();
+    expect(errors).toEqual([]);
+  }, 60_000);
+
+  it("says every removal, even two that read the same, and clears it after", async () => {
+    const { page, errors } = await open();
+    const j = journal("Welcome email, removing two products with no names");
+    await focusButton(page, "Add a product");
+    await press(page, "Enter");
+    await focusButton(page, "Add a product");
+    await press(page, "Enter");
+    // Every node added to the products' announcer, in order.
+    await page.evaluate(() => {
+      const region = document.getElementById("nl-products-said");
+      const log: string[] = [];
+      (window as unknown as { __said: string[] }).__said = log;
+      new MutationObserver((records) => {
+        for (const r of records) for (const n of r.addedNodes) log.push(n.textContent ?? "");
+      }).observe(region!, { childList: true, subtree: true });
+    });
+
+    await focusButton(page, "Remove product 1");
+    await j.key(page, "Enter", { role: "textbox", name: "Name", group: "Product 1" }, "the second row moves up");
+    await j.key(page, "Shift+Tab", { role: "button", name: "Remove product 1", group: "Product 1" });
+    await j.key(page, "Enter", { role: "button", name: "Add a product" });
+    const said = await page.evaluate(() => (window as unknown as { __said: string[] }).__said.slice());
+    j.note("(said)", "Removed product 1. / Removed product 1.", said.filter(Boolean).join(" / "));
+    await new Promise((r) => setTimeout(r, 2500));
+    const left = await page.evaluate(() => document.getElementById("nl-products-said")?.textContent);
+    j.note("(2.5 seconds later)", "the announcer is empty", left === "" ? "the announcer is empty" : `still says "${left}"`);
+
+    j.done();
+    expect(errors).toEqual([]);
+  }, 60_000);
+
+  it("keeps the switch findable and says why it is unavailable without a postal address", async () => {
+    const { page, errors } = await open("?noaddress=1");
+    const j = journal("Welcome email, no postal address");
+    await j.key(page, "Tab", { role: "link", name: "Newsletter" });
+    await j.key(page, "Tab", {
+      role: "switch",
+      name: "On — sending automatically",
+      disabled: true,
+      description: /Postal address missing/,
+    });
+    await j.key(page, "Space", { role: "switch", name: "On — sending automatically", disabled: true }, "does nothing");
+    j.note("(Space on the switch)", "0 save requests", `${(await calls(page)).length} save requests`);
+    await j.key(page, "Tab", { role: "link", name: "Settings" }, "the warning's own link");
+    j.done();
+    expect(errors).toEqual([]);
+  }, 60_000);
+});
+
+describe("the welcome email screen, measured in Chrome", () => {
+  const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "wcag2aaa", "best-practice"];
+
+  async function axe(page: Page) {
+    await page.addScriptTag({ path: AXE });
+    const options: RunOptions = {
+      runOnly: { type: "tag", values: AXE_TAGS },
+      resultTypes: ["violations"],
+      // The preview is a sandboxed frame with scripts off; axe cannot run
+      // in it, and would wait a minute trying.
+      iframes: false,
+    };
+    const result = await page.evaluate(
+      (o) => (window as unknown as { axe: { run(c: Document, o: RunOptions): Promise<AxeResults> } }).axe.run(document, o),
+      options,
+    );
+    return result.violations.map((v) => ({
+      id: v.id,
+      impact: v.impact,
+      help: v.help,
+      nodes: v.nodes.map((n) => n.target.join(" ")),
+    }));
+  }
+
+  it("passes axe-core when idle, with an invalid link, and after a refused save", async () => {
+    const idle = await open();
+    expect(await axe(idle.page), "idle").toEqual([]);
+
+    await focusButton(idle.page, "Add a product");
+    await press(idle.page, "Enter");
+    await idle.page.type('[id^="nl-p-name-"]', "Sourdough loaf");
+    await idle.page.type('[id^="nl-p-img-"]', "http://shop.example/loaf.jpg");
+    expect(await axe(idle.page), "a product with an unusable photo link").toEqual([]);
+
+    const refused = await open("?refuse=1");
+    await refused.page.type("#nw-subject", " today");
+    await refused.page.click(".nw-bar button:last-of-type");
+    await refused.page.waitForSelector(".nw-bar-status--bad");
+    expect(await axe(refused.page), "a refused save").toEqual([]);
+
+    expect([...idle.errors, ...refused.errors]).toEqual([]);
+  }, 60_000);
+
+  it.each([
+    ["320px", { width: 320, height: 800 }],
+    ["200% zoom of a 1280px window", { width: 640, height: 450, deviceScaleFactor: 2 }],
+  ])("reflows at %s with nothing cut off or scrolling sideways", async (_label, viewport) => {
+    const { page } = await open("", viewport);
+    await page.addScriptTag({ path: PROBES });
+    const sideways = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(sideways).toBe(0);
+    const overflow = await page.evaluate(() => {
+      const o = (window as unknown as { __overflow(): { clipped?: unknown[]; loose?: unknown[] } }).__overflow();
+      return [...(o.clipped ?? []), ...(o.loose ?? [])];
+    });
+    expect(overflow).toEqual([]);
+  }, 60_000);
+
+  it("has 44px targets at 375 and 1280", async () => {
+    for (const width of [375, 1280]) {
+      const { page } = await open("", { width, height: 900 });
+      await page.addScriptTag({ path: PROBES });
+      const failing = await page.evaluate(
+        () => (window as unknown as { __targets(min: number): { failing?: unknown[] } }).__targets(44).failing ?? [],
+      );
+      expect(failing, `${width}px`).toEqual([]);
+    }
+  }, 60_000);
+
+  it("draws a focus ring on every stop under forced colours, where a box-shadow ring vanishes", async () => {
+    const { page } = await open();
+    await page.emulateMediaFeatures([{ name: "forced-colors", value: "active" }]);
+    const stops: Focused[] = [];
+    for (let i = 0; i < 13; i++) {
+      await press(page, "Tab");
+      stops.push(await focused(page));
+    }
+    expect(stops.length).toBe(13);
+    expect(stops.filter((f) => !f.inFrame && !f.ring).map((f) => `${f.role} "${f.name}"`)).toEqual([]);
+  }, 60_000);
+
+  it("shows which look and which preview is chosen under forced colours, where colour and shadow are not drawn", async () => {
+    const { page } = await open();
+    await page.emulateMediaFeatures([{ name: "forced-colors", value: "active" }]);
+    const drawn = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>(".nw-look, .nw-seg-btn")].map((el) => {
+        const cs = getComputedStyle(el);
+        return {
+          kind: el.classList.contains("nw-look") ? "look" : "preview",
+          chosen: Boolean(el.querySelector("input")?.checked),
+          drawn: [cs.borderTopWidth, cs.borderTopColor, cs.backgroundColor, cs.color].join(" "),
+        };
+      }),
+    );
+    for (const kind of ["look", "preview"]) {
+      const choices = drawn.filter((d) => d.kind === kind);
+      const chosen = choices.filter((d) => d.chosen).map((d) => d.drawn);
+      expect(choices.length, kind).toBeGreaterThan(1);
+      expect(chosen, kind).toHaveLength(1);
+      expect(choices.filter((d) => !d.chosen).map((d) => d.drawn), `${kind}: the chosen one is drawn like the rest`).not.toContain(chosen[0]);
+    }
+  }, 60_000);
+
+  it("stops transitions and animations when reduced motion is asked for", async () => {
+    const { page } = await open();
+    await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
+    const moving = await page.evaluate(() => {
+      const seconds = (list: string) =>
+        Math.max(...list.split(",").map((d) => parseFloat(d) * (d.trim().endsWith("ms") ? 0.001 : 1)));
+      return [...document.querySelectorAll<HTMLElement>("*")]
+        .filter((el) => {
+          const cs = getComputedStyle(el);
+          return seconds(cs.transitionDuration) > 0.01 || (cs.animationName !== "none" && seconds(cs.animationDuration) > 0.01);
+        })
+        .map((el) => el.className || el.tagName);
+    });
+    const counted = await page.evaluate(() => document.querySelectorAll("*").length);
+    expect(counted).toBeGreaterThan(100);
+    expect(moving).toEqual([]);
+  }, 60_000);
+});
