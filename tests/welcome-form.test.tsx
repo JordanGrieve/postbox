@@ -103,16 +103,26 @@ describe("the welcome email screen", () => {
   it("keeps focus on Save while it saves and after, rather than dropping it", async () => {
     // A disabled button gives up the focus that pressed it, and a keyboard
     // user landed at the top of the page after every save.
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 })));
+    // The answer is held, so the button is looked at WHILE it is busy: after
+    // the save it is unavailable anyway, because nothing is left to save.
+    let answer: (r: Response) => void = () => {};
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))));
     show();
     fireEvent.change(message(), { target: { value: "Hi [First name]! Welcome." } });
     const save = saveButton();
     save.focus();
-    await act(async () => {
+    act(() => {
       fireEvent.click(save);
     });
+    expect(screen.getAllByText("Saving…").length).toBeGreaterThan(0);
     expect(save.disabled).toBe(false);
     expect(blocked(save)).toBe(true);
+    expect(document.activeElement).toBe(save);
+
+    await act(async () => {
+      answer(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    });
+    expect(screen.getAllByText("Everything is saved.").length).toBeGreaterThan(0);
     expect(document.activeElement).toBe(save);
   });
 
@@ -275,6 +285,14 @@ describe("the welcome email screen", () => {
     expect(after).toContain("Sourdough loaf");
     for (const url of samples) expect(after).not.toContain(url);
     expect(screen.queryByText(/the email goes without products/)).toBeNull();
+
+    // A nameless row beside a named one is not drawn either: it would not
+    // be sent, and an empty card is not what the email looks like.
+    fireEvent.click(screen.getByRole("button", { name: "Add a product" }));
+    fireEvent.change(screen.getAllByLabelText("Price")[1]!, { target: { value: "£9.99" } });
+    const mixed = preview().getAttribute("srcdoc") ?? "";
+    expect(mixed).toContain("£4.20");
+    expect(mixed).not.toContain("£9.99");
   });
 
   it("says only the photo is a sample when the products are their own", () => {

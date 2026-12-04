@@ -1787,7 +1787,10 @@ body:has(.pbi-banner) .nl-overview {
   opacity: 0;
   cursor: inherit;
 }
-.nw-look:hover {
+/* Not while the fieldset is disabled for a save, when the card cannot be
+   chosen, and not on the chosen card, whose accent border would lose to this
+   selector's higher specificity. */
+.nw-fieldset:not(:disabled) .nw-look:not(:has(> .nw-look-input:checked)):hover {
   border-color: var(--border-strong);
 }
 .nw-look:has(> .nw-look-input:checked) {

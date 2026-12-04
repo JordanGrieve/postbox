@@ -100,9 +100,10 @@ export default function WelcomePreview({
   // A link that cannot be used counts as none: the form already says why
   // under the box, and the email would go without it.
   const ownHero = safeImageUrl(heroImageUrl);
-  // The same for products: a row with no name is skipped on save, so until
-  // one has a name the email goes without products.
-  const sampleProducts = !products.some((p) => p.name.trim());
+  // The same for products: a row with no name is skipped on save, so it is
+  // not drawn, and until one has a name the email goes without products.
+  const named = useMemo(() => products.filter((p) => p.name.trim()), [products]);
+  const sampleProducts = named.length === 0;
   const rendered = useMemo(() => {
     try {
       return renderCampaign({
@@ -129,7 +130,7 @@ export default function WelcomePreview({
         // already shipped having quietly dropped a client's image and
         // products, so the guard is strict and this bends to it rather than
         // the other way round.
-        products: sampleProducts ? PREVIEW_SAMPLE_PRODUCTS : products,
+        products: sampleProducts ? PREVIEW_SAMPLE_PRODUCTS : named,
       });
     } catch (err) {
       // Never a blank panel. The renderer refuses for stateable reasons and the
@@ -149,7 +150,7 @@ export default function WelcomePreview({
     templateKey,
     ownHero,
     heroImageAlt,
-    products,
+    named,
     sampleProducts,
     workspaceName,
     legalName,

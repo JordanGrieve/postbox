@@ -214,7 +214,9 @@ export default function ProductsHeroEditor({
           Products <span className="nl-optional">OPTIONAL</span>
         </span>
 
-        <ul className="nl-products" aria-labelledby="nl-products-label">
+        {/* role="list": WebKit drops a list with list-style none from the
+            accessibility tree, and its "Products" name with it. */}
+        <ul className="nl-products" role="list" aria-labelledby="nl-products-label">
           {products.map((p, i) => (
             /*
               Each row is a group named "Product 2", so moving into its
