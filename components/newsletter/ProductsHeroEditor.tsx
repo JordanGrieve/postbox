@@ -104,7 +104,14 @@ export default function ProductsHeroEditor({
     left. Set here, moved after the render that draws the target.
   */
   /** Where focus goes, and what is said, once the parent has drawn the change. */
-  const pending = useRef<{ focus: string; say?: string; gone?: number } | null>(null);
+  const pending = useRef<{
+    /** The rows the change was asked of: nothing happens while they are still the ones drawn. */
+    from: DraftProduct[];
+    /** Whether the rows that replaced them are the change that was asked for. */
+    landed: (rows: DraftProduct[]) => boolean;
+    focus: string;
+    say?: string;
+  } | null>(null);
   const addRef = useRef<HTMLButtonElement>(null);
 
   /*
@@ -131,14 +138,17 @@ export default function ProductsHeroEditor({
   }, [said]);
 
   // After every render: the rows arrive as props, so the render that draws
-  // the target is the parent's, not one this component asked for. A parent
-  // can also decline a change (the composer does while it checks a draft);
-  // then the row that was removed is still here, and nothing is said or moved.
+  // the target is the parent's, not one this component asked for. Only the
+  // render that REPLACES the rows the change was asked of counts, and only
+  // if they are that change. A parent can decline one (the composer does
+  // while it checks a kept draft), and the next render may then be for
+  // anything; a kept draft put back gives every row a new id. Either way
+  // nothing is said that did not happen, and focus stays where it is.
   useEffect(() => {
     const next = pending.current;
-    if (!next) return;
+    if (!next || products === next.from) return;
     pending.current = null;
-    if (next.gone !== undefined && products.some((p) => p.id === next.gone)) return;
+    if (!next.landed(products)) return;
     if (next.say) say(next.say);
     (next.focus === "add" ? addRef.current : document.getElementById(next.focus))?.focus();
   });
@@ -147,6 +157,8 @@ export default function ProductsHeroEditor({
     const row = newProduct();
     onChange({ products: [...products, row] });
     pending.current = {
+      from: products,
+      landed: (rows) => rows.some((p) => p.id === row.id),
       focus: `nl-p-name-${row.id}`,
       // The Add button has gone, under the focus that is now in the new row.
       say: products.length + 1 >= MAX_PRODUCTS ? `That’s ${MAX_PRODUCTS}, the most one newsletter can carry.` : undefined,
@@ -159,11 +171,12 @@ export default function ProductsHeroEditor({
     onChange({ products: rest });
     const next = rest[index] ?? rest[index - 1];
     pending.current = {
+      from: products,
+      landed: (rows) => rows.length === products.length - 1 && !rows.some((p) => p.id === gone?.id),
       focus: next ? `nl-p-name-${next.id}` : "add",
       // Said, because the focus lands on a different row's field and
       // nothing else would tell a screen reader that one went.
       say: `Removed ${gone?.name.trim() || `product ${index + 1}`}.`,
-      gone: gone?.id,
     };
   }
 

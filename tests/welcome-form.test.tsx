@@ -175,15 +175,23 @@ describe("the welcome email screen", () => {
     fireEvent.change(subject, { target: { value: "Welcome to {company}" } });
     expect(subject.getAttribute("aria-invalid")).toBeNull();
     expect(reason?.textContent).toBe("");
+
+    // Emptied again while typing: no alert over the keystrokes. The next
+    // Save is what says it again.
+    fireEvent.change(subject, { target: { value: "" } });
+    expect(reason?.textContent).toBe("");
   });
 
   it("stops a save over a named product's unusable link, and focuses that link", async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
+    // Typed, not loaded: a saved welcome never holds an unusable link
+    // (welcomeConfigFrom runs parseProducts, which refuses one).
     show({
       ...DEFAULT_WELCOME,
-      products: [{ name: "Sourdough loaf", price: "£4.20", imageUrl: null, url: "http://shop.example/loaf" }],
+      products: [{ name: "Sourdough loaf", price: "£4.20", imageUrl: null, url: null }],
     });
+    fireEvent.change(screen.getByLabelText("Buy link"), { target: { value: "http://shop.example/loaf" } });
     await act(async () => {
       fireEvent.click(screen.getByRole("switch"));
     });

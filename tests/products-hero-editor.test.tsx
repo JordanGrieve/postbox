@@ -107,4 +107,37 @@ describe("what the product editor says", () => {
     expect(document.activeElement).toBe(remove);
     expect(screen.getAllByRole("group").length).toBe(2);
   });
+
+  it("says nothing and moves nothing when the parent declines an Add", () => {
+    // Eleven, so an Add that landed would say the limit had been reached.
+    const start = Array.from({ length: MAX_PRODUCTS - 1 }, (_, i) => row(i + 1, `Loaf ${i + 1}`));
+    const { rerender } = render(<Parent start={start} decline />);
+    const add = screen.getByRole("button", { name: "Add a product" });
+    add.focus();
+    fireEvent.click(add);
+    rerender(<Parent start={start} decline />);
+    expect(said().textContent).toBe("");
+    expect(document.activeElement).toBe(add);
+  });
+
+  it("says nothing when different rows arrive instead of the change, as when a kept draft is put back", () => {
+    const props = {
+      heroImageUrl: "",
+      heroImageAlt: "",
+      disabled: false,
+      showHero: false,
+      onChange: () => {},
+      newProduct: () => blankDraftProduct(99),
+    };
+    const { rerender } = render(<ProductsHeroEditor {...props} products={[row(1, "Loaf"), row(2, "Rye")]} />);
+    const remove = screen.getByRole("button", { name: "Remove product 1" });
+    remove.focus();
+    fireEvent.click(remove);
+    // The same two products, put back with new ids: not a removal.
+    rerender(<ProductsHeroEditor {...props} products={[row(7, "Loaf"), row(8, "Rye")]} />);
+    expect(said().textContent).toBe("");
+    // The rows were redrawn under new keys, so the button itself is gone;
+    // what matters is that focus was not sent into a row as if one went.
+    expect(document.activeElement?.id ?? "").not.toMatch(/^nl-p-name-/);
+  });
 });

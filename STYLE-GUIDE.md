@@ -48,6 +48,18 @@ Rules:
   token. The only literal hexes allowed are the theme swatches in
   `ThemePicker.tsx` (they must show a theme that is NOT applied) and the
   impersonation pill (it must look identical in every theme).
+- **Forced colours are the one place to name a colour (4 Dec 2026).**
+  Windows' contrast themes replace every colour with the system's own and
+  drop `box-shadow`. So a state shown only by a colour or a shadow, such as
+  a chosen card or a selected segment, looks like everything else.
+  - Inside `@media (forced-colors: active)`, use only the system keywords
+    (`Highlight`, `HighlightText`, `CanvasText`). Tokens are overridden
+    there anyway; these are the colours the browser keeps.
+  - Pair the colour with a change of shape, such as a thicker border, so
+    the state isn't shown by colour alone.
+  - The chosen look and preview segment in `app/newsletter.css` are the
+    model. `tests/welcome-email-keyboard.test.ts` checks them.
+  - A focus ring must be an `outline`, which forced colours keeps.
 - **A surface that paints its own background sets its own ink.** `--nav` is
   dark in both themes, so it has `--nav-fg` / `--nav-muted` and never uses
   `--text`. Any new fixed-colour surface needs its own pair, and a test

@@ -144,12 +144,17 @@ export default function WelcomeEmailForm({
   /** What the last test send did. The reason is shown, not swallowed. */
   const [test, setTest] = useState<string | null>(null);
   const errorRef = useRef<HTMLElement>(null);
-  /** A save was stopped over an empty subject or message; they say so until filled. */
+  /**
+   * A save was stopped over an empty subject or message, and they say so
+   * until the next edit. Not until they are filled: emptying the box again
+   * while typing would bring the alert back over the keystrokes.
+   */
   const [tried, setTried] = useState(false);
 
   function touch() {
     setError(null);
     setTest(null);
+    setTried(false);
   }
 
   /**
