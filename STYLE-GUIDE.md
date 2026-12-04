@@ -207,6 +207,17 @@ button inverts to `--brand-panel-fg` with `--brand-panel` ink, or it would be
 black on black in light. No coloured glows or gradients: `--glow` is
 transparent and every gradient token is flat.
 
+### Words only a screen reader hears (4 Dec 2026)
+
+Text hidden with `.stg-sr-only` or `.pbm-sr` is out of flow. A plain space
+at either end of it collapses, and so does whitespace between flex or grid
+items. NVDA then reads the words run together: "£12per month",
+"To reply0", "Removeproduct 1". Put a no-break space at the hidden edge
+instead: `Remove<span className="stg-sr-only">&nbsp;product 1</span>`,
+`<span className="pbm-sr">,&nbsp;</span>`.
+`tests/spoken-separators.test.tsx` scans every hidden element for a plain
+space at its edge, and renders the known places to check the joins.
+
 ### Results and errors (28 Nov 2026)
 
 Say every result and every refusal through `components/LiveRegion.tsx`:
