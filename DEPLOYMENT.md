@@ -277,5 +277,11 @@ The Stripe endpoint records the id of each event it applies in
 `stripe_events`, so a redelivery is applied once, and re-reads the
 subscription from Stripe on every event, so delivery order does not matter.
 It acts on `checkout.session.completed` and `customer.subscription.created`,
-`.updated` and `.deleted`; anything else it is subscribed to is acknowledged
-and ignored. No invoice events are needed.
+`.updated`, `.deleted`, `.paused` and `.resumed`; anything else it is
+subscribed to is acknowledged and ignored. No invoice events are needed.
+Tick all six on the endpoint in the Stripe dashboard, in test and live
+mode. Without `.paused` and `.resumed`, a subscription paused by the pause
+endpoint, a trial ending with no card, or a failed payment may never reach
+Postbox, because Stripe documents an accompanying `.updated` only for a
+pause or resume in the customer portal (since 5 Dec 2026, when a paused
+subscription stopped keeping its plan).

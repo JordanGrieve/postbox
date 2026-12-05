@@ -191,6 +191,58 @@ describe("order does not matter", () => {
   });
 });
 
+describe("a paused subscription (5 Dec 2026)", () => {
+  /*
+    It used to keep its plan: only canceled and incomplete_expired counted as
+    not paying, so a paused customer went on sending on a plan nobody was
+    billing for. Now a pause drops the workspace to 'trial' and KEEPS the
+    subscription id, which is what lib/trial.ts reads as paused and what lets
+    the resume be applied.
+  */
+  const event = (type: string, id: string) => ({
+    id,
+    type,
+    data: { object: subscription("paused") },
+  });
+
+  it("customer.subscription.paused drops the plan and keeps the subscription", async () => {
+    h.retrieve.mockResolvedValue(subscription("paused"));
+    const res = await POST(delivery(event("customer.subscription.paused", "evt_pause")));
+    expect(res.status).toBe(200);
+    expect(h.claim).toHaveBeenCalledWith("evt_pause", "customer.subscription.paused");
+    expect(h.set).toHaveBeenCalledWith(
+      expect.objectContaining({
+        plan: "trial",
+        subscriptionStatus: "paused",
+        stripeSubscriptionId: "sub_1",
+      }),
+    );
+  });
+
+  it("a pause read from customer.subscription.updated drops it too", async () => {
+    // Whatever event prompts the re-read, the status decides.
+    h.retrieve.mockResolvedValue(subscription("paused"));
+    await POST(delivery(updated("evt_upd_pause", "active")));
+    expect(h.set).toHaveBeenCalledWith(
+      expect.objectContaining({ plan: "trial", stripeSubscriptionId: "sub_1" }),
+    );
+  });
+
+  it("customer.subscription.resumed restores the plan", async () => {
+    h.retrieve.mockResolvedValue(subscription("active"));
+    const res = await POST(delivery(event("customer.subscription.resumed", "evt_resume")));
+    expect(res.status).toBe(200);
+    expect(h.claim).toHaveBeenCalledWith("evt_resume", "customer.subscription.resumed");
+    expect(h.set).toHaveBeenCalledWith(
+      expect.objectContaining({
+        plan: "growth",
+        subscriptionStatus: "active",
+        stripeSubscriptionId: "sub_1",
+      }),
+    );
+  });
+});
+
 describe("what is recorded", () => {
   it("an event this endpoint does not act on is acknowledged, not recorded", async () => {
     const res = await POST(
