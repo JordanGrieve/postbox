@@ -8,7 +8,7 @@ import {
   upsertWelcomeEmail,
   type WelcomeConfig,
 } from "@/lib/welcome-store";
-import { isTemplateKey, parseProducts, safeImageUrl } from "@/lib/newsletter";
+import { isTemplateKey, parseProducts, safeImageUrl, WELCOME_BODY_MAX } from "@/lib/newsletter";
 import { recordOperatorAction } from "@/lib/operator-actions";
 
 /**
@@ -22,7 +22,7 @@ import { recordOperatorAction } from "@/lib/operator-actions";
  */
 
 const MAX_SUBJECT = 200;
-const MAX_BODY = 5000;
+const MAX_BODY = WELCOME_BODY_MAX;
 // Matches the campaign composer's cap (lib/newsletter.ts normaliseLine).
 const HERO_ALT_MAX = 200;
 

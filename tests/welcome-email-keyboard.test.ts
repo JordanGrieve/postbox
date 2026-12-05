@@ -633,26 +633,48 @@ describe("the welcome email screen, measured in Chrome", () => {
     }
   }, 60_000);
 
-  it("shows which look and which preview is chosen under forced colours, where colour and shadow are not drawn", async () => {
+  it("shows which look and which preview is chosen under forced colours, by shape as well as colour", async () => {
+    /*
+      Forced colours keep only system colours and drop shadows. Colour alone
+      is not enough either (1.4.1): the chosen one must differ in SHAPE, so
+      only the border's width and style are compared here. The preview's
+      segments differed only in colour until CodeRabbit's review of #77
+      (5 Dec 2026). The frame is drawn inside the segment, so its hit area
+      must still reach 3px above and below it, as without the frame.
+    */
     const { page } = await open();
     await page.emulateMediaFeatures([{ name: "forced-colors", value: "active" }]);
     const drawn = await page.evaluate(() =>
       [...document.querySelectorAll<HTMLElement>(".nw-look, .nw-seg-btn")].map((el) => {
         const cs = getComputedStyle(el);
+        const box = el.getBoundingClientRect();
+        const x = box.left + box.width / 2;
+        const hit = (y: number) => {
+          const at = document.elementFromPoint(x, y);
+          return at === el || el.contains(at);
+        };
         return {
           kind: el.classList.contains("nw-look") ? "look" : "preview",
           chosen: Boolean(el.querySelector("input")?.checked),
-          drawn: [cs.borderTopWidth, cs.borderTopColor, cs.backgroundColor, cs.color].join(" "),
+          shape: [cs.borderTopWidth, cs.borderTopStyle].join(" "),
+          colour: [cs.borderTopColor, cs.backgroundColor, cs.color].join(" "),
+          reach: [hit(box.top - 2.5), hit(box.bottom + 2.5)],
         };
       }),
     );
     for (const kind of ["look", "preview"]) {
       const choices = drawn.filter((d) => d.kind === kind);
-      const chosen = choices.filter((d) => d.chosen).map((d) => d.drawn);
+      const chosen = choices.filter((d) => d.chosen);
       expect(choices.length, kind).toBeGreaterThan(1);
       expect(chosen, kind).toHaveLength(1);
-      expect(choices.filter((d) => !d.chosen).map((d) => d.drawn), `${kind}: the chosen one is drawn like the rest`).not.toContain(chosen[0]);
+      const rest = choices.filter((d) => !d.chosen);
+      expect(rest.map((d) => d.shape), `${kind}: the chosen one is the same shape as the rest`).not.toContain(chosen[0]!.shape);
+      expect(rest.map((d) => d.colour), `${kind}: the chosen one is the same colour as the rest`).not.toContain(chosen[0]!.colour);
     }
+    const segments = drawn.filter((d) => d.kind === "preview");
+    expect(segments.map((d) => d.reach), "each segment's hit area reaches 3px past it, chosen or not").toEqual(
+      segments.map(() => [true, true]),
+    );
   }, 60_000);
 
   it("stops transitions and animations when reduced motion is asked for", async () => {

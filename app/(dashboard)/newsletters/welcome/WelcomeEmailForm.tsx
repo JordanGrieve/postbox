@@ -6,16 +6,19 @@ import type { CampaignProduct } from "@/db/schema";
 import {
   TEMPLATE_KEYS,
   TEMPLATE_LABELS,
+  WELCOME_BODY_MAX,
   type TemplateKey,
 } from "@/lib/newsletter";
+import { unusableLink } from "@/lib/unusable-link";
 import { toShownTokens, toStoredTokens, WELCOME_TOKENS } from "@/lib/welcome-tokens";
 import ProductsHeroEditor, {
   blankDraftProduct,
   draftProductFrom,
-  unusableLink,
+  productFieldId,
   type DraftProduct,
   type HeroAndProducts,
 } from "@/components/newsletter/ProductsHeroEditor";
+import LinkInput from "@/components/newsletter/LinkInput";
 import LiveRegion from "@/components/LiveRegion";
 import WelcomePreview from "./WelcomePreview";
 
@@ -150,11 +153,18 @@ export default function WelcomeEmailForm({
    * while typing would bring the alert back over the keystrokes.
    */
   const [tried, setTried] = useState(false);
+  /**
+   * How many merge fields in a row were refused for want of room, so each
+   * refusal is a new message even when it reads the same as the last. 0 for
+   * none; the next edit clears it.
+   */
+  const [noRoom, setNoRoom] = useState(0);
 
   function touch() {
     setError(null);
     setTest(null);
     setTried(false);
+    setNoRoom(0);
   }
 
   /**
@@ -187,8 +197,8 @@ export default function WelcomeEmailForm({
     if (unusableLink(heroUrl)) return "nw-hero-url";
     // Only a row with a name is sent; parseProducts skips the rest.
     for (const p of products.filter((q) => q.name.trim())) {
-      if (unusableLink(p.imageUrl)) return `nl-p-img-${p.id}`;
-      if (unusableLink(p.url)) return `nl-p-url-${p.id}`;
+      if (unusableLink(p.imageUrl)) return productFieldId(p.id, "imageUrl");
+      if (unusableLink(p.url)) return productFieldId(p.id, "url");
     }
     return null;
   }
@@ -200,12 +210,30 @@ export default function WelcomeEmailForm({
     touch();
   }
 
+  /*
+    ── A MERGE FIELD THAT WOULD NOT FIT (5 Dec 2026) ──
+    The box's maxLength stops typing and pasting at WELCOME_BODY_MAX, but a
+    chip writes the message in code, which maxLength does not see. A message
+    near the limit plus a merge field went to the server, and its refusal
+    landed in the bar at the bottom, away from the field (review of #77).
+    So a chip that would take the message past the limit inserts nothing,
+    and the message says why under itself, as an alert tied to it, with the
+    focus in it: the same as a save stopped over an empty message. The box
+    counts the words shown ([First name]), never shorter than what is saved
+    ({first_name}), so a message that fits here fits on the server.
+  */
   /** Put a token where the cursor is in the message, and leave it after it. */
   function insertToken(shown: string) {
     const el = bodyRef.current;
     const start = el ? el.selectionStart : body.length;
     const end = el ? el.selectionEnd : body.length;
-    setBody(body.slice(0, start) + shown + body.slice(end));
+    const next = body.slice(0, start) + shown + body.slice(end);
+    if (next.length > WELCOME_BODY_MAX) {
+      setNoRoom((n) => n + 1);
+      requestAnimationFrame(() => el?.focus());
+      return;
+    }
+    setBody(next);
     touch();
     requestAnimationFrame(() => {
       if (!el) return;
@@ -294,9 +322,9 @@ export default function WelcomeEmailForm({
       ? "Sending a test…"
       : (test ?? (dirty ? "You have changes that aren’t saved." : "Everything is saved."));
 
-  const heroInvalid = unusableLink(heroUrl);
   const subjectMissing = tried && !subject.trim();
   const bodyMissing = tried && !body.trim();
+  const bodyProblem = bodyMissing || noRoom > 0;
   // aria-disabled rather than disabled on everything that can be busy: a
   // disabled button drops the focus that pressed it to the top of the page,
   // which is where a keyboard user found themselves after every save.
@@ -385,10 +413,10 @@ export default function WelcomeEmailForm({
               className="stg-input stg-textarea"
               value={body}
               rows={10}
-              maxLength={5000}
+              maxLength={WELCOME_BODY_MAX}
               disabled={saving}
-              aria-invalid={bodyMissing || undefined}
-              aria-describedby={bodyMissing ? "nw-body-error" : undefined}
+              aria-invalid={bodyProblem || undefined}
+              aria-describedby={bodyProblem ? "nw-body-error" : undefined}
               onChange={(e) => {
                 setBody(e.target.value);
                 touch();
@@ -396,6 +424,14 @@ export default function WelcomeEmailForm({
             />
             <LiveRegion kind="alert" id="nw-body-error" className="nl-warn">
               {bodyMissing && "Write something to send."}
+              {/* Keyed by the count, so a second refusal that reads the
+                  same is a new node, and is said again. */}
+              {!bodyMissing && noRoom > 0 && (
+                <span key={noRoom}>
+                  There&rsquo;s no room for that. The message can be{" "}
+                  {WELCOME_BODY_MAX.toLocaleString("en-GB")} characters at most.
+                </span>
+              )}
             </LiveRegion>
             {/* Named as a group, so a screen reader moving into the chips
                 hears what they do before it hears "+ Their first name". */}
@@ -474,29 +510,18 @@ export default function WelcomeEmailForm({
                   Paste a link to one on your website. Your shop front or a
                   fresh bake works well.
                 </p>
-                <input
+                {/* Polite while typed, an alert once a save is stopped over
+                    it: LinkInput says why. */}
+                <LinkInput
                   id="nw-hero-url"
                   className="stg-input"
-                  type="url"
-                  inputMode="url"
                   placeholder="https://yourshop.com/photo.jpg"
                   value={heroUrl}
-                  maxLength={2000}
                   disabled={saving}
-                  aria-invalid={heroInvalid || undefined}
-                  aria-describedby={heroInvalid ? "nw-hero-help nw-hero-error" : "nw-hero-help"}
-                  onChange={(e) => patchMedia({ heroImageUrl: e.target.value })}
+                  describedBy="nw-hero-help"
+                  refused={tried}
+                  onChange={(value) => patchMedia({ heroImageUrl: value })}
                 />
-                {/* Polite, not an alert: it appears on the first letter typed,
-                    and an assertive voice there would talk over the typing. */}
-                <LiveRegion id="nw-hero-error" className="nl-warn">
-                  {heroInvalid && (
-                    <>
-                      That link can&rsquo;t be used. It needs to start with{" "}
-                      <b>https://</b>
-                    </>
-                  )}
-                </LiveRegion>
                 {heroUrl.trim() && (
                   <>
                     <label className="nw-sublabel" htmlFor="nw-hero-alt">
@@ -530,6 +555,7 @@ export default function WelcomeEmailForm({
               newProduct={() => blankDraftProduct(nextProductId.current++)}
               showHero={false}
               addClassName="stg-button stg-button--secondary nw-add"
+              refused={tried}
             />
           </div>
         </div>
@@ -537,29 +563,39 @@ export default function WelcomeEmailForm({
         <aside className="nw-preview" aria-label="What they’ll get">
           <div className="nw-preview-head">
             <h2 className="nw-preview-title">What they&rsquo;ll get</h2>
-            {/* A choice of two, so radios too, for the same reason as Look. */}
-            <div className="nw-seg" role="radiogroup" aria-label="Preview the subscriber">
-              <label className="nw-seg-btn">
-                <input
-                  className="nw-seg-input"
-                  type="radio"
-                  name="nw-preview-name"
-                  checked={withName}
-                  onChange={() => setWithName(true)}
-                />
-                With a name
-              </label>
-              <label className="nw-seg-btn">
-                <input
-                  className="nw-seg-input"
-                  type="radio"
-                  name="nw-preview-name"
-                  checked={!withName}
-                  onChange={() => setWithName(false)}
-                />
-                Without
-              </label>
-            </div>
+            {/* A choice of two, so radios too, for the same reason as Look,
+                and in a fieldset with a legend like Look (ENGINEERING §5;
+                it was a div with role="radiogroup" until 5 Dec 2026). The
+                legend is hidden: the two segments sit under the heading
+                "What they'll get", and a visible "Preview the subscriber"
+                beside it would say the same twice. The segments are drawn
+                by the div inside, because a fieldset as a grid container
+                is not laid out alike in every browser. */}
+            <fieldset className="nw-fieldset">
+              <legend className="stg-sr-only">Preview the subscriber</legend>
+              <div className="nw-seg">
+                <label className="nw-seg-btn">
+                  <input
+                    className="nw-seg-input"
+                    type="radio"
+                    name="nw-preview-name"
+                    checked={withName}
+                    onChange={() => setWithName(true)}
+                  />
+                  With a name
+                </label>
+                <label className="nw-seg-btn">
+                  <input
+                    className="nw-seg-input"
+                    type="radio"
+                    name="nw-preview-name"
+                    checked={!withName}
+                    onChange={() => setWithName(false)}
+                  />
+                  Without
+                </label>
+              </div>
+            </fieldset>
           </div>
           <WelcomePreview
             subject={storedSubject}

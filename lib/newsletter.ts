@@ -60,6 +60,12 @@ export const CAMPAIGN_NAME_MAX = 80;
 export const CAMPAIGN_SUBJECT_MAX = 150;
 export const CAMPAIGN_PREHEADER_MAX = 150;
 export const CAMPAIGN_BODY_MAX = 50_000;
+/**
+ * The welcome email's message. One home, because three places hold it to
+ * this: the box's maxLength, the merge-field chips beside it (which write
+ * the message in code, where maxLength does not reach) and app/api/welcome.
+ */
+export const WELCOME_BODY_MAX = 5000;
 
 /**
  * Layout keys. `campaigns.templateKey` stores one of these, never rendered
