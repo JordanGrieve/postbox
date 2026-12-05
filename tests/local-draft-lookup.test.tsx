@@ -4,7 +4,17 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
 import Thread from "../components/mail/Thread";
 import Composer from "../app/(dashboard)/newsletters/Composer";
-import { authoredFields, emptyDraft, type AuthoredFields } from "../app/(dashboard)/newsletters/composer-model";
+import {
+  authoredFields,
+  campaignVersion,
+  emptyDraft,
+  type AuthoredFields,
+  type CampaignJson,
+} from "../app/(dashboard)/newsletters/composer-model";
+import type { DraftProduct } from "../components/newsletter/ProductsHeroEditor";
+import type { CampaignProduct } from "../db/schema";
+import type { RecipientBreakdown } from "../lib/campaign-send";
+import { DEFAULT_TEMPLATE_KEY } from "../lib/newsletter";
 import type { ContactCard } from "../components/mail/types";
 import type { MessageDTO, TicketDTO } from "../lib/serialize";
 import { localDraftKey, type DraftScope, type Kept } from "../lib/use-local-draft";
@@ -79,6 +89,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   lookup.held = false;
   window.matchMedia = realMatchMedia;
   window.localStorage.clear();
@@ -162,10 +173,10 @@ describe("a campaign", () => {
     subject: "New loaves",
     body: "Hello all.",
   } satisfies AuthoredFields;
-  const composer = () => (
+  const composer = (openId: number | null = null) => (
     <Composer
       initialCampaigns={[]}
-      initialOpenId={null}
+      initialOpenId={openId}
       showRail={false}
       workspaceName="Open Door Bakery"
       legalName={null}
@@ -203,5 +214,71 @@ describe("a campaign", () => {
     render(composer());
     fireEvent.change(name(), { target: { value: "Spring menu" } });
     expect(name().value).toBe("Spring menu");
+  });
+
+  it("does not say a Remove pressed during the lookup was done, when the kept changes come back one product shorter", async () => {
+    /*
+      Review of #77. Remove goes through patch(), which the composer
+      declines while it looks for kept changes. The kept draft it then puts
+      back had one product fewer, every row under a new id, and the product
+      editor took that for its removal: one row fewer, the removed id gone.
+      It said "Removed Sourdough loaf." for a click that removed nothing.
+      tests/products-hero-editor.test.tsx holds the same rule with rows that
+      keep an id, where the focus half can be seen as well; here every id is
+      new, as the composer makes them, so the words are what is checked.
+    */
+    const product = (name: string) => ({ name, price: null, imageUrl: null, url: null }) satisfies CampaignProduct;
+    const campaign = {
+      id: 7,
+      name: "Christmas orders are open",
+      subject: "Order by the 12th",
+      preheader: null,
+      templateKey: DEFAULT_TEMPLATE_KEY,
+      body: "Our Christmas range is here.",
+      listId: null,
+      heroImageUrl: null,
+      heroImageAlt: null,
+      products: [product("Sourdough loaf"), product("Rye"), product("Cinnamon bun")],
+      status: "draft",
+      recipientCount: 0,
+      scheduledAt: null,
+      updatedAt: "2026-12-02T08:00:00.000Z",
+      sentAt: null,
+    } satisfies CampaignJson;
+    const none = { queued: 0, sent: 0, delivered: 0, bounced: 0, complained: 0, failed: 0 } satisfies RecipientBreakdown;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url === "/api/campaigns/7"
+          ? new Response(JSON.stringify({ campaign, recipients: none } satisfies { campaign: CampaignJson; recipients: RecipientBreakdown }))
+          : new Response(JSON.stringify({ error: "Not answered in this test" }), { status: 500 }),
+      ),
+    );
+    const row = (id: number, name: string) => ({ id, name, imageUrl: "", price: "", url: "" }) satisfies DraftProduct;
+    keep(
+      "campaign:7",
+      {
+        ...authoredFields(emptyDraft()),
+        name: campaign.name,
+        subject: campaign.subject,
+        body: campaign.body,
+        products: [row(1, "Rye"), row(2, "Cinnamon bun, iced")],
+      } satisfies AuthoredFields,
+      campaignVersion(campaign),
+    );
+
+    lookup.held = true;
+    const { rerender } = render(composer(7));
+    const remove = await vi.waitFor(() => screen.getByRole("button", { name: "Remove product 1" }));
+    expect(screen.getAllByRole("button", { name: /^Remove product/ })).toHaveLength(3);
+    remove.focus();
+    fireEvent.click(remove);
+    expect(screen.getAllByRole("button", { name: /^Remove product/ }), "declined while it looks").toHaveLength(3);
+
+    lookup.held = false;
+    rerender(composer(7));
+    expect(said(/Your unsaved changes from .* are back/), "the kept changes came back").toBeTruthy();
+    expect((screen.getAllByLabelText("Name") as HTMLInputElement[]).map((n) => n.value)).toEqual(["Rye", "Cinnamon bun, iced"]);
+    expect(document.getElementById("nl-products-said")?.textContent).toBe("");
   });
 });
