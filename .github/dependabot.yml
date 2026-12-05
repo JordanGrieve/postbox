@@ -33,7 +33,9 @@ updates:
       # release (8.74.0), and tests/api-route-auth.test.ts and
       # tests/console-calls.test.ts use the old API. Lift this when
       # typescript-eslint accepts the new version AND both tests are moved
-      # off the old API (PR #70, 3 Dec 2026).
+      # off the old API (PR #70, 3 Dec 2026). package.json holds it too,
+      # as "~6.0.x", so npm update cannot pull 6.1 in either: lift both
+      # together. tests/typescript-hold.test.ts fails if they disagree.
       - dependency-name: "typescript"
         versions: [">=6.1"]
 

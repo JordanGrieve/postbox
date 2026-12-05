@@ -441,7 +441,8 @@ once it has merged into `staging` (feature branches get no Vercel preview).
   the PR. Two are held back on purpose, each with its reason and its way out
   in that file: `@types/node` stays on the Node major the code runs on, and
   TypeScript stays below 6.1 until typescript-eslint and two guard tests can
-  take it.
+  take it (a `~` range in `package.json` holds it for npm as well;
+  `tests/typescript-hold.test.ts` keeps the two in step).
 
 ## 9. Performance
 
