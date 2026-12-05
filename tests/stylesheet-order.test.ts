@@ -27,7 +27,9 @@ import { describe, expect, it } from "vitest";
  * its place (`.nw-head .nw-warn`), and wins in any order.
  *
  * What it cannot see: a tie between two rules of two classes each, in
- * different sheets. So answer a two-class rule from another sheet with three.
+ * different sheets, so answer a two-class rule from another sheet with
+ * three; and a class name built from a variable (`${prefix}-card`), which
+ * reaches it as "-card".
  *
  * app/globals.css is left out: the root layout loads it first on every page,
  * so a page's stylesheet always comes after it.

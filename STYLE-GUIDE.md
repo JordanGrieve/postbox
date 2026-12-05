@@ -220,10 +220,11 @@ and kept every guide page's title at the homepage's size.
   where the element sits (`.nw-head .nw-warn`). Then it beats any one-class
   rule in any order.
 - `tests/stylesheet-order.test.ts` fails on a tie between one-class rules
-  anywhere under `app/` and `components/`. `globals.css` is exempt, because
-  it always loads first. It can't see two rules of two classes each tying,
-  so don't override a two-class rule from another sheet with another
-  two-class rule.
+  under `app/` and `components/`, for the class names written out in a
+  `className` (one built from a variable, like `` `${prefix}-card` ``, is
+  not read). `globals.css` is exempt, because it always loads first. It
+  can't see two rules of two classes each tying, so don't override a
+  two-class rule from another sheet with another two-class rule.
 
 ### Words only a screen reader hears (4 Dec 2026)
 

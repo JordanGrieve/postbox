@@ -1672,10 +1672,11 @@ body:has(.pbi-banner) .nl-overview {
 
 /* Two classes, so it wins whichever stylesheet loaded last. As one class it
    tied with .stg-identity-warn's margin in settings.css, and the later sheet
-   won. In production that was settings.css on every load: the page imports
-   the form, which brings this sheet in through ProductsHeroEditor, before
-   its own two sheets. So the warning sat against the switch (Jordan's phone,
-   4 Dec 2026). 12px under the title row; the padding is the shared box's. */
+   won. Which is last depends on the way in. The page imports the form,
+   which brings this sheet in through ProductsHeroEditor, before its own
+   two, so settings.css came last, and the warning sat against the switch
+   (Jordan's phone, 4 Dec 2026). The loading skeleton puts them the other
+   way round. 12px under the title row; the padding is the shared box's. */
 .nw-head .nw-warn {
   margin: 12px 0 0;
 }

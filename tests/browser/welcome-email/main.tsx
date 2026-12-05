@@ -18,11 +18,12 @@
 */
 import type { ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
-// In the route's order, because the order decides ties between sheets:
-// the layouts' sheets, then the page's imports as page.tsx writes them. The
-// form comes first there and brings newsletter.css with it, so settings.css
-// loads after it. This file once put the sheets first, and showed a gap
-// above the no-address warning that production never had (4 Dec 2026).
+// In the page's order, because the order decides ties between sheets: the
+// layouts' sheets, then the imports as page.tsx writes them. The form comes
+// first there and brings newsletter.css with it, so settings.css loads after
+// it. This file once put the sheets first, and showed a gap above the
+// no-address warning that the page did not have (4 Dec 2026). The loading
+// skeleton's order is the reverse; the gap test measures both.
 import "@/app/globals.css";
 import "@/app/mail.css";
 import WelcomeEmailForm from "@/app/(dashboard)/newsletters/welcome/WelcomeEmailForm";

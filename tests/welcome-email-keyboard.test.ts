@@ -576,9 +576,11 @@ describe("the welcome email screen, measured in Chrome", () => {
     /*
       In production settings.css loaded after newsletter.css, and a
       one-class rule there beat .nw-warn's margin: the warning sat against
-      the switch (Jordan's phone, 4 Dec 2026). The harness now imports in
-      the route's order; adding settings.css again at the end checks the
-      gap holds with settings.css last whatever that order becomes.
+      the switch (Jordan's phone, 4 Dec 2026). Which sheet comes last
+      depends on the way in: the page's imports put settings.css last, its
+      loading skeleton's and /settings put newsletter.css last. The harness
+      imports as the page does; adding each sheet again at the end puts it
+      last, so both orders are measured.
     */
     for (const width of [375, 1280]) {
       const { page } = await open("?noaddress=1", { width, height: 900 });
@@ -591,8 +593,11 @@ describe("the welcome email screen, measured in Chrome", () => {
       const asImported = await gap();
       await page.addStyleTag({ path: "app/settings.css" });
       const settingsLast = await gap();
+      await page.addStyleTag({ path: "app/newsletter.css" });
+      const newsletterLast = await gap();
       expect(asImported, `${width}px, as imported`).toBeGreaterThanOrEqual(8);
       expect(settingsLast, `${width}px, settings.css loaded last`).toBe(asImported);
+      expect(newsletterLast, `${width}px, newsletter.css loaded last`).toBe(asImported);
     }
   }, 60_000);
 
@@ -607,6 +612,12 @@ describe("the welcome email screen, measured in Chrome", () => {
     for (const width of [375, 1280]) {
       const { page } = await open("", { width, height: 900 });
       await page.addStyleTag({ content: ".nw-look { align-items: flex-start; }" });
+      // The cards really stopped stretching; if a stronger rule ever sets
+      // align-items on them, this test would otherwise pass without the fix.
+      const aligned = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>(".nw-look")].map((card) => getComputedStyle(card).alignItems),
+      );
+      expect(aligned.filter((a) => a === "normal" || a === "stretch"), `${width}px: cards still stretch`).toEqual([]);
       const looks = await page.evaluate(() =>
         [...document.querySelectorAll<HTMLElement>(".nw-look")].map((card) => {
           const cs = getComputedStyle(card);
