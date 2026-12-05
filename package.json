@@ -28,7 +28,7 @@
     "icons": "node scripts/generate-icons.mjs"
   },
   "dependencies": {
-    "@clerk/nextjs": "^7.9.23",
+    "@clerk/nextjs": "^7.9.24",
     "@neondatabase/serverless": "^1.2.0",
     "@sentry/nextjs": "^11.16.0",
     "drizzle-orm": "^0.45.4",
