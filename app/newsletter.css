@@ -1751,10 +1751,13 @@ body:has(.pbi-banner) .nl-overview {
   font-weight: 700;
   cursor: pointer;
 }
+/* 44px hit area on a 32px chip. The pseudo is placed against the padding
+   box, inside the 1px border, so it reaches 7px to land 6px outside the
+   chip: -6px made it 42px (5 Dec 2026, __targets(44)). */
 .nw-chip::after {
   content: "";
   position: absolute;
-  inset: -6px 0;
+  inset: -7px 0;
 }
 .nw-chip:hover:not(:disabled) {
   border-color: var(--border-strong);

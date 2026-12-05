@@ -129,7 +129,10 @@ header had six 24px controls when this was decided.
   layout: `position: relative` on the control and an invisible
   `::before`/`::after` with negative `inset`. A 14–16px cross gets
   `inset: -14px` (a SQUARE — a 44px circle's corners fall 8px short of the
-  square the probe tests). A 32px chip gets `inset: -6px 0`.
+  square the probe tests). A 32px chip gets `inset: -6px 0`, **plus its
+  border**: the pseudo is placed against the padding box, inside the
+  border, so a chip with a 1px border needs `-7px` to reach 44. The
+  welcome screen's insert chips had `-6px` and were 42px (5 Dec 2026).
 - **Then space the rows so the hit areas do not overlap.** 32px chips with
   6px of hit area each side need a **12px** row gap (32 + 12 = 44). This is
   the only reason `.pbm-subject-chips` has `gap: 12px 8px`.
