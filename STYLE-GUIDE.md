@@ -212,15 +212,18 @@ transparent and every gradient token is flat.
 An element that carries a shared class (`.stg-identity-warn`, `.home-h2`)
 and a screen's own class from another stylesheet must not set the same
 property in two one-class rules. They tie, so the stylesheet the browser
-loaded last wins. That changes with the page you came from, and with how
-the build orders a route's sheets. It put the welcome email's warning
-against its switch when opened from /newsletters, and kept every guide
-page's title at the homepage's size.
+loaded last wins. That depends on how the build orders a route's sheets
+(a component's import counts where the component is imported), and on the
+page you came from. It put the welcome email's warning against its switch,
+and kept every guide page's title at the homepage's size.
 - The rule that should win names both classes (`.home-h2.gd-title`), or
-  where the element sits (`.nw-head .nw-warn`). Then it wins in any order.
-- `tests/stylesheet-order.test.ts` fails on a tie like this anywhere under
-  `app/` and `components/`. `globals.css` is exempt, because it always
-  loads first.
+  where the element sits (`.nw-head .nw-warn`). Then it beats any one-class
+  rule in any order.
+- `tests/stylesheet-order.test.ts` fails on a tie between one-class rules
+  anywhere under `app/` and `components/`. `globals.css` is exempt, because
+  it always loads first. It can't see two rules of two classes each tying,
+  so don't override a two-class rule from another sheet with another
+  two-class rule.
 
 ### Words only a screen reader hears (4 Dec 2026)
 

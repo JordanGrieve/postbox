@@ -112,8 +112,13 @@
 }
 
 .prc-cta {
-  width: 100%;
   margin-bottom: 24px;
+}
+
+/* .home-btn sets a width on a phone; naming both keeps this one in any
+   sheet order (tests/stylesheet-order.test.ts). */
+.home-btn.prc-cta {
+  width: 100%;
 }
 
 .prc-features {

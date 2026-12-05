@@ -574,12 +574,11 @@ describe("the welcome email screen, measured in Chrome", () => {
 
   it("keeps a gap above the no-address warning whichever stylesheet loaded last", async () => {
     /*
-      The page imports settings.css, then newsletter.css, and this harness
-      loads them in that order. But /newsletters loads newsletter.css alone,
-      so arriving from there the browser adds settings.css second, and a
+      In production settings.css loaded after newsletter.css, and a
       one-class rule there beat .nw-warn's margin: the warning sat against
-      the switch (Jordan's phone, 4 Dec 2026). Adding settings.css again at
-      the end is that order.
+      the switch (Jordan's phone, 4 Dec 2026). The harness now imports in
+      the route's order; adding settings.css again at the end checks the
+      gap holds with settings.css last whatever that order becomes.
     */
     for (const width of [375, 1280]) {
       const { page } = await open("?noaddress=1", { width, height: 900 });
@@ -597,19 +596,29 @@ describe("the welcome email screen, measured in Chrome", () => {
     }
   }, 60_000);
 
-  it("draws each look's picture across its whole card, at 375 and 1280", async () => {
+  it("draws each look's picture across its whole card, even when the card does not stretch it", async () => {
+    /*
+      Production's cards were buttons, and an iPhone drew each picture only
+      as wide as its contents (4 Dec 2026). Chrome stretches a button's
+      children, so that cannot happen here by itself. The cards are set to
+      flex-start, which is how a browser that does not stretch them lays
+      them out, and the picture must still fill the card.
+    */
     for (const width of [375, 1280]) {
       const { page } = await open("", { width, height: 900 });
+      await page.addStyleTag({ content: ".nw-look { align-items: flex-start; }" });
       const looks = await page.evaluate(() =>
         [...document.querySelectorAll<HTMLElement>(".nw-look")].map((card) => {
           const cs = getComputedStyle(card);
-          const inner = card.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+          const box = card.getBoundingClientRect().width;
+          const sides = ["borderLeftWidth", "borderRightWidth", "paddingLeft", "paddingRight"] as const;
+          const inner = sides.reduce((w, side) => w - parseFloat(cs[side]), box);
           const pic = card.querySelector(".nw-look-pic")?.getBoundingClientRect().width ?? 0;
-          return { look: card.dataset.look, short: Math.round(inner - pic) };
+          return { look: card.dataset.look, short: Number((inner - pic).toFixed(2)) };
         }),
       );
       expect(looks.length, "looks on the page").toBe(5);
-      expect(looks.filter((l) => l.short > 1), `${width}px: pictures narrower than their card`).toEqual([]);
+      expect(looks.filter((l) => l.short > 0.5), `${width}px: pictures narrower than their card`).toEqual([]);
     }
   }, 60_000);
 

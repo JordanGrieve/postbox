@@ -727,9 +727,10 @@ p.psb-imp-step {
 }
 
 /* Both classes named, so these win over .stg-input's padding and
-   .stg-error's margin (settings.css) whichever sheet loaded last: coming
-   from /subscribers, which loads this sheet alone, settings.css arrives
-   second (tests/stylesheet-order.test.ts, 4 Dec 2026). */
+   .stg-error's margin (settings.css) whichever sheet loaded last. That
+   depends on the way in: the People tab of /newsletters loads this sheet
+   without settings.css, which then arrives second
+   (tests/stylesheet-order.test.ts, 4 Dec 2026). */
 .stg-input.psb-imp-file {
   padding: 8px 10px;
 }
