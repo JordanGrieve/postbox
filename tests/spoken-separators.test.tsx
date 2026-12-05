@@ -1,10 +1,13 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi } from "vitest";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { within } from "@testing-library/react";
 import Pricing from "../app/pricing/page";
 import MessageList from "../components/mail/MessageList";
 import MailNavShell from "../components/mail/MailNavShell";
+import ProductsHeroEditor, { blankDraftProduct } from "../components/newsletter/ProductsHeroEditor";
 import { PLANS, formatPrice } from "../lib/pricing";
 import { INBOX_RIVALS, aboutGbp, teamMonthlyUsd } from "../lib/competitor-prices";
 import type { MailCountsDTO } from "../components/mail/types";
@@ -43,7 +46,7 @@ const parse = (html: string) => new DOMParser().parseFromString(html, "text/html
   `layout` is the flex or grid container whose own whitespace children are
   dropped. A no-break space is read as a space.
 */
-const HIDDEN = ["stg-sr-only", "pbm-sr"];
+const HIDDEN = ["stg-sr-only", "pbm-sr", "pshot-sr"];
 /** U+00A0, spelled out so the file holds no invisible character. */
 const NBSP = String.fromCharCode(0xa0);
 
@@ -125,6 +128,82 @@ describe("a count is read apart from its label", () => {
     const inbox = doc.querySelector('.pbm-folder[href="/inbox"]');
     expect(inbox, "no Inbox row in the nav").not.toBeNull();
     expect(spoken(inbox!)).toBe("Inbox, 3 to reply");
+  });
+});
+
+/*
+  ── EVERY HIDDEN SPAN IN THE SOURCE (4 Dec 2026) ──
+  The cases below render the components someone thought to list. The same
+  mistake then shipped in one nobody had listed, the product editor's
+  Remove button. So this scans every .tsx under app/ and components/ for an
+  element with a hidden class whose own text has a plain space at its edge,
+  on the same line, where JSX keeps it and layout then drops it. A space
+  JSX trims (a newline and indent) is not flagged. Words that touch with no
+  separator at all are a different shape, and only rendering finds those.
+*/
+type HiddenUse = { file: string; line: number; text: string };
+
+function hiddenUses(): HiddenUse[] {
+  const uses: HiddenUse[] = [];
+  const classes = HIDDEN.join("|");
+  const tag = new RegExp(`<\\w+[^>]*className="(?:[^"]*\\s)?(?:${classes})(?:\\s[^"]*)?"[^>]*>([^<]*)<`, "g");
+  for (const root of ["app", "components"]) {
+    const files = readdirSync(join(process.cwd(), root), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx"));
+    for (const f of files) {
+      const file = join(root, f);
+      const source = readFileSync(join(process.cwd(), file), "utf8");
+      for (const m of source.matchAll(tag)) {
+        uses.push({ file, line: source.slice(0, m.index).split("\n").length, text: m[1] });
+      }
+    }
+  }
+  return uses;
+}
+
+describe("no hidden words lean on a plain space", () => {
+  const uses = hiddenUses();
+
+  it("found the hidden text there is, so a clean result means something", () => {
+    expect(uses.length).toBeGreaterThan(10);
+    expect(uses.some((u) => u.file.endsWith("ProductsHeroEditor.tsx"))).toBe(true);
+    expect(uses.some((u) => u.file.endsWith(join("pricing", "page.tsx")))).toBe(true);
+  });
+
+  it("starts and ends every hidden text with a no-break space or a word, never a plain space", () => {
+    // Text that stops inside an open expression ("{said && <span") ends in
+    // code, not in words, so only its start is text.
+    const inCode = (t: string) => (t.match(/\{/g) ?? []).length > (t.match(/\}/g) ?? []).length;
+    const leaning = uses.filter(
+      (u) =>
+        /^[ \t]+$/.test(u.text) ||
+        /^[ \t]+\S/.test(u.text) ||
+        /^\{" "\}/.test(u.text.trim()) ||
+        (!inCode(u.text) && (/\S[ \t]+$/.test(u.text) || /\{" "\}$/.test(u.text.trim()))),
+    );
+    expect(leaning.map((u) => `${u.file}:${u.line} ${JSON.stringify(u.text)}`)).toEqual([]);
+  });
+});
+
+describe("the product editor reads with its spaces", () => {
+  // NVDA 2026.3 on the welcome email screen, 4 Dec 2026: Shift+Tab onto a
+  // row's button said "Removeproduct 1". The hidden words began with a plain
+  // space, which collapses at the edge of an out-of-flow span.
+  it("says each row as 'Product 1' and its button as 'Remove product 1'", () => {
+    const doc = parse(
+      renderToStaticMarkup(
+        <ProductsHeroEditor
+          heroImageUrl=""
+          heroImageAlt=""
+          products={[blankDraftProduct(1), blankDraftProduct(2)]}
+          disabled={false}
+          showHero={false}
+          onChange={() => {}}
+          newProduct={() => blankDraftProduct(3)}
+        />,
+      ),
+    );
+    expect([...doc.querySelectorAll(".nl-product-n")].map(spoken)).toEqual(["Product 1", "Product 2"]);
+    expect([...doc.querySelectorAll(".nl-product-x")].map(spoken)).toEqual(["Remove product 1", "Remove product 2"]);
   });
 });
 

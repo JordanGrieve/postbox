@@ -55,6 +55,16 @@ import {
  * payment that makes it past_due, also sends customer.subscription.updated,
  * which re-reads all three. An invoice handler would write the same columns
  * from a second source and add a second ordering problem for nothing.
+ *
+ * ── PAUSED AND RESUMED (5 Dec 2026) ──
+ * Stripe sends customer.subscription.paused and .resumed when the status
+ * moves into and out of `paused`, and says to revoke and restore access on
+ * them. It documents an accompanying .updated only for a pause or resume in
+ * the customer portal, not for the pause endpoint, a trial ending without a
+ * card, or the automatic pause after failed payments. So both are handled
+ * here, and like every other event they only prompt a re-read. Each must
+ * also be ticked on the endpoint in the Stripe dashboard, or Stripe never
+ * sends them.
  */
 
 export const dynamic = "force-dynamic";
@@ -65,6 +75,8 @@ const HANDLED = new Set<string>([
   "customer.subscription.created",
   "customer.subscription.updated",
   "customer.subscription.deleted",
+  "customer.subscription.paused",
+  "customer.subscription.resumed",
 ]);
 
 export async function POST(req: Request): Promise<Response> {
@@ -180,7 +192,9 @@ async function applyEvent(stripe: Stripe, event: Stripe.Event): Promise<void> {
 
     case "customer.subscription.created":
     case "customer.subscription.updated":
-    case "customer.subscription.deleted": {
+    case "customer.subscription.deleted":
+    case "customer.subscription.paused":
+    case "customer.subscription.resumed": {
       // The payload is a snapshot from when the event was created, which may
       // be older than one already applied. Only its id is used.
       const sub = await currentSubscription(stripe, event.data.object.id);
@@ -252,14 +266,55 @@ async function applySubscription(
     Stripe retrying any event for the old subscription would re-read it as
     canceled and put the comped workspace back on trial (review, 28 Nov
     2026). An ended subscription is written only where it is still the one
-    held; anywhere else there is nothing of it left to undo.
+    held; anywhere else there is nothing of it left to undo. A paused one is
+    the same: it grants nothing, so adopting it could only take a comp away.
+
+    ── WHAT EACH STATUS MEANS FOR THE PLAN (5 Dec 2026) ──
+    Stripe's eight statuses under the pinned API version (lib/stripe.ts,
+    2026-10-28.endive). Only `paused` changed meaning on this date.
+
+    Grants the plan. lib/trial.ts then judges access on current_period_end:
+     - active: paid up.
+     - trialing: a trial at Stripe. Postbox sets none (its trial is its own,
+       lib/trial.ts), so this only comes from a subscription made by hand in
+       the dashboard. Stripe says it is safe to provision.
+     - past_due: a renewal payment failed and Stripe is retrying. Kept on
+       purpose (db/schema.ts): a failed card must not lock somebody out the
+       same afternoon.
+     - unpaid: retries ran out and the Stripe setting says "mark unpaid"
+       rather than cancel. Treated like past_due. Stripe's own advice is to
+       revoke access here, and it goes on creating (and at once closing) an
+       invoice each period, so the period end can keep moving and this can
+       grant for as long as that setting holds (reported, not changed,
+       5 Dec 2026).
+     - incomplete: the first payment has not gone through yet. Stripe gives
+       it 23 hours, then makes it incomplete_expired.
+
+    Ended. Back to 'trial', and the subscription is let go:
+     - canceled, incomplete_expired: both final.
+
+    Paused. Back to 'trial', but the subscription is KEPT:
+     - paused: no invoices and no new periods until it resumes. Stripe pauses
+       on the pause endpoint, in the customer portal (at the end of the paid
+       period), when a trial ends with no card, and after failed payments if
+       that is switched on. The portal and failed-payment pauses are opt-in
+       and off today. Until 5 Dec 2026 a paused subscription went on granting
+       its plan. Kept, not let go, because it is still this workspace's and
+       can resume. Holding it refuses a second checkout (lib/stripe.ts
+       checkoutRefusal), which would bill twice once it resumed, and an
+       operator comp (compPlanAction) of a workspace Stripe may start
+       billing again; and it is what lets the resume be applied here. A
+       workspace on 'trial' that holds a subscription is how lib/trial.ts
+       tells paused from a lapsed trial.
   */
   const ended = sub.status === "canceled" || sub.status === "incomplete_expired";
+  const paused = sub.status === "paused";
+  const grants = !ended && !paused;
   const owns = and(
     eq(workspaces.id, workspaceId),
-    ended
-      ? eq(workspaces.stripeSubscriptionId, sub.id)
-      : or(isNull(workspaces.stripeSubscriptionId), eq(workspaces.stripeSubscriptionId, sub.id)),
+    grants
+      ? or(isNull(workspaces.stripeSubscriptionId), eq(workspaces.stripeSubscriptionId, sub.id))
+      : eq(workspaces.stripeSubscriptionId, sub.id),
   );
 
   const item = sub.items.data[0];
@@ -284,12 +339,14 @@ async function applySubscription(
     return;
   }
 
-  // A subscription that has ended returns the workspace to 'trial'. The trial
-  // clock is NOT reset — trialStartedAt is untouched — so a lapsed customer
-  // does not receive a fresh fortnight by cancelling. lib/trial.ts will find
-  // that trial long expired and block sending, which is correct: they had the
-  // trial, then they paid, then they stopped. (`ended` is decided above,
-  // where it also narrows which workspace an ending may touch.)
+  // A subscription that has ended, or is paused, returns the workspace to
+  // 'trial'. The trial clock is NOT reset — trialStartedAt is untouched — so
+  // a lapsed customer does not receive a fresh fortnight by cancelling or
+  // pausing. lib/trial.ts will find that trial long expired, or the paused
+  // subscription still held, and block sending, which is correct: they had
+  // the trial, then they paid, then they stopped. (`grants` is decided above,
+  // where it also narrows which workspace an ending or a pause may touch.)
+  const granted: PlanState = grants ? plan : "trial";
 
   // `current_period_end` lives on the subscription ITEM in recent API
   // versions, not on the subscription. Reading it off the wrong object yields
@@ -300,7 +357,7 @@ async function applySubscription(
   const updated = await db
     .update(workspaces)
     .set({
-      plan: (ended ? "trial" : plan) as PlanState,
+      plan: granted,
       stripeSubscriptionId: ended ? null : sub.id,
       subscriptionStatus: sub.status,
       currentPeriodEnd: periodEnd ? new Date(periodEnd * 1000) : null,
@@ -316,7 +373,7 @@ async function applySubscription(
   console.log(
     "[stripe-webhook] workspace %d → plan=%s status=%s",
     workspaceId,
-    ended ? "trial" : plan,
+    granted,
     sub.status,
   );
 }

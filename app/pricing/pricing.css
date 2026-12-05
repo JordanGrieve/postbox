@@ -12,11 +12,13 @@
 
 .prc-title {
   max-width: 720px;
-  margin-left: auto;
-  margin-right: auto;
 }
 
-.prc-sub {
+/* Centred by naming both classes, so the margins win over home.css's
+   whichever sheet the build puts last (tests/stylesheet-order.test.ts,
+   4 Dec 2026). */
+.home-h2.prc-title,
+.home-sub.prc-sub {
   margin-left: auto;
   margin-right: auto;
 }
@@ -110,8 +112,13 @@
 }
 
 .prc-cta {
-  width: 100%;
   margin-bottom: 24px;
+}
+
+/* .home-btn sets a width on a phone; naming both keeps this one in any
+   sheet order (tests/stylesheet-order.test.ts). */
+.home-btn.prc-cta {
+  width: 100%;
 }
 
 .prc-features {

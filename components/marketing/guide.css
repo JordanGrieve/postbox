@@ -5,12 +5,19 @@
  */
 
 .gd-title {
-  font-size: clamp(1.875rem, 4.4vw, 2.75rem);
-  line-height: 1.12;
   max-width: 22ch;
 }
 
-.gd-answer {
+/* Both classes named, so these beat .home-h2 and .home-sub whichever sheet
+   loads last. Each guide route imports GuidePage, and with it this sheet,
+   before home.css, so the build put home.css second and these sizes never
+   showed (tests/stylesheet-order.test.ts, 4 Dec 2026). */
+.home-h2.gd-title {
+  font-size: clamp(1.875rem, 4.4vw, 2.75rem);
+  line-height: 1.12;
+}
+
+.home-sub.gd-answer {
   font-size: 1.0625rem;
   color: var(--text-2);
 }

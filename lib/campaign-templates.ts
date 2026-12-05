@@ -268,3 +268,30 @@ export const PREVIEW_SAMPLE_HERO: HeroImage = {
   url: heroPhoto("1556742049-0cfed4f6a45d"),
   alt: "A sample photo of a shop counter",
 };
+
+/**
+ * The products the welcome email's preview shows where the client's own will
+ * go, until they add some. Jordan, 3 Dec 2026: "add sample products to the
+ * preview too", after the Look picker's cards got a pair.
+ *
+ * Every term of PREVIEW_SAMPLE_HERO applies: the PREVIEW's, never saved,
+ * never sent, and said to be a sample in words beside the preview. The two
+ * the picker draws (a plant from Next drop, a T-shirt from Launch), at the
+ * email's own square crop, so these are the exact URLs those templates bring
+ * and isSampleImage already knows them. Named as samples, because a product's
+ * name is what the email shows under it and what its photo's alt text says.
+ */
+export const PREVIEW_SAMPLE_PRODUCTS: CampaignProduct[] = [
+  {
+    name: "Sample plant",
+    price: "£12.00",
+    imageUrl: productPhoto("1485955900006-10f4d324d411"),
+    url: null,
+  },
+  {
+    name: "Sample T-shirt",
+    price: "£20.00",
+    imageUrl: productPhoto("1618354691373-d851c5c3a990"),
+    url: null,
+  },
+];

@@ -57,6 +57,10 @@ Then repeat with `?theme=dark`, and with `agent-browser set viewport 1280 900`.
   the wrong palette.
 - **Run `__selftest()` first.** Trust a clean result only when every self-test
   fired. Probes have been found that could not report anything.
+- **At 44px read `failing`, `exemptButSmall` and `unreachable`.** AAA has no
+  spacing exception, so both lists are failures; and a control counted
+  unreachable was never measured, so on a screen with nothing hidden it
+  should be 0. Only `inline` (a link in a sentence) is exempt.
 - **Wrap each eval in an IIFE.** Successive evals share one page, and a second
   top-level `const` throws.
 - Also run `__names()`, `__headings()` (one h1), `__structure()`,
@@ -96,6 +100,15 @@ element painted over it (the impersonation pill once covered Save draft).
    operable and escapable.
 4. Run `agent-browser snapshot` to read the accessibility tree: names and
    roles.
+
+For a screen with a key path worth keeping, write that sweep down as a test
+that runs in CI: `tests/welcome-email-keyboard.test.ts` presses each key in
+headless Chrome and, after every one, checks what Chrome's accessibility tree
+says has focus (role, name, state, its group), that a ring is drawn, and that
+the spoken name starts with the words on screen. It also runs axe-core and
+checks 320px, 200% zoom, forced colours and reduced motion.
+`KEYBOARD_REPORT_OUT=<file>` writes the key | expected | observed table for
+the PR. The project-structure skill says where its page goes.
 
 If you could not do this step, say so in the PR under "Not checked".
 

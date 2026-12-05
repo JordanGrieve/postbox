@@ -57,6 +57,7 @@ export type BlockedReason =
   | "trial_ticket_limit"
   | "trial_subscriber_limit"
   | "subscription_lapsed"
+  | "subscription_paused"
   | "plan_excludes_newsletters";
 
 export type WorkspaceBilling = {
@@ -145,6 +146,28 @@ export function entitlement(
     mayReceive: true as const,
   };
 
+  /*
+    ── A PAUSED SUBSCRIPTION (5 Dec 2026) ──
+    The Stripe webhook puts a paused subscription's workspace back on 'trial'
+    and KEEPS the subscription id, because the subscription is still theirs
+    and can resume (app/api/webhooks/stripe/route.ts says why). Nothing else
+    writes that pair: an ending clears the id, and the console's comp and
+    return-to-trial refuse while one is held. So 'trial' with a subscription
+    held means paused, and it is judged before the trial window: a customer
+    who paid in the first week of their trial and paused in the second does
+    not get the rest of the trial's sending back.
+  */
+  if (workspace.plan === "trial" && workspace.stripeSubscriptionId !== null) {
+    return {
+      ...base,
+      onTrial: false,
+      comped: false,
+      maySendCampaigns: false,
+      daysLeft: null,
+      blockedReason: "subscription_paused",
+    };
+  }
+
   if (workspace.plan === "trial") {
     const endsAt = trialEndsAt(workspace.trialStartedAt);
     const msLeft = endsAt.getTime() - now.getTime();
@@ -217,6 +240,8 @@ export function describeBlock(reason: BlockedReason): string {
       return `Your trial covers ${TRIAL_LIMITS.subscribers} subscribers and you have reached that. New signups are still being confirmed and kept; choose a plan to send to them.`;
     case "subscription_lapsed":
       return "We could not renew your subscription, so newsletter sending is paused. Your inbox is working normally and nothing has been deleted. Update your card to start sending again.";
+    case "subscription_paused":
+      return "Your subscription is paused, so newsletter sending is paused too. Your inbox is working normally and nothing has been deleted. Sending starts again when the subscription resumes.";
     case "plan_excludes_newsletters":
       return "Newsletters are not part of your current plan. Upgrade to Growth to send them.";
   }
@@ -285,6 +310,18 @@ export function planCard(e: Entitlement): {
       title: "Postbox",
       body: "Your workspace has full access with nothing to pay.",
       cta: "See plans",
+      urgent: false,
+    };
+  }
+
+  // Before the trial: a paused subscription is on the 'trial' plan, and
+  // "Trial ended, choose a plan" would send them to a checkout that refuses
+  // them for holding a subscription already.
+  if (e.blockedReason === "subscription_paused") {
+    return {
+      title: "Subscription paused",
+      body: "Newsletter sending is paused until it resumes. Your inbox is unaffected.",
+      cta: "Manage billing",
       urgent: false,
     };
   }

@@ -483,6 +483,7 @@ window.__targets = function (min) {
     const own = e.getBoundingClientRect();
     return {
       e,
+      lab,
       r,
       cx: r.left + r.width / 2,
       cy: r.top + r.height / 2,
@@ -502,10 +503,22 @@ window.__targets = function (min) {
     asking: if a finger lands here, does this control receive it. Pseudo
     elements are hit-testable and report their originating element, so the
     grown area is measured rather than guessed at.
+
+    ── A POINT ON THE PAGE AROUND IT IS NOT A HIT (5 Dec 2026) ──
+    This also counted any element that CONTAINS the control, so a point in
+    the margin round a button landed on the column holding it and "hit".
+    A 36x36 button with 8px clear round it on the welcome screen passed
+    __targets(44); every small control in open space did. What a pointer
+    landing on an ancestor activates is the control only when that
+    ancestor is the control's own <label>, which is the case the clause was
+    there for: a radio drawn as a card or a segment is an invisible input
+    inside one. __selftest's "spaced" case places a small button in clear
+    space with only its own container round it.
   */
   const hitsAt = (t, dx, dy) => {
     const el = document.elementFromPoint(t.ocx + dx, t.ocy + dy);
-    return el === t.e || t.e.contains(el) || (el && el.contains(t.e));
+    if (!el) return false;
+    return el === t.e || t.e.contains(el) || (t.lab !== null && t.lab.contains(el));
   };
   /*
     Only controls a pointer can REACH count as targets.
@@ -571,7 +584,58 @@ window.__targets = function (min) {
     }
     return false;
   };
-  const reachable = c.filter((t) => !collapsed(t.e) && (!inView(t) || hitsAt(t, 0, 0)));
+  /*
+    Runs `test` on a control scrolled to the middle of its scroller, then
+    puts every scroller back.
+
+    ── EVERY BOX THE JUMP MOVED GOES BACK, NOT ONLY THE WINDOW (5 Dec 2026) ──
+    This used to save and restore window.scrollX/Y and nothing else. A
+    signed-in screen does not scroll the window: its page column
+    (.pbm-page.pb-scroll) does, so scrollIntoView moved the column and
+    window.scrollTo put back a window that had never moved. The probe left
+    the welcome screen's column at 281px instead of 1426, under every probe
+    run after it, and every control measured after the jump was hit-tested
+    where it had been BEFORE the column moved. Now each ancestor's offsets
+    are saved and any that changed is put back. `behavior: "instant"`
+    because a scroller with CSS scroll-behavior: smooth (.pbo-slides) would
+    otherwise still be moving when the points are tested.
+  */
+  const centred = (t, test) => {
+    const restore = [];
+    for (let a = t.e.parentElement; a; a = a.parentElement) restore.push([a, a.scrollLeft, a.scrollTop]);
+    t.e.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+    const own = t.e.getBoundingClientRect();
+    const result = test({ ...t, ocx: own.left + own.width / 2, ocy: own.top + own.height / 2 });
+    for (const [a, left, top] of restore) {
+      if (a.scrollLeft !== left || a.scrollTop !== top) a.scrollTo({ left, top, behavior: "instant" });
+    }
+    return result;
+  };
+  /*
+    ── COVERED WHERE IT STANDS IS NOT COVERED (5 Dec 2026) ──
+    A sticky bar over a control's centre made it "unreachable", and it was
+    never measured. On the welcome screen at 375px, adding a product by
+    keyboard leaves the column where the preview's two segments sit wholly
+    under the sticky save bar, and the 44px check had been passing without
+    looking at them. Anybody can scroll them out from under it. So a covered
+    control is looked at once more, scrolled to the middle of its scroller,
+    before it is called unreachable. One covered wherever it can be
+    scrolled to, as a control under a fixed overlay is, is still
+    unreachable; __selftest has both.
+  */
+  /*
+    Reached, unlike hit, includes landing on something AROUND the control.
+    A link broken over two lines has a box whose centre falls between its
+    two fragments, on the sentence holding it ("Download your data" on
+    /settings/billing at 375px). That is a hole in the box, not a cover
+    over it, and the link goes on to be measured as the inline target it
+    is. Covered means something not around it is on top.
+  */
+  const reachedAt = (t) => {
+    const el = document.elementFromPoint(t.ocx, t.ocy);
+    return el !== null && (hitsAt(t, 0, 0) || el.contains(t.e));
+  };
+  const reachable = c.filter((t) => !collapsed(t.e) && (!inView(t) || reachedAt(t) || centred(t, reachedAt)));
   const unreachable = c.length - reachable.length;
 
   /*
@@ -602,29 +666,40 @@ window.__targets = function (min) {
 
   const effectively24 = (t) => {
     const r = MIN / 2 - 0.5; // just inside the box, to stay off the boundary
+    const square = (at) =>
+      [[0, 0], [-r, -r], [r, -r], [-r, r], [r, r], [-r, 0], [r, 0], [0, -r], [0, r]].every(([dx, dy]) =>
+        hitsAt(at, dx, dy),
+      );
     /*
       elementFromPoint answers only inside the viewport. A control below the
       fold — the second toggle on the auto-reply page sits at y=2675 in an
       812px frame — got null for every point and was reported small for the
       whole afternoon while every point on it hit once scrolled to. So it is
-      scrolled into view for the test and the window put back afterwards; the
-      distances the crowding check uses were taken before and do not move
-      with the scroll.
+      scrolled into view for the test and put back afterwards (`centred`);
+      the positions every other control was measured at, and the distances
+      the crowding check uses, were taken before and depend on it going back
+      exactly.
     */
     const outside =
       t.ocy < 0 || t.ocy > window.innerHeight || t.ocx < 0 || t.ocx > window.innerWidth;
-    let restore = null;
-    if (outside) {
-      restore = [window.scrollX, window.scrollY];
-      t.e.scrollIntoView({ block: "center", inline: "center" });
-      const own = t.e.getBoundingClientRect();
-      t = { ...t, ocx: own.left + own.width / 2, ocy: own.top + own.height / 2 };
-    }
-    const ok = [
-      [0, 0], [-r, -r], [r, -r], [-r, r], [r, r], [-r, 0], [r, 0], [0, -r], [0, r],
-    ].every(([dx, dy]) => hitsAt(t, dx, dy));
-    if (restore) window.scrollTo(restore[0], restore[1]);
-    return ok;
+    /*
+      ── A STICKY BAR OVER THE EDGE IS WHERE IT IS, NOT HOW BIG IT IS (5 Dec 2026) ──
+      A control in view was tested only where it stood. On the welcome screen
+      at 375px, adding a product leaves the column scrolled so the preview's
+      two segments (38px drawn, 44px with their ::after) end at y=805 and
+      the sticky save bar starts at 805.5. The 3px of hit area below each was
+      under the bar, the lower points landed on .nw-bar, and both came back
+      in `exemptButSmall`. Scrolled anywhere else they hit on all nine. Any
+      control beside a sticky header or footer does that at SOME scroll
+      position, which says nothing about its size.
+      So a control that misses where it stands is tested once more, scrolled
+      to the middle of its scroller. One covered wherever it can be scrolled
+      to (a fixed overlay over a fixed bar, as the operator pill was over
+      Save draft) misses both times and is still reported; __selftest has
+      that case beside this one.
+    */
+    if (!outside && square(t)) return true;
+    return centred(t, square);
   };
 
   const small = [];
@@ -941,6 +1016,15 @@ window.__selftest = function () {
   secondWrap.append(", ", link("Missive", "selftest-inline-second"));
   sentence.append("Their prices, checked in November: ", firstWrap, secondWrap, ". Pounds at a fixed rate.");
   onTop.appendChild(sentence);
+  // A link broken over two lines, whose box's centre lands on the sentence
+  // between its fragments: still a link in a sentence, not unreachable
+  // (5 Dec 2026). Monospace and ch, so the break falls inside the link on
+  // any machine; the case checks it did.
+  const brokenLine = document.createElement("p");
+  brokenLine.style.cssText = "display:block;width:20ch;margin:0;font-family:monospace;font-size:1rem;line-height:1.5";
+  const broken = link("yy yy", "selftest-inline-broken");
+  brokenLine.append("xxxxxxxxxxxxxxx ", broken, " zzzzzzzzzzzzzzzzzz");
+  onTop.appendChild(brokenLine);
   const alone = document.createElement("div");
   alone.style.cssText = "display:block;width:240px";
   const aloneWrap = document.createElement("span");
@@ -955,6 +1039,7 @@ window.__selftest = function () {
     !has(smallOnes(t44), "selftest-inline-second");
   const sawLoneWrappedLink =
     has(smallOnes(t44), "selftest-inline-alone") && !has(t44.inline, "selftest-inline-alone");
+  const sawBrokenLinkInline = broken.getClientRects().length > 1 && has(t44.inline, "selftest-inline-broken");
   onTop.remove();
 
   // 4. A positioned panel too wide for the screen inside a CLOSED <details>,
@@ -981,6 +1066,87 @@ window.__selftest = function () {
   const sawOpenDetails = wideIn(true, "absolute", "selftest-details-panel") > 0;
   const sawClosedInFlowDetails = wideIn(false, "static", "selftest-details-flow") > 0;
 
+  /*
+    5. A page column that scrolls, not the window, with a sticky bar along
+       its foot: the signed-in screen's shape (5 Dec 2026). Every button is
+       38px; the "grown" ones reach 44px with a 3px ::after above and below,
+       as the welcome screen's preview segments do. The floor under them is a
+       sibling, not an ancestor, so a point that misses lands on something
+       that cannot count as a hit.
+       - A small control far below the fold, FIRST in the document, so
+         __targets scrolls the column to test it. The column must be back at
+         0 afterwards (it was left moved), and a grown button near the top,
+         tested after the jump, must not be reported; a bare one beside it
+         must be.
+       - A grown button whose foot touches the sticky bar, so its lower 3px
+         of hit area is under the bar where it stands. Scrolled clear it is
+         a whole target and must not be reported.
+       - The mirror: the same button held in place with position: fixed and
+         the bar over its foot, which no scrolling clears. Reported.
+       - A bare button wholly under the bar where it stands, which scrolls
+         clear, so it must be measured and reported, not dropped as
+         unreachable. And its mirror, held under the bar with position:
+         fixed, which nobody can reach and which must not be measured.
+       - A 36px button with 8px of its own container clear all round, so
+         every point outside it lands on that container. Reported: a point
+         on the page around a control is not a hit on it.
+  */
+  const BAR = 100;
+  const sheet = document.createElement("style");
+  // An attribute, not a second class: __targets cuts a class list to 34
+  // characters, and a shared class in front pushed the one being looked for
+  // off the end, so the first draft of this case could not fail.
+  sheet.textContent = "[data-selftest-grown]::after{content:'';position:absolute;inset:-3px 0}";
+  document.head.appendChild(sheet);
+  const column = document.createElement("div");
+  column.style.cssText =
+    "position:fixed;inset:0;overflow-y:auto;overflow-x:hidden;z-index:2147483647;background:#fff";
+  const tall = document.createElement("div");
+  tall.style.cssText = "position:relative;height:" + window.innerHeight * 3 + "px";
+  const floor = document.createElement("div");
+  floor.style.cssText = "position:absolute;inset:0";
+  const placed = (cls, position, top, left, w, h, grown) => {
+    const el = document.createElement("button");
+    el.className = cls;
+    if (grown) el.setAttribute("data-selftest-grown", "");
+    el.style.cssText =
+      "padding:0;margin:0;border:0;min-height:0;min-width:0;position:" + position + ";top:" + top +
+      "px;left:" + left + "px;width:" + w + "px;height:" + h + "px";
+    return el;
+  };
+  const atTheBar = window.innerHeight - BAR - 38;
+  const underTheBar = window.innerHeight - BAR + 31;
+  tall.append(
+    floor,
+    placed("selftest-scroll-below", "absolute", window.innerHeight * 2, 12, 14, 14, false),
+    placed("selftest-scroll-grown", "absolute", 20, 12, 90, 38, true),
+    placed("selftest-scroll-bare", "absolute", 20, 160, 90, 38, false),
+    placed("selftest-sticky-edge", "absolute", atTheBar, 12, 90, 38, true),
+    placed("selftest-sticky-pinned", "fixed", atTheBar, 160, 90, 38, true),
+    placed("selftest-sticky-under", "absolute", underTheBar, 12, 90, 38, false),
+    placed("selftest-sticky-covered", "fixed", underTheBar, 160, 90, 38, false),
+  );
+  const room = document.createElement("div");
+  room.style.cssText = "position:absolute;top:80px;left:12px;padding:8px;background:#fff";
+  room.appendChild(placed("selftest-spaced", "static", 0, 0, 36, 36, false));
+  tall.appendChild(room);
+  const bar = document.createElement("div");
+  bar.style.cssText = "position:sticky;bottom:0;z-index:1;height:" + BAR + "px;background:#eee";
+  column.append(tall, bar);
+  document.body.appendChild(column);
+  const scrolled = smallOnes(window.__targets(44));
+  const keptColumnScroll = column.scrollTop === 0;
+  column.remove();
+  sheet.remove();
+  const ignoredGrownAfterScroll =
+    has(scrolled, "selftest-scroll-below") && !has(scrolled, "selftest-scroll-grown");
+  const sawBareAfterScroll = has(scrolled, "selftest-scroll-bare");
+  const ignoredStickyEdge = !has(scrolled, "selftest-sticky-edge");
+  const sawPinnedUnderBar = has(scrolled, "selftest-sticky-pinned");
+  const sawBareUnderBar = has(scrolled, "selftest-sticky-under");
+  const ignoredCoveredUnderBar = !has(scrolled, "selftest-sticky-covered");
+  const sawSpacedSmall = has(scrolled, "selftest-spaced");
+
   return {
     sawHiddenFocusable,
     ignoredParkedFocusable,
@@ -990,9 +1156,18 @@ window.__selftest = function () {
     sawUnclippedTrap,
     sawWrappedInline,
     sawLoneWrappedLink,
+    sawBrokenLinkInline,
     ignoredClosedDetails,
     sawOpenDetails,
     sawClosedInFlowDetails,
+    keptColumnScroll,
+    ignoredGrownAfterScroll,
+    sawBareAfterScroll,
+    ignoredStickyEdge,
+    sawPinnedUnderBar,
+    sawBareUnderBar,
+    ignoredCoveredUnderBar,
+    sawSpacedSmall,
     sawOverflow,
     sawContrast,
     sawFadedContrast,
