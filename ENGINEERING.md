@@ -438,10 +438,12 @@ once it has merged into `staging` (feature branches get no Vercel preview).
   a hand-made bump installs with `--before` a month back so what it pulls in
   has settled too. `npm audit --omit=dev` before a release. Add a dependency
   only when nothing in `lib/` or the platform does the job, and say why in
-  the PR. Two are held back on purpose, each with its reason and its way out
-  in that file: `@types/node` stays on the Node major the code runs on, and
+  the PR. Three are held back on purpose, each with its reason and its way
+  out in that file: `@types/node` stays on the Node major the code runs on,
   TypeScript stays below 6.1 until typescript-eslint and two guard tests can
-  take it.
+  take it, and ESLint stays on 9 until the plugins eslint-config-next uses
+  accept 10. `package.json`'s ranges hold the last two for npm as well;
+  `tests/dependency-holds.test.ts` keeps each pair in step.
 
 ## 9. Performance
 

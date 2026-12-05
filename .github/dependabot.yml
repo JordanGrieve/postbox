@@ -33,9 +33,23 @@ updates:
       # release (8.74.0), and tests/api-route-auth.test.ts and
       # tests/console-calls.test.ts use the old API. Lift this when
       # typescript-eslint accepts the new version AND both tests are moved
-      # off the old API (PR #70, 3 Dec 2026).
+      # off the old API (PR #70, 3 Dec 2026). package.json holds it too,
+      # as "~6.0.x", so npm update cannot pull 6.1 in either: lift both
+      # together. tests/dependency-holds.test.ts fails if they disagree.
       - dependency-name: "typescript"
         versions: [">=6.1"]
+      # eslint-config-next, even 16.5.0, depends on eslint-plugin-import,
+      # eslint-plugin-jsx-a11y and eslint-plugin-react, whose latest
+      # releases (2.32.0, 6.10.2, 7.37.5) accept ESLint 9 at most. Under 10
+      # (PR #68) npm built the tree only by overriding all three peer
+      # ranges, and refused it outright with --strict-peer-deps; the rules
+      # still ran. Back on 9 since 5 Dec 2026 (release review of PR #77).
+      # npm marks 9.39.5 deprecated, so lift this as soon as those three
+      # plugins (or whatever eslint-config-next uses instead) accept 10.
+      # package.json holds it too, as "^9.x": lift both together.
+      # tests/dependency-holds.test.ts fails if they disagree.
+      - dependency-name: "eslint"
+        versions: [">=10.0"]
 
   - package-ecosystem: "github-actions"
     directory: "/"

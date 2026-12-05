@@ -39,14 +39,17 @@ describe("app/api/webhooks/stripe applySubscription", () => {
     }
   });
 
-  it("applies an ended subscription only where it is still the one held", () => {
+  it("applies an ended or paused subscription only where it is still the one held", () => {
     // Otherwise a retried event for a subscription that already ended would
     // put a workspace an operator comped since then back on trial
-    // (review, 28 Nov 2026).
+    // (review, 28 Nov 2026). A paused one grants nothing either, so adopting
+    // it could only take a comp away (5 Dec 2026).
     expect(apply).toMatch(
-      /ended\s*\?\s*eq\(workspaces\.stripeSubscriptionId, sub\.id\)\s*:\s*or\(\s*isNull\(workspaces\.stripeSubscriptionId\)/,
+      /grants\s*\?\s*or\(\s*isNull\(workspaces\.stripeSubscriptionId\),\s*eq\(workspaces\.stripeSubscriptionId, sub\.id\)\s*\)\s*:\s*eq\(workspaces\.stripeSubscriptionId, sub\.id\)/,
     );
-    expect(apply.indexOf("const ended")).toBeLessThan(apply.indexOf("const owns"));
+    expect(apply).toMatch(/const grants = !ended && !paused;/);
+    expect(apply).toMatch(/const paused = sub\.status === "paused";/);
+    expect(apply.indexOf("const grants")).toBeLessThan(apply.indexOf("const owns"));
   });
 
   it("no longer writes by workspace id alone", () => {

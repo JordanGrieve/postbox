@@ -716,6 +716,26 @@ describe("the signed-in screens that had no harness", () => {
     expect(html).toContain("Manage");
   });
 
+  it("/settings/billing — subscription paused at Stripe (5 Dec 2026)", async () => {
+    // The webhook puts a paused subscription on 'trial' and keeps its id, so
+    // checkout would refuse it: the page must offer the portal, not plans.
+    h.stripeConfigured.mockReturnValue(true);
+    h.getWorkspaceEntitlement.mockResolvedValue({
+      plan: "trial",
+      onTrial: false,
+      comped: false,
+      mayReceive: true,
+      maySendCampaigns: false,
+      daysLeft: null,
+      blockedReason: "subscription_paused",
+    } satisfies Entitlement);
+    const html = record("billing-paused", renderToStaticMarkup(await BillingPage()));
+    expect(html).toContain("Subscription paused");
+    expect(html).toContain("Manage billing in Stripe");
+    expect(html).not.toContain("Choose a plan");
+    expect(html).not.toMatch(/Free trial/);
+  });
+
   /*
     ── 28 NOV 2026: CHROME NO HARNESS HAD RENDERED ──
     The trial banner and the operator pill sit above every signed-in screen
