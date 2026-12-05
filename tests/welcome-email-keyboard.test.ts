@@ -572,6 +572,67 @@ describe("the welcome email screen, measured in Chrome", () => {
     }
   }, 60_000);
 
+  it("keeps a gap above the no-address warning whichever stylesheet loaded last", async () => {
+    /*
+      In production settings.css loaded after newsletter.css, and a
+      one-class rule there beat .nw-warn's margin: the warning sat against
+      the switch (Jordan's phone, 4 Dec 2026). Which sheet comes last
+      depends on the way in: the page's imports put settings.css last, its
+      loading skeleton's and /settings put newsletter.css last. The harness
+      imports as the page does; adding each sheet again at the end puts it
+      last, so both orders are measured.
+    */
+    for (const width of [375, 1280]) {
+      const { page } = await open("?noaddress=1", { width, height: 900 });
+      const gap = () =>
+        page.evaluate(() => {
+          const sw = document.querySelector(".nw-onoff")?.getBoundingClientRect();
+          const warn = document.querySelector(".nw-warn")?.getBoundingClientRect();
+          return sw && warn ? Math.round(warn.top - sw.bottom) : "no switch or no warning";
+        });
+      const asImported = await gap();
+      await page.addStyleTag({ path: "app/settings.css" });
+      const settingsLast = await gap();
+      await page.addStyleTag({ path: "app/newsletter.css" });
+      const newsletterLast = await gap();
+      expect(asImported, `${width}px, as imported`).toBeGreaterThanOrEqual(8);
+      expect(settingsLast, `${width}px, settings.css loaded last`).toBe(asImported);
+      expect(newsletterLast, `${width}px, newsletter.css loaded last`).toBe(asImported);
+    }
+  }, 60_000);
+
+  it("draws each look's picture across its whole card, even when the card does not stretch it", async () => {
+    /*
+      Production's cards were buttons, and an iPhone drew each picture only
+      as wide as its contents (4 Dec 2026). Chrome stretches a button's
+      children, so that cannot happen here by itself. The cards are set to
+      flex-start, which is how a browser that does not stretch them lays
+      them out, and the picture must still fill the card.
+    */
+    for (const width of [375, 1280]) {
+      const { page } = await open("", { width, height: 900 });
+      await page.addStyleTag({ content: ".nw-look { align-items: flex-start; }" });
+      // The cards really stopped stretching; if a stronger rule ever sets
+      // align-items on them, this test would otherwise pass without the fix.
+      const aligned = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>(".nw-look")].map((card) => getComputedStyle(card).alignItems),
+      );
+      expect(aligned.filter((a) => a === "normal" || a === "stretch"), `${width}px: cards still stretch`).toEqual([]);
+      const looks = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>(".nw-look")].map((card) => {
+          const cs = getComputedStyle(card);
+          const box = card.getBoundingClientRect().width;
+          const sides = ["borderLeftWidth", "borderRightWidth", "paddingLeft", "paddingRight"] as const;
+          const inner = sides.reduce((w, side) => w - parseFloat(cs[side]), box);
+          const pic = card.querySelector(".nw-look-pic")?.getBoundingClientRect().width ?? 0;
+          return { look: card.dataset.look, short: Number((inner - pic).toFixed(2)) };
+        }),
+      );
+      expect(looks.length, "looks on the page").toBe(5);
+      expect(looks.filter((l) => l.short > 0.5), `${width}px: pictures narrower than their card`).toEqual([]);
+    }
+  }, 60_000);
+
   it("shows which look and which preview is chosen under forced colours, where colour and shadow are not drawn", async () => {
     const { page } = await open();
     await page.emulateMediaFeatures([{ name: "forced-colors", value: "active" }]);

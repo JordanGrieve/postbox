@@ -207,6 +207,25 @@ button inverts to `--brand-panel-fg` with `--brand-panel` ink, or it would be
 black on black in light. No coloured glows or gradients: `--glow` is
 transparent and every gradient token is flat.
 
+### Changing a shared class on one screen (4 Dec 2026)
+
+An element that carries a shared class (`.stg-identity-warn`, `.home-h2`)
+and a screen's own class from another stylesheet must not set the same
+property in two one-class rules. They tie, so the stylesheet the browser
+loaded last wins. That depends on how the build orders a route's sheets
+(a component's import counts where the component is imported), and on the
+page you came from. It put the welcome email's warning against its switch,
+and kept every guide page's title at the homepage's size.
+- The rule that should win names both classes (`.home-h2.gd-title`), or
+  where the element sits (`.nw-head .nw-warn`). Then it beats any one-class
+  rule in any order.
+- `tests/stylesheet-order.test.ts` fails on a tie between one-class rules
+  under `app/` and `components/`, for the class names written out in a
+  `className` (one built from a variable, like `` `${prefix}-card` ``, is
+  not read). `globals.css` is exempt, because it always loads first. It
+  can't see two rules of two classes each tying, so don't override a
+  two-class rule from another sheet with another two-class rule.
+
 ### Words only a screen reader hears (4 Dec 2026)
 
 Text hidden with `.stg-sr-only` or `.pbm-sr` is out of flow. A plain space
