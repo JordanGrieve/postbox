@@ -62,7 +62,12 @@ closest existing feature and mirror it. Never invent a new top-level directory.
   `lib/utc-time.ts`. A type or helper two route groups share belongs in
   `lib/` (or beside the components that use it), never in one route's folder.
   One cross-group import remains by design: the dashboard layout renders
-  `app/(admin)/ImpersonationBanner.tsx`.
+  `app/(admin)/ImpersonationBanner.tsx`. Stylesheets count: a component's
+  rules go in a sheet beside it (`components/newsletter/products-hero-editor.css`
+  since 5 Dec 2026), not an import of a route's sheet in `app/`.
+  `tests/import-direction.test.ts` fails on a new upward import; the four
+  skeleton components' `app/skeleton.css` is the one known break, listed
+  there so it can only shrink.
 - **Page-level data reads check their own auth.** A layout's `requireAdmin()`
   or sign-in check does not protect the page under it (layouts are skipped on
   client navigation). Call the guard in the page, or in the query itself.

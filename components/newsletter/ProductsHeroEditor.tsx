@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { CampaignProduct } from "@/db/schema";
-import { MAX_PRODUCTS, safeImageUrl } from "@/lib/newsletter";
+import { MAX_PRODUCTS } from "@/lib/newsletter";
 import LiveRegion from "@/components/LiveRegion";
-import "../../app/newsletter.css";
+import LinkInput from "@/components/newsletter/LinkInput";
+import "./products-hero-editor.css";
 
 /**
  * The image and the product grid, as authored — shared by the campaign
@@ -14,6 +15,14 @@ import "../../app/newsletter.css";
  * There used to be two copies. The welcome's keyed its removable rows by
  * array index and named its inputs only by placeholder; this one is the
  * composer's, which did neither.
+ *
+ * ── ITS STYLESHEET (5 Dec 2026) ──
+ * The product rows' rules are in ./products-hero-editor.css, beside it. It
+ * used to import app/newsletter.css whole, against the one direction
+ * imports go (app/ → components/ → lib/). The field rules it shares with
+ * the rest of the composer (.nl-field, .nl-label, .nl-input, .nl-warn,
+ * .nl-help) stay in app/newsletter.css, which both routes that draw it,
+ * /newsletters/write and /newsletters/welcome, import themselves.
  */
 
 /**
@@ -59,12 +68,20 @@ export type HeroAndProducts = {
 
 type ProductField = "name" | "price" | "imageUrl" | "url";
 
+const FIELD_ID: Record<ProductField, string> = { name: "name", price: "price", imageUrl: "img", url: "url" };
+
 /**
- * A link typed in but not usable: the field says so and is marked invalid,
- * and a save is refused over it (parseProducts, for a row with a name).
+ * The id of one field in one product row. Every id the editor draws comes
+ * from here, and a caller that has to focus a field (the welcome form, on
+ * a refused save) asks here too, so the two cannot drift apart.
  */
-export function unusableLink(value: string): boolean {
-  return Boolean(value.trim()) && !safeImageUrl(value);
+export function productFieldId(rowId: number, field: ProductField): string {
+  return `nl-p-${FIELD_ID[field]}-${rowId}`;
+}
+
+/** Whether `rows` are, row for row, the rows a change produced. */
+function sameRows(rows: DraftProduct[], produced: DraftProduct[]): boolean {
+  return rows.length === produced.length && rows.every((p, i) => p.id === produced[i]!.id);
 }
 
 export default function ProductsHeroEditor({
@@ -76,6 +93,7 @@ export default function ProductsHeroEditor({
   newProduct,
   showHero = true,
   addClassName = "stg-button",
+  refused = false,
 }: HeroAndProducts & {
   disabled: boolean;
   /** False where the screen draws its own picture box (the welcome email). */
@@ -85,6 +103,12 @@ export default function ProductsHeroEditor({
   onChange: (next: Partial<HeroAndProducts>) => void;
   /** Mints the next row. Its id must be unique for the life of the form. */
   newProduct: () => DraftProduct;
+  /**
+   * A save was stopped over an unusable link, so each one says so as an
+   * alert rather than politely (LinkInput). The welcome form stops a save
+   * itself; the composer leaves it to the server and never sets this.
+   */
+  refused?: boolean;
 }) {
   function setField(id: number, field: ProductField, value: string) {
     onChange({
@@ -144,6 +168,12 @@ export default function ProductsHeroEditor({
   // while it checks a kept draft), and the next render may then be for
   // anything; a kept draft put back gives every row a new id. Either way
   // nothing is said that did not happen, and focus stays where it is.
+  //
+  // "That change" means the rows the change produced, id for id and in
+  // order (sameRows), not a resemblance to it. Until 5 Dec 2026 a removal
+  // counted as done when there was one row fewer and the removed id was
+  // gone, and a kept draft put back with one product fewer passes both:
+  // "Removed Rye." was said for a click that removed nothing (review of #77).
   useEffect(() => {
     const next = pending.current;
     if (!next || products === next.from) return;
@@ -155,11 +185,12 @@ export default function ProductsHeroEditor({
 
   function addProduct() {
     const row = newProduct();
-    onChange({ products: [...products, row] });
+    const added = [...products, row];
+    onChange({ products: added });
     pending.current = {
       from: products,
-      landed: (rows) => rows.some((p) => p.id === row.id),
-      focus: `nl-p-name-${row.id}`,
+      landed: (rows) => sameRows(rows, added),
+      focus: productFieldId(row.id, "name"),
       // The Add button has gone, under the focus that is now in the new row.
       say: products.length + 1 >= MAX_PRODUCTS ? `That’s ${MAX_PRODUCTS}, the most one newsletter can carry.` : undefined,
     };
@@ -172,8 +203,8 @@ export default function ProductsHeroEditor({
     const next = rest[index] ?? rest[index - 1];
     pending.current = {
       from: products,
-      landed: (rows) => rows.length === products.length - 1 && !rows.some((p) => p.id === gone?.id),
-      focus: next ? `nl-p-name-${next.id}` : "add",
+      landed: (rows) => sameRows(rows, rest),
+      focus: next ? productFieldId(next.id, "name") : "add",
       // Said, because the focus lands on a different row's field and
       // nothing else would tell a screen reader that one went.
       say: `Removed ${gone?.name.trim() || `product ${index + 1}`}.`,
@@ -197,29 +228,15 @@ export default function ProductsHeroEditor({
           <label className="nl-label" htmlFor="nl-hero-url">
             Image <span className="nl-optional">OPTIONAL</span>
           </label>
-          <input
+          <LinkInput
             id="nl-hero-url"
             className="nl-input"
-            type="url"
-            inputMode="url"
             placeholder="https://yourshop.com/photo.jpg"
             value={heroImageUrl}
-            maxLength={2000}
             disabled={disabled}
-            aria-invalid={unusableLink(heroImageUrl) || undefined}
-            aria-describedby={unusableLink(heroImageUrl) ? "nl-hero-url-error" : undefined}
-            onChange={(e) => onChange({ heroImageUrl: e.target.value })}
+            refused={refused}
+            onChange={(value) => onChange({ heroImageUrl: value })}
           />
-          {/* Always in the page, so the warning arriving is heard; polite,
-              because it appears on the first letter typed. */}
-          <LiveRegion id="nl-hero-url-error" className="nl-warn">
-            {unusableLink(heroImageUrl) && (
-              <>
-                That link can&rsquo;t be used. It needs to start with{" "}
-                <b>https://</b>
-              </>
-            )}
-          </LiveRegion>
         </div>
       )}
 
@@ -295,11 +312,11 @@ export default function ProductsHeroEditor({
                   </button>
                 </div>
 
-                <label className="nl-sublabel" htmlFor={`nl-p-name-${p.id}`}>
+                <label className="nl-sublabel" htmlFor={productFieldId(p.id, "name")}>
                   Name
                 </label>
                 <input
-                  id={`nl-p-name-${p.id}`}
+                  id={productFieldId(p.id, "name")}
                   className="nl-input"
                   type="text"
                   placeholder="Sourdough loaf"
@@ -309,7 +326,7 @@ export default function ProductsHeroEditor({
                   onChange={(e) => setField(p.id, "name", e.target.value)}
                 />
 
-                <label className="nl-sublabel" htmlFor={`nl-p-price-${p.id}`}>
+                <label className="nl-sublabel" htmlFor={productFieldId(p.id, "price")}>
                   Price
                 </label>
                 {/*
@@ -318,7 +335,7 @@ export default function ProductsHeroEditor({
                   would make them untypable.
                 */}
                 <input
-                  id={`nl-p-price-${p.id}`}
+                  id={productFieldId(p.id, "price")}
                   className="nl-input"
                   type="text"
                   placeholder="£3.50"
@@ -328,57 +345,33 @@ export default function ProductsHeroEditor({
                   onChange={(e) => setField(p.id, "price", e.target.value)}
                 />
 
-                <label className="nl-sublabel" htmlFor={`nl-p-img-${p.id}`}>
+                <label className="nl-sublabel" htmlFor={productFieldId(p.id, "imageUrl")}>
                   Photo link
                 </label>
-                <input
-                  id={`nl-p-img-${p.id}`}
+                <LinkInput
+                  id={productFieldId(p.id, "imageUrl")}
                   className="nl-input"
-                  type="url"
-                  inputMode="url"
                   placeholder="https://yourshop.com/loaf.jpg"
                   value={p.imageUrl}
-                  maxLength={2000}
                   disabled={disabled}
-                  aria-invalid={unusableLink(p.imageUrl) || undefined}
-                  aria-describedby={
-                    unusableLink(p.imageUrl) ? `nl-p-img-error-${p.id}` : undefined
-                  }
-                  onChange={(e) => setField(p.id, "imageUrl", e.target.value)}
+                  what="photo link"
+                  // Only a named row is sent, so only its links were refused.
+                  refused={refused && Boolean(p.name.trim())}
+                  onChange={(value) => setField(p.id, "imageUrl", value)}
                 />
-                <LiveRegion id={`nl-p-img-error-${p.id}`} className="nl-warn">
-                  {unusableLink(p.imageUrl) && (
-                    <>
-                      That photo link can&rsquo;t be used. It needs to start with{" "}
-                      <b>https://</b>
-                    </>
-                  )}
-                </LiveRegion>
 
-                <label className="nl-sublabel" htmlFor={`nl-p-url-${p.id}`}>
+                <label className="nl-sublabel" htmlFor={productFieldId(p.id, "url")}>
                   Buy link
                 </label>
-                <input
-                  id={`nl-p-url-${p.id}`}
+                <LinkInput
+                  id={productFieldId(p.id, "url")}
                   className="nl-input"
-                  type="url"
-                  inputMode="url"
                   placeholder="https://yourshop.com/loaf"
                   value={p.url}
-                  maxLength={2000}
                   disabled={disabled}
-                  aria-invalid={unusableLink(p.url) || undefined}
-                  aria-describedby={unusableLink(p.url) ? `nl-p-url-error-${p.id}` : undefined}
-                  onChange={(e) => setField(p.id, "url", e.target.value)}
+                  refused={refused && Boolean(p.name.trim())}
+                  onChange={(value) => setField(p.id, "url", value)}
                 />
-                <LiveRegion id={`nl-p-url-error-${p.id}`} className="nl-warn">
-                  {unusableLink(p.url) && (
-                    <>
-                      That link can&rsquo;t be used. It needs to start with{" "}
-                      <b>https://</b>
-                    </>
-                  )}
-                </LiveRegion>
               </div>
             </li>
           ))}

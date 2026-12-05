@@ -4,6 +4,7 @@ import { render, screen, cleanup, fireEvent, act, within } from "@testing-librar
 import WelcomeEmailForm from "../app/(dashboard)/newsletters/welcome/WelcomeEmailForm";
 import { DEFAULT_WELCOME } from "../lib/welcome-store";
 import { PREVIEW_SAMPLE_HERO, PREVIEW_SAMPLE_PRODUCTS } from "../lib/campaign-templates";
+import { WELCOME_BODY_MAX } from "../lib/newsletter";
 
 /**
  * The welcome email screen, ACTUALLY CLICKED (19 Nov 2026 redesign).
@@ -78,10 +79,20 @@ describe("the welcome email screen", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Without" }));
     expect(preview().getAttribute("srcdoc")).toContain("Hi there,");
     expect((screen.getByRole("radio", { name: "Without" }) as HTMLInputElement).checked).toBe(true);
-    expect(
-      screen.getByRole("radiogroup", { name: "Preview the subscriber" }),
-      "the two are one choice, named",
-    ).toBeTruthy();
+  });
+
+  it("offers the preview's two subscribers as one choice, in a fieldset with a legend", () => {
+    // ENGINEERING §5: a radio group is a fieldset with a legend, as Look is.
+    // It was a div with role="radiogroup" and an aria-label until 5 Dec 2026.
+    show();
+    const group = screen.getByRole("group", { name: "Preview the subscriber" });
+    expect(group.tagName).toBe("FIELDSET");
+    expect(group.querySelector(":scope > legend")?.textContent).toBe("Preview the subscriber");
+    expect(within(group).getAllByRole("radio").map((r) => r.closest("label")?.textContent)).toEqual([
+      "With a name",
+      "Without",
+    ]);
+    expect(document.querySelector('[role="radiogroup"]'), "no ARIA stand-in for the fieldset").toBeNull();
   });
 
   it("only offers Save when something changed, and says so", () => {
@@ -419,17 +430,134 @@ describe("the welcome email screen", () => {
     expect(screen.getByText("Removed Cinnamon bun.")).toBeTruthy();
   });
 
-  it("marks an unusable picture link invalid and ties the reason to it", () => {
+  it("marks an unusable picture link invalid and ties the reason to it, politely while it is typed", () => {
     show();
     const field = screen.getByLabelText("Picture · optional");
-    const region = document.getElementById("nw-hero-error")!;
-    expect(region.getAttribute("role"), "the reason's region is there before it has anything to say").toBe("status");
+    const region = document.getElementById("nw-hero-url-error");
+    expect(region, "the reason's region is there before it has anything to say").not.toBeNull();
+    expect(region!.getAttribute("role")).toBe("status");
     expect(field.getAttribute("aria-invalid")).toBeNull();
+    expect(field.getAttribute("aria-describedby")).toBe("nw-hero-help");
     fireEvent.change(field, { target: { value: "http://opendoorbakery.co.uk/a.jpg" } });
     expect(field.getAttribute("aria-invalid")).toBe("true");
-    expect(field.getAttribute("aria-describedby")?.split(" ")).toContain("nw-hero-error");
-    expect(document.getElementById("nw-hero-error")).toBe(region);
-    expect(region.textContent).toContain("It needs to start with https://");
+    expect(field.getAttribute("aria-describedby")?.split(" ")).toEqual(["nw-hero-help", "nw-hero-url-error"]);
+    expect(document.getElementById("nw-hero-url-error")).toBe(region);
+    expect(region!.textContent).toBe("That link can’t be used. It needs to start with https://");
+    // Said once, in one place: the alert under it is silent until a save.
+    expect(document.getElementById("nw-hero-url-refused")?.textContent).toBe("");
+  });
+
+  it("says an unusable link as an alert tied to its field when a save is stopped over it", async () => {
+    // STYLE-GUIDE "Results and errors": a refusal is an alert, tied to the
+    // field, and the field takes focus. The warning while typing is polite
+    // (LinkInput says why); the refused save is the alert.
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    show({
+      ...DEFAULT_WELCOME,
+      products: [{ name: "Sourdough loaf", price: null, imageUrl: null, url: null }],
+    });
+    const hero = screen.getByLabelText("Picture · optional");
+    const buy = screen.getByLabelText("Buy link");
+    fireEvent.change(hero, { target: { value: "http://opendoorbakery.co.uk/a.jpg" } });
+    fireEvent.change(buy, { target: { value: "javascript:alert(1)" } });
+    await act(async () => {
+      fireEvent.click(saveButton());
+    });
+    await act(async () => {
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(document.activeElement, "the first field stopped over").toBe(hero);
+    for (const [field, text] of [
+      [hero, "That link can’t be used. It needs to start with https://"],
+      [buy, "That link can’t be used. It needs to start with https://"],
+    ] as const) {
+      expect(field.getAttribute("aria-invalid")).toBe("true");
+      // Every live region the field points at (the picture's help text is
+      // not one): exactly the alert, holding the reason.
+      const reasons = (field.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id));
+      expect(reasons.every(Boolean), "every id it names is in the page").toBe(true);
+      const live = reasons.filter((r) => r!.getAttribute("role"));
+      expect(live.map((r) => [r!.getAttribute("role"), r!.textContent])).toEqual([["alert", text]]);
+    }
+    // Not said twice: the polite warnings gave way to the alerts.
+    expect(document.getElementById("nw-hero-url-error")?.textContent).toBe("");
+    expect(barAlert().textContent, "not in the bar").toBe("");
+
+    // The next edit is typing again: polite.
+    fireEvent.change(hero, { target: { value: "http://opendoorbakery.co.uk/b.jpg" } });
+    expect(document.getElementById("nw-hero-url-refused")?.textContent).toBe("");
+    expect(document.getElementById("nw-hero-url-error")?.textContent).toContain("can’t be used");
+  });
+
+  it("inserts no merge field that would take the message past its limit, and says so on the message", async () => {
+    // The chips write the message in code, where the box's maxLength does
+    // not reach; this went to the server and came back in the bar.
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const full = "a".repeat(WELCOME_BODY_MAX - "[First name]".length + 1);
+    show({ ...DEFAULT_WELCOME, body: full });
+    const box = message();
+    expect(box.maxLength).toBe(WELCOME_BODY_MAX);
+    const region = document.getElementById("nw-body-error")!;
+    expect(region.getAttribute("role")).toBe("alert");
+    box.setSelectionRange(full.length, full.length);
+    const chip = screen.getByRole("button", { name: "+ Their first name" });
+    chip.focus();
+    await act(async () => {
+      fireEvent.click(chip);
+    });
+    await act(async () => {
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+    });
+    expect(box.value, "nothing inserted").toBe(full);
+    expect(box.getAttribute("aria-invalid")).toBe("true");
+    expect(box.getAttribute("aria-describedby")).toBe("nw-body-error");
+    expect(region.textContent).toBe("There’s no room for that. The message can be 5,000 characters at most.");
+    expect(document.activeElement, "the message takes focus, as on a refused save").toBe(box);
+    expect(barAlert().textContent, "not in the bar").toBe("");
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Pressed again, it is a new message, so it is said again.
+    const first = region.firstElementChild;
+    await act(async () => {
+      fireEvent.click(chip);
+    });
+    expect(region.firstElementChild?.textContent).toBe(first?.textContent);
+    expect(region.firstElementChild).not.toBe(first);
+
+    // Making room clears it, and a merge field that fits exactly goes in.
+    const roomy = full.slice(1);
+    fireEvent.change(box, { target: { value: roomy } });
+    expect(box.getAttribute("aria-invalid")).toBeNull();
+    expect(region.textContent).toBe("");
+    box.setSelectionRange(roomy.length, roomy.length);
+    fireEvent.click(chip);
+    expect(box.value).toBe(`${roomy}[First name]`);
+    expect(box.value.length).toBe(WELCOME_BODY_MAX);
+  });
+
+  it("previews only the product links the email could carry", () => {
+    // The preview runs the send path's re-check (sanitiseStoredProducts),
+    // as the hero picture runs safeImageUrl: a link no send would carry is
+    // drawn as none, never drawn as typed.
+    show({
+      ...DEFAULT_WELCOME,
+      products: [{ name: "Sourdough loaf", price: "£4.20", imageUrl: null, url: null }],
+    });
+    fireEvent.change(screen.getByLabelText("Photo link"), { target: { value: "http://shop.example/loaf.jpg" } });
+    fireEvent.change(screen.getByLabelText("Buy link"), { target: { value: "javascript:alert(1)" } });
+    const unusable = preview().getAttribute("srcdoc") ?? "";
+    expect(unusable).toContain("Sourdough loaf");
+    expect(unusable).not.toContain("javascript:");
+    expect(unusable).not.toContain("http://shop.example/loaf.jpg");
+
+    fireEvent.change(screen.getByLabelText("Photo link"), { target: { value: "https://shop.example/loaf.jpg" } });
+    fireEvent.change(screen.getByLabelText("Buy link"), { target: { value: "https://shop.example/loaf" } });
+    const usable = preview().getAttribute("srcdoc") ?? "";
+    expect(usable).toContain('src="https://shop.example/loaf.jpg"');
+    expect(usable).toContain('href="https://shop.example/loaf"');
   });
 
   it("does not show a refused switch as on", async () => {

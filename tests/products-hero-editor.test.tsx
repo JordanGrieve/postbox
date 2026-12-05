@@ -94,50 +94,81 @@ describe("what the product editor says", () => {
     expect(said().textContent).toBe("");
   });
 
-  it("says nothing and moves nothing when the parent declines the removal", () => {
+  /*
+    ── EACH OF THESE MUST REACH THE CHECK (5 Dec 2026) ──
+    The editor looks at a change only when the parent draws DIFFERENT rows
+    from the ones it was asked of. A test whose parent declines and then
+    draws the same array again never gets that far, so it stayed green with
+    the check replaced by `() => true` (second review of #77). So each one
+    below ends with new rows that are not the change, and the rows keep an
+    id the change would have sent focus to, so the focus half can fail too.
+  */
+  it("says nothing and moves nothing when the parent declines the removal, whatever it draws next", () => {
     const start = [row(1, "Sourdough loaf"), row(2, "Rye")];
     const { rerender } = render(<Parent start={start} decline />);
     const remove = screen.getByRole("button", { name: "Remove product 1" });
     remove.focus();
     fireEvent.click(remove);
-    // The next render for any reason (a letter typed elsewhere) is when the
-    // editor looks again, with the row that was meant to go still there.
-    rerender(<Parent start={start} decline />);
+    // Declined. Then the parent takes edits again, and the next is a price
+    // typed into the Rye: new rows, both still there, and not the removal.
+    rerender(<Parent start={start} decline={false} />);
+    fireEvent.change(screen.getAllByLabelText("Price")[1]!, { target: { value: "£3.80" } });
+    expect((screen.getAllByLabelText("Price")[1] as HTMLInputElement).value, "the parent took the edit").toBe("£3.80");
     expect(said().textContent).toBe("");
+    // The removal would have sent focus to the Rye's Name, which is there.
+    expect(document.getElementById("nl-p-name-2")).not.toBeNull();
     expect(document.activeElement).toBe(remove);
     expect(screen.getAllByRole("group").length).toBe(2);
   });
 
-  it("says nothing and moves nothing when the parent declines an Add", () => {
+  it("says nothing and moves nothing when the parent declines an Add, whatever it draws next", () => {
     // Eleven, so an Add that landed would say the limit had been reached.
+    // Its focus would go to the new row, which never existed, so here the
+    // words are what would give a bypassed check away.
     const start = Array.from({ length: MAX_PRODUCTS - 1 }, (_, i) => row(i + 1, `Loaf ${i + 1}`));
     const { rerender } = render(<Parent start={start} decline />);
     const add = screen.getByRole("button", { name: "Add a product" });
     add.focus();
     fireEvent.click(add);
-    rerender(<Parent start={start} decline />);
+    rerender(<Parent start={start} decline={false} />);
+    fireEvent.change(screen.getAllByLabelText("Price")[0]!, { target: { value: "£3.80" } });
+    expect((screen.getAllByLabelText("Price")[0] as HTMLInputElement).value, "the parent took the edit").toBe("£3.80");
     expect(said().textContent).toBe("");
     expect(document.activeElement).toBe(add);
   });
 
-  it("says nothing when different rows arrive instead of the change, as when a kept draft is put back", () => {
-    const props = {
-      heroImageUrl: "",
-      heroImageAlt: "",
-      disabled: false,
-      showHero: false,
-      onChange: () => {},
-      newProduct: () => blankDraftProduct(99),
-    };
-    const { rerender } = render(<ProductsHeroEditor {...props} products={[row(1, "Loaf"), row(2, "Rye")]} />);
+  const unheld = {
+    heroImageUrl: "",
+    heroImageAlt: "",
+    disabled: false,
+    showHero: false,
+    onChange: () => {},
+    newProduct: () => blankDraftProduct(99),
+  };
+
+  it("says nothing when a kept draft one product shorter is put back instead of a removal", () => {
+    // The composer's path (review of #77): Remove is pressed while kept
+    // changes are still being looked for, the composer declines it, and the
+    // kept draft it then puts back has one product fewer, every row under
+    // a new id. One fewer, and the removed id gone: the check that counted
+    // that as the removal said "Removed Loaf." for a click that did nothing.
+    const { rerender } = render(<ProductsHeroEditor {...unheld} products={[row(1, "Loaf"), row(2, "Rye"), row(3, "Bun")]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Remove product 1" }));
+    rerender(<ProductsHeroEditor {...unheld} products={[row(7, "Rye"), row(8, "Bun")]} />);
+    expect(said().textContent).toBe("");
+  });
+
+  it("moves nothing when rows one shorter arrive that share an id with the removal's, but are not it", () => {
+    // As above, with the Rye keeping id 2, so the Name the removal would
+    // focus is on the page: focus that went there would be seen.
+    const { rerender } = render(<ProductsHeroEditor {...unheld} products={[row(1, "Loaf"), row(2, "Rye"), row(3, "Bun")]} />);
     const remove = screen.getByRole("button", { name: "Remove product 1" });
     remove.focus();
     fireEvent.click(remove);
-    // The same two products, put back with new ids: not a removal.
-    rerender(<ProductsHeroEditor {...props} products={[row(7, "Loaf"), row(8, "Rye")]} />);
+    rerender(<ProductsHeroEditor {...unheld} products={[row(2, "Rye"), row(9, "Bun")]} />);
+    const target = document.getElementById("nl-p-name-2");
+    expect(target, "the field a removal would focus").not.toBeNull();
+    expect(document.activeElement).not.toBe(target);
     expect(said().textContent).toBe("");
-    // The rows were redrawn under new keys, so the button itself is gone;
-    // what matters is that focus was not sent into a row as if one went.
-    expect(document.activeElement?.id ?? "").not.toMatch(/^nl-p-name-/);
   });
 });

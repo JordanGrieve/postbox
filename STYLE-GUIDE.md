@@ -249,6 +249,13 @@ the field, or the message when it is about no field. A button that is busy
 uses `aria-disabled`, not `disabled`, when it holds the focus that pressed
 it.
 
+A warning that appears while a field is still being typed in, such as a
+picture link that does not start with https://, is not a refusal yet. It
+is polite (`kind="status"`), still tied to the field, because an alert on
+the first letter would talk over every keystroke after it. When a save is
+stopped over that field, the same words move into an alert and the field
+takes focus. `components/newsletter/LinkInput.tsx` does both (5 Dec 2026).
+
 ### Confirming what cannot be undone (28 Nov 2026)
 
 An act that cannot be taken back — sending now, removing a teammate,

@@ -7,6 +7,7 @@ import {
   NO_BRAND,
   renderCampaign,
   safeImageUrl,
+  sanitiseStoredProducts,
   type TemplateKey,
 } from "@/lib/newsletter";
 
@@ -100,9 +101,14 @@ export default function WelcomePreview({
   // A link that cannot be used counts as none: the form already says why
   // under the box, and the email would go without it.
   const ownHero = safeImageUrl(heroImageUrl);
-  // The same for products: a row with no name is skipped on save, so it is
-  // not drawn, and until one has a name the email goes without products.
-  const named = useMemo(() => products.filter((p) => p.name.trim()), [products]);
+  // The same for products, through the send path's own re-check
+  // (sanitiseStoredProducts): a row with no name is skipped, so it is not
+  // drawn, and until one has a name the email goes without products; an
+  // unusable photo or buy link is drawn as none, and names and prices are
+  // trimmed and capped as they are sent. It handed the renderer the rows as
+  // typed until 5 Dec 2026, so a javascript: buy link or an http photo that
+  // no send could carry was drawn here (review of #77).
+  const named = useMemo(() => sanitiseStoredProducts(products), [products]);
   const sampleProducts = named.length === 0;
   const rendered = useMemo(() => {
     try {

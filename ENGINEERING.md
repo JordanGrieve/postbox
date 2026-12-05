@@ -39,7 +39,8 @@ GitHub Actions.
 | `.claude/` | Project skills, the `researcher` and `reviewer` agents, and a hook that blocks shell-authored code |
 
 The `project-structure` skill says where a new file goes. Imports point one
-way: `app/` → `components/` → `lib/` → `db/`.
+way: `app/` → `components/` → `lib/` → `db/`, stylesheets included
+(`tests/import-direction.test.ts`).
 
 ### Commands
 
