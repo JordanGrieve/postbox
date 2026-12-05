@@ -18,9 +18,80 @@ const root = process.cwd();
 const read = (path: string) => readFileSync(join(root, path), "utf8");
 const major = read(".nvmrc").trim();
 
+const indent = (line: string) => line.length - line.trimStart().length;
+
+/**
+ * Every setup-node step in a workflow, as the text of the whole step.
+ *
+ * ── TO THE END OF THE STEP, NOT TO THE NEXT ONE (5 Dec 2026) ──
+ * This used to be one regex that read from the uses: line to the next "- "
+ * item. A setup-node step that was the last of its job, or of the file, had
+ * no next item, so it was never read, and a pin of 22 there passed (found by
+ * CodeRabbit on the release PR #77). A step is its own "- " line and every
+ * line indented deeper than that dash, so it ends at the next line that is
+ * not: the next step, the next job, or the end of the file.
+ */
+function setupNodeSteps(text: string): string[] {
+  const lines = text.split(/\r?\n/);
+  const steps: string[] = [];
+  lines.forEach((line, at) => {
+    if (!/^\s*(?:-\s+)?uses:\s*actions\/setup-node@/.test(line)) return;
+    // The step's "- " line: this one, or the nearest less indented above it.
+    let start = at;
+    while (start >= 0 && !(/^\s*-\s/.test(lines[start]!) && (start === at || indent(lines[start]!) < indent(line)))) {
+      start -= 1;
+    }
+    expect(start, `setup-node on line ${at + 1} is not inside a list of steps`).toBeGreaterThanOrEqual(0);
+    const dash = indent(lines[start]!);
+    let end = start + 1;
+    while (end < lines.length) {
+      const next = lines[end]!;
+      const blank = next.trim() === "" || next.trim().startsWith("#");
+      if (!blank && indent(next) <= dash) break;
+      end += 1;
+    }
+    steps.push(lines.slice(start, end).join("\n"));
+  });
+  return steps;
+}
+
 describe("the Node major", () => {
   it("is a bare major in .nvmrc", () => {
     expect(major).toMatch(/^\d+$/);
+  });
+
+  it("reads a setup-node step to its end, wherever it falls", () => {
+    // The guard below is only as good as this. The cases are the ones the
+    // old regex could not see: the last step of a job, and of the file.
+    const lastOfFile = [
+      "jobs:",
+      "  a:",
+      "    steps:",
+      "      - uses: actions/checkout@v4",
+      "      - uses: actions/setup-node@v4",
+      "        with:",
+      "          node-version: 22",
+    ].join("\n");
+    const lastOfJob = [
+      "jobs:",
+      "  a:",
+      "    steps:",
+      "      - name: Node",
+      "        uses: actions/setup-node@v4",
+      "        with:",
+      "          # a comment, then the pin",
+      "          node-version: 22",
+      "  b:",
+      "    steps:",
+      "      - run: echo next job",
+    ].join("\n");
+    const [file] = setupNodeSteps(lastOfFile);
+    expect(file).toMatch(/node-version: 22/);
+    const job = setupNodeSteps(lastOfJob);
+    expect(job).toHaveLength(1);
+    expect(job[0]).toMatch(/^ {6}- name: Node/);
+    expect(job[0]).toMatch(/node-version: 22/);
+    expect(job[0]).not.toContain("next job");
   });
 
   it("is what every workflow's setup-node reads, never a number of its own", () => {
@@ -28,13 +99,10 @@ describe("the Node major", () => {
     const files = readdirSync(dir).filter((f) => /\.ya?ml$/.test(f));
     let steps = 0;
     for (const file of files) {
-      const text = readFileSync(join(dir, file), "utf8");
-      // Each setup-node step and the `with:` block under it.
-      for (const m of text.matchAll(/uses: actions\/setup-node@[^\n]*\n((?:\s+[^\n]*\n)*?)\s+- /g)) {
+      for (const step of setupNodeSteps(readFileSync(join(dir, file), "utf8"))) {
         steps += 1;
-        const block = m[1]!;
-        expect(block, `${file}: setup-node pins its own version`).not.toMatch(/^\s*node-version:/m);
-        expect(block, `${file}: setup-node does not read .nvmrc`).toMatch(
+        expect(step, `${file}: setup-node pins its own version`).not.toMatch(/^\s*node-version:/m);
+        expect(step, `${file}: setup-node does not read .nvmrc`).toMatch(
           /^\s*node-version-file: \.nvmrc\s*$/m,
         );
       }
