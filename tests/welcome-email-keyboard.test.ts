@@ -674,10 +674,10 @@ describe("the welcome email screen, measured in Chrome", () => {
       In production settings.css loaded after newsletter.css, and a
       one-class rule there beat .nw-warn's margin: the warning sat against
       the switch (Jordan's phone, 4 Dec 2026). Which sheet comes last
-      depends on the way in: the page's imports put settings.css last, its
-      loading skeleton's and /settings put newsletter.css last. The harness
-      imports as the page does; adding each sheet again at the end puts it
-      last, so both orders are measured.
+      depends on the way in, and it has changed before (the page's imports
+      put settings.css last until 5 Dec 2026, when the editor's rules got
+      their own sheet). The harness imports as the page does; adding each
+      sheet again at the end puts it last, so both orders are measured.
     */
     for (const width of [375, 1280]) {
       const { page } = await open("?noaddress=1", { width, height: 900 });
