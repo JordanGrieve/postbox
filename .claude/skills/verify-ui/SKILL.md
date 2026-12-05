@@ -57,6 +57,10 @@ Then repeat with `?theme=dark`, and with `agent-browser set viewport 1280 900`.
   the wrong palette.
 - **Run `__selftest()` first.** Trust a clean result only when every self-test
   fired. Probes have been found that could not report anything.
+- **At 44px read `failing`, `exemptButSmall` and `unreachable`.** AAA has no
+  spacing exception, so both lists are failures; and a control counted
+  unreachable was never measured, so on a screen with nothing hidden it
+  should be 0. Only `inline` (a link in a sentence) is exempt.
 - **Wrap each eval in an IIFE.** Successive evals share one page, and a second
   top-level `const` throws.
 - Also run `__names()`, `__headings()` (one h1), `__structure()`,
