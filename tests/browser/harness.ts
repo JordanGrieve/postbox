@@ -12,12 +12,12 @@
   the machine: GitHub's ubuntu runners have one, and so does every laptop
   this is run on. CHROME_PATH overrides the search.
 */
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { extname, join, normalize, sep } from "node:path";
-import puppeteer, { type Browser, type Page, type SerializedAXNode } from "puppeteer-core";
+import { extname, isAbsolute, join, relative, sep } from "node:path";
+import puppeteer, { type Browser, type LaunchOptions, type Page, type SerializedAXNode } from "puppeteer-core";
 import { build } from "vite";
 
 const ROOT = process.cwd();
@@ -85,10 +85,48 @@ export async function serveHarness(name: string): Promise<Served> {
     },
   });
 
+  const served = await serveDir(dir);
+  return {
+    url: served.url,
+    close: async () => {
+      await served.close();
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+/**
+ * The file a request path names inside `dir`, or null when it names
+ * something outside it. "/" is index.html.
+ *
+ * ── INSIDE MEANS INSIDE, NOT "STARTS WITH" (5 Dec 2026) ──
+ * This checked `file.startsWith(dir)`. With no separator after it, a sibling
+ * whose name merely begins with the folder's passed: served from
+ * /tmp/postbox-welcome-email-ab, a request for /..%2Fpostbox-welcome-email-abc%2Fx
+ * decodes to ../postbox-welcome-email-abc/x and was served (the URL parser
+ * folds a plain "/../" away, but not one with its slash encoded). The
+ * question is asked with path.relative now, which answers in whole path
+ * segments. tests/browser-harness-serve.test.ts sends exactly that request.
+ */
+export function resolveInside(dir: string, pathname: string): string | null {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    return null;
+  }
+  const file = join(dir, decoded);
+  const rel = relative(dir, file);
+  if (rel === "") return join(dir, "index.html");
+  if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null;
+  return file;
+}
+
+/** Serves the files in `dir` on 127.0.0.1, and nothing outside it. */
+export async function serveDir(dir: string): Promise<{ url: string; close(): Promise<void> }> {
   const server = createServer((req, res) => {
-    const path = normalize(join(dir, decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname)));
-    const file = path === normalize(dir + sep) ? join(dir, "index.html") : path;
-    if (!file.startsWith(dir) || !existsSync(file)) {
+    const file = resolveInside(dir, new URL(req.url ?? "/", "http://x").pathname);
+    if (file === null || !existsSync(file) || !statSync(file).isFile()) {
       res.writeHead(404).end();
       return;
     }
@@ -99,22 +137,73 @@ export async function serveHarness(name: string): Promise<Served> {
   const { port } = server.address() as AddressInfo;
   return {
     url: `http://127.0.0.1:${port}/`,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.close(() => resolve());
-        rmSync(dir, { recursive: true, force: true });
-      }),
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }
 
-export function launchChrome(): Promise<Browser> {
-  return puppeteer.launch({
-    executablePath: chromePath(),
-    headless: true,
-    // A CI runner's kernel may refuse the sandbox's user namespaces; the
-    // only page this browser opens is the harness, from 127.0.0.1.
-    args: ["--no-sandbox"],
+/*
+  ── NOTHING BUT 127.0.0.1 (5 Dec 2026) ──
+  The look picker and the email preview show sample products whose photos
+  are on images.unsplash.com (lib/campaign-templates.ts), so every test
+  here fetched six pictures from a third party: slower, flaky when that
+  host is, and a request out of CI that nobody asked for. Now the browser
+  cannot resolve any host but 127.0.0.1, and newPage() answers the photo
+  requests itself with a picture of the size each one asks for (the URLs
+  carry w and h), so the cards and the preview lay out as they do with
+  the real photo. A page opened any other way gets broken images, not the
+  network; the photo test in tests/welcome-email-keyboard.test.ts reads
+  every request a page made.
+*/
+export const PHOTO_HOST = "images.unsplash.com";
+const ONLY_LOCAL = "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1";
+
+/** A flat picture with the width and height the photo URL asks for. */
+export function standInPhoto(url: URL): string {
+  const side = (key: string) => Math.min(2400, Math.max(1, Math.round(Number(url.searchParams.get(key)) || 160)));
+  const w = side("w");
+  const h = side("h");
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="#a99883"/></svg>`;
+}
+
+/** A page whose sample photos come from here, not from the photo host. */
+export async function newPage(browser: Browser): Promise<Page> {
+  const page = await browser.newPage();
+  await page.setRequestInterception(true);
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    const answered =
+      url.hostname === PHOTO_HOST
+        ? request.respond({ status: 200, contentType: "image/svg+xml", body: standInPhoto(url) })
+        : request.continue();
+    // A request still in flight when its page closes cannot be answered;
+    // anything else is a real failure, left to surface.
+    answered.catch((e: unknown) => {
+      if (!page.isClosed()) throw e;
+    });
   });
+  return page;
+}
+
+/*
+  ── THE SANDBOX STAYS ON WHERE CHROME HAS ONE (5 Dec 2026) ──
+  This always passed --no-sandbox, for a CI runner that might refuse the
+  sandbox. Chrome launches sandboxed on Windows and macOS, and a packaged
+  Chrome on Linux brings a setuid helper for it. Where a Linux kernel
+  restricts unprivileged user namespaces (Ubuntu 23.10 on, through
+  AppArmor) and Chrome has no other way, it exits saying "No usable
+  sandbox", and only then is it started again without one, with a warning
+  in the log so the run says which it was. The pages it opens are the
+  harness's, from 127.0.0.1, and it can reach nothing else.
+*/
+export async function launchChrome(): Promise<Browser> {
+  const options: LaunchOptions = { executablePath: chromePath(), headless: true, args: [ONLY_LOCAL] };
+  try {
+    return await puppeteer.launch(options);
+  } catch (e) {
+    if (process.platform !== "linux" || !String(e).includes("No usable sandbox")) throw e;
+    console.warn("[browser-harness] Chrome has no usable sandbox on this Linux host; starting it with --no-sandbox.");
+    return puppeteer.launch({ ...options, args: [ONLY_LOCAL, "--no-sandbox"] });
+  }
 }
 
 /** What has focus, as the DOM and as the accessibility tree see it. */

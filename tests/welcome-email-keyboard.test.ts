@@ -21,9 +21,9 @@
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { AxeResults, RunOptions } from "axe-core";
-import type { Browser, KeyInput, Page } from "puppeteer-core";
+import type { Browser, HTTPRequest, KeyInput, Page } from "puppeteer-core";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { focused, launchChrome, serveHarness, type Focused, type Served } from "./browser/harness";
+import { focused, launchChrome, newPage, PHOTO_HOST, serveHarness, type Focused, type Served } from "./browser/harness";
 
 const AXE = join(process.cwd(), "node_modules/axe-core/axe.min.js");
 const PROBES = join(process.cwd(), "tests/audit-probes.js");
@@ -51,7 +51,9 @@ afterEach(async () => {
   await Promise.all(pages.splice(0).map((p) => p.close()));
 });
 
-type Opened = { page: Page; errors: string[] };
+/** Every request the page and its frames made, and how each ended. */
+type Fetched = { url: URL; frame: string; status: number | null; type: string | null; failed: string | null };
+type Opened = { page: Page; errors: string[]; fetched: Fetched[] };
 type Theme = "light" | "dark";
 
 /**
@@ -61,17 +63,30 @@ type Theme = "light" | "dark";
  * theme" is not a theme).
  */
 async function open(query = "", viewport = { width: 1280, height: 900 }, theme: Theme = "light"): Promise<Opened> {
-  const page = await browser!.newPage();
+  const page = await newPage(browser!);
   pages.push(page);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(String(e)));
+  const fetched: Fetched[] = [];
+  const ended = (failed: string | null) => (request: HTTPRequest) => {
+    const response = request.response();
+    fetched.push({
+      url: new URL(request.url()),
+      frame: request.frame()?.url() ?? "",
+      status: response?.status() ?? null,
+      type: response?.headers()["content-type"] ?? null,
+      failed: failed ?? request.failure()?.errorText ?? null,
+    });
+  };
+  page.on("requestfinished", ended(null));
+  page.on("requestfailed", ended("failed"));
   await page.setViewport(viewport);
   const params = new URLSearchParams(query);
   params.set("theme", theme);
   await page.goto(`${served!.url}?${params}`, { waitUntil: "load" });
   await page.waitForSelector("h1");
   expect(await page.evaluate(() => document.documentElement.dataset.theme), "the theme was applied").toBe(theme);
-  return { page, errors };
+  return { page, errors, fetched };
 }
 
 /* ── One key at a time ── */
@@ -615,6 +630,44 @@ describe("the welcome email screen, measured in Chrome", () => {
     },
     60_000,
   );
+
+  it("draws the sample products' photos from the harness, and asks no other host for anything", async () => {
+    /*
+      The look cards and the preview show sample products whose photos are
+      on a third-party host. tests/browser/harness.ts answers those requests
+      with a stand-in of the size each URL asks for, and the browser can
+      resolve nothing but 127.0.0.1, so a test never depends on that host
+      (5 Dec 2026). This reads every request the page and its preview frame
+      made, and the pictures the preview decoded.
+    */
+    const { page, fetched } = await open();
+    await page.waitForNetworkIdle({ idleTime: 250, timeout: 10_000 });
+    const photos = fetched.filter((f) => f.url.hostname === PHOTO_HOST);
+    expect(photos.filter((f) => f.frame.startsWith(served!.url)).length, "photos in the look cards").toBeGreaterThan(0);
+    expect(photos.filter((f) => f.frame === "about:srcdoc").length, "photos in the preview").toBeGreaterThan(0);
+    expect(
+      photos.filter((f) => f.status !== 200 || f.type !== "image/svg+xml" || f.failed).map((f) => `${f.url} ${f.status} ${f.type} ${f.failed}`),
+      "photos not answered by the harness",
+    ).toEqual([]);
+    expect(
+      fetched.filter((f) => f.failed || (f.url.hostname !== "127.0.0.1" && f.url.hostname !== PHOTO_HOST)).map((f) => `${f.url} ${f.failed}`),
+      "requests that failed or went to another host",
+    ).toEqual([]);
+
+    // Decoded at the size each asked for, so the preview lays out as it does
+    // with the real photos.
+    const preview = page.frames().find((f) => f.url() === "about:srcdoc");
+    expect(preview, "the preview frame").toBeDefined();
+    const drawn = await preview!.evaluate(() =>
+      [...document.images].map((i) => ({ src: i.src, w: i.naturalWidth, h: i.naturalHeight })),
+    );
+    expect(drawn.length, "pictures in the preview").toBeGreaterThan(0);
+    const wrong = drawn.filter((d) => {
+      const asked = new URL(d.src).searchParams;
+      return d.w !== Number(asked.get("w")) || d.h !== Number(asked.get("h"));
+    });
+    expect(wrong, "pictures not drawn at the size they asked for").toEqual([]);
+  }, 60_000);
 
   it("keeps a gap above the no-address warning whichever stylesheet loaded last", async () => {
     /*
