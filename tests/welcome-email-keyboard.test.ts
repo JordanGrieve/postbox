@@ -455,6 +455,39 @@ describe("the welcome email screen, by keyboard, in Chrome", () => {
 describe("the welcome email screen, measured in Chrome", () => {
   const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "wcag2aaa", "best-practice"];
 
+  /*
+    ── THE PROBES, AND PROOF THEY CAN SEE (5 Dec 2026) ──
+    These read the probes' results through `?? []`, so a probe that renamed
+    a key or stopped measuring came back as "nothing wrong" and the test
+    stayed green. Now __selftest() runs first on the page being measured
+    and every one of its detections must fire (AGENTS.md: __selftest()
+    before believing a clean result), and each result is read as the shape
+    the probe returns, with no default, so a missing key fails as itself.
+  */
+  type Probes = {
+    __selftest(): Record<string, boolean | string>;
+    __overflow(): { doc: number; vw: number; clipped: string[]; loose: string[] };
+    __targets(min: number): {
+      total: number;
+      unreachable: number;
+      inline: { cls: string; text: string }[];
+      failing: { cls: string; w: number; h: number }[];
+      exemptButSmall: { cls: string; w: number; h: number }[];
+    };
+  };
+
+  async function probes(page: Page) {
+    await page.addScriptTag({ path: PROBES });
+    const selftest = await page.evaluate(() => (window as unknown as Probes).__selftest());
+    // Twenty-six cases on 5 Dec 2026; fewer means one was dropped.
+    expect(Object.keys(selftest).length, "the self-test's cases").toBeGreaterThanOrEqual(26);
+    // sawOverflow is a verdict rather than a boolean, because a probe placed
+    // inside a scroller is rightly not reported. Here it is placed on <body>,
+    // which does not scroll, so anything but "reported" is a broken probe.
+    const blind = Object.entries(selftest).filter(([k, v]) => v !== (k === "sawOverflow" ? "reported" : true));
+    expect(blind, "self-test cases that did not fire").toEqual([]);
+  }
+
   async function axe(page: Page) {
     await page.addScriptTag({ path: AXE });
     const options: RunOptions = {
@@ -529,48 +562,59 @@ describe("the welcome email screen, measured in Chrome", () => {
     ["320px", "dark", { width: 320, height: 800 }],
     ["200% zoom of a 1280px window", "light", { width: 640, height: 450, deviceScaleFactor: 2 }],
     ["200% zoom of a 1280px window", "dark", { width: 640, height: 450, deviceScaleFactor: 2 }],
-  ] satisfies [string, Theme, object][])(
+  ] satisfies [string, Theme, { width: number; height: number; deviceScaleFactor?: number }][])(
     "reflows at %s in %s with nothing cut off or scrolling sideways",
     async (_label, theme, viewport) => {
       const { page } = await open("", viewport, theme);
       // A product row too: its Remove button and fields are this screen's.
       await focusButton(page, "Add a product");
       await press(page, "Enter");
-      await page.addScriptTag({ path: PROBES });
+      await probes(page);
       const sideways = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(sideways).toBe(0);
-      const overflow = await page.evaluate(() => {
-        const o = (window as unknown as { __overflow(): { clipped?: unknown[]; loose?: unknown[] } }).__overflow();
-        return [...(o.clipped ?? []), ...(o.loose ?? [])];
-      });
-      expect(overflow).toEqual([]);
+      const o = await page.evaluate(() => (window as unknown as Probes).__overflow());
+      expect(o.vw, "the width the probe measured against").toBe(viewport.width);
+      expect(o.clipped, "cut off").toEqual([]);
+      expect(o.loose, "past the edge").toEqual([]);
     },
     60_000,
   );
 
-  it("has no failing target at 44px, at 375 and 1280, with a product row", async () => {
-    /*
-      `failing` only. At 44px AAA allows no spacing exception, so the
-      probe's `exemptButSmall` should be read too, but with a product row
-      at 375px it lists the preview's two segments, which are 38px tall
-      inside a 44px hit area and hit on all nine points when tested by
-      hand: the probe's stored positions go stale when it scrolls the page
-      column. That is a probe bug to fix in audit-probes.js with a
-      self-test, not here. Every control on this screen is 44px by design.
-    */
-    for (const width of [375, 1280]) {
-      const { page } = await open("", { width, height: 900 });
-      await focusButton(page, "Add a product");
-      await press(page, "Enter");
-      await page.addScriptTag({ path: PROBES });
-      const measured = await page.evaluate(() => {
-        const t = (window as unknown as { __targets(min: number): { failing?: unknown[] } }).__targets(44);
-        return { failing: t.failing ?? [], counted: document.querySelectorAll("button, input, a, textarea").length };
-      });
-      expect(measured.counted, "controls on the page").toBeGreaterThan(15);
-      expect(measured.failing, `${width}px`).toEqual([]);
-    }
-  }, 60_000);
+  it.each(["light", "dark"] satisfies Theme[])(
+    "has no target under 44px in %s, at 375 and 1280, with a product row",
+    async (theme) => {
+      /*
+        Both lists. At 44px (2.5.5, AAA) there is no spacing exception, so a
+        small control in `exemptButSmall`, which AA's exception would let
+        through, fails here exactly as one in `failing` does. The one
+        exemption 2.5.5 keeps, a link in a sentence, is reported in `inline`
+        and not failed on (STYLE-GUIDE.md §4); this screen has none today.
+
+        Until 5 Dec 2026 this read `failing` alone, because at 375px the
+        preview's two segments (38px drawn, 44px with their ::after) came
+        back in `exemptButSmall`. That was the probe, three ways: it tested
+        a control where it stood, so a foot against the sticky save bar was
+        "small"; it called one wholly under the bar "unreachable" and never
+        measured it, which is where this test's own keyboard path leaves
+        the segments; and it put back the window rather than the page
+        column it had scrolled. All three are fixed in audit-probes.js, and
+        __selftest covers each. Nothing on this screen is out of reach, so
+        `unreachable` must be 0: a control the probe skips is not measured.
+      */
+      for (const width of [375, 1280]) {
+        const { page } = await open("", { width, height: 900 }, theme);
+        await focusButton(page, "Add a product");
+        await press(page, "Enter");
+        await probes(page);
+        const t = await page.evaluate(() => (window as unknown as Probes).__targets(44));
+        expect(t.total, `${width}px: controls the probe found`).toBeGreaterThan(15);
+        expect(t.unreachable, `${width}px: controls the probe could not reach, so did not measure`).toBe(0);
+        expect(t.failing, `${width}px: small and crowded`).toEqual([]);
+        expect(t.exemptButSmall, `${width}px: small, spaced (no exception at 44px)`).toEqual([]);
+      }
+    },
+    60_000,
+  );
 
   it("keeps a gap above the no-address warning whichever stylesheet loaded last", async () => {
     /*
