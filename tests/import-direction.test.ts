@@ -19,8 +19,9 @@ import { describe, expect, it } from "vitest";
  * route's loading.tsx imports it too. Moving it beside them would take this
  * list to nothing; until then, the list may only shrink.
  *
- * Every spelling is read: a relative path, `@/app/…`, a bare side-effect
- * import, `export … from` and a dynamic import().
+ * Every TypeScript spelling is read: a relative path, `@/app/…`, a bare
+ * side-effect import, `export … from` and a dynamic import(). Stylesheets use
+ * CSS @import and are scanned separately.
  */
 
 const ROOT = process.cwd();
@@ -36,7 +37,7 @@ const KNOWN: Record<string, string[]> = {
 function walk(dir: string): string[] {
   return readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap((e) => {
     if (e.isDirectory()) return e.name === "node_modules" ? [] : walk(join(dir, e.name));
-    return /\.(ts|tsx|js|mjs)$/.test(e.name) ? [posix(join(dir, e.name))] : [];
+    return /\.(ts|tsx|js|mjs|css)$/.test(e.name) ? [posix(join(dir, e.name))] : [];
   });
 }
 
@@ -46,6 +47,7 @@ const SPECIFIERS = [
   /^\s*export\s+[^;]*?\bfrom\s*["']([^"']+)["']/gm,
   /\bimport\(\s*["']([^"']+)["']\s*\)/g,
 ];
+const CSS_IMPORT = /^\s*@import\s+(?:url\(\s*)?["']?([^"')\s;]+)["']?\s*\)?[^;]*;/gim;
 
 /** Where a specifier lands, as a repo path, or null for a package. */
 function target(spec: string, from: string): string | null {
@@ -54,16 +56,20 @@ function target(spec: string, from: string): string | null {
   return null;
 }
 
-function upwardImports(file: string): string[] {
-  const src = readFileSync(join(ROOT, file), "utf8");
+function upwardImportsFromSource(src: string, file: string): string[] {
   const found = new Set<string>();
-  for (const re of SPECIFIERS) {
-    for (const m of src.matchAll(re)) {
-      const to = target(m[1]!, file);
-      if (to !== null && (to === "app" || to.startsWith("app/"))) found.add(to);
-    }
+  const specifiers = file.endsWith(".css")
+    ? [...src.matchAll(CSS_IMPORT)].map((m) => m[1]!)
+    : SPECIFIERS.flatMap((re) => [...src.matchAll(re)].map((m) => m[1]!));
+  for (const specifier of specifiers) {
+    const to = target(specifier, file);
+    if (to !== null && (to === "app" || to.startsWith("app/"))) found.add(to);
   }
   return [...found].sort();
+}
+
+function upwardImports(file: string): string[] {
+  return upwardImportsFromSource(readFileSync(join(ROOT, file), "utf8"), file);
 }
 
 const files = [...walk("components"), ...walk("lib")];
@@ -72,12 +78,25 @@ describe("imports point one way", () => {
   it("reads the files it is about", () => {
     expect(files.filter((f) => f.startsWith("components/")).length, "components found").toBeGreaterThan(20);
     expect(files.filter((f) => f.startsWith("lib/")).length, "lib files found").toBeGreaterThan(50);
+    expect(files.filter((f) => f.endsWith(".css")).length, "stylesheets found").toBeGreaterThan(0);
     // The resolver itself, on the spellings it has to catch.
     expect(target("../../app/newsletter.css", "components/newsletter/X.tsx")).toBe("app/newsletter.css");
     expect(target("@/app/(dashboard)/x", "lib/x.ts")).toBe("app/(dashboard)/x");
     expect(target("./products-hero-editor.css", "components/newsletter/X.tsx")).toBe(
       "components/newsletter/products-hero-editor.css",
     );
+    expect(
+      upwardImportsFromSource(
+        '@import "../../app/newsletter.css";',
+        "components/newsletter/products.css",
+      ),
+    ).toEqual(["app/newsletter.css"]);
+    expect(
+      upwardImportsFromSource(
+        '@import "./products.css";',
+        "components/newsletter/products-hero-editor.css",
+      ),
+    ).toEqual([]);
   });
 
   it("nothing in components/ or lib/ imports from app/, beyond the known breaks", () => {

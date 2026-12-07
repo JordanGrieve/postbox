@@ -35,7 +35,7 @@ function setupNodeSteps(text: string): string[] {
   const lines = text.split(/\r?\n/);
   const steps: string[] = [];
   lines.forEach((line, at) => {
-    if (!/^\s*(?:-\s+)?uses:\s*actions\/setup-node@/.test(line)) return;
+    if (!/^\s*(?:-\s+)?uses:\s*["']?actions\/setup-node@/.test(line)) return;
     // The step's "- " line: this one, or the nearest less indented above it.
     let start = at;
     while (start >= 0 && !(/^\s*-\s/.test(lines[start]!) && (start === at || indent(lines[start]!) < indent(line)))) {
@@ -85,6 +85,15 @@ describe("the Node major", () => {
       "    steps:",
       "      - run: echo next job",
     ].join("\n");
+    const quoted = [
+      "jobs:",
+      "  a:",
+      "    steps:",
+      "      - uses: \"actions/setup-node@v4\"",
+      "        with:",
+      "          node-version: 22",
+    ].join("\n");
+    const singleQuoted = quoted.replace('"actions/setup-node@v4"', "'actions/setup-node@v4'");
     const [file] = setupNodeSteps(lastOfFile);
     expect(file).toMatch(/node-version: 22/);
     const job = setupNodeSteps(lastOfJob);
@@ -92,6 +101,10 @@ describe("the Node major", () => {
     expect(job[0]).toMatch(/^ {6}- name: Node/);
     expect(job[0]).toMatch(/node-version: 22/);
     expect(job[0]).not.toContain("next job");
+    const [quotedStep] = setupNodeSteps(quoted);
+    expect(quotedStep).toMatch(/node-version: 22/);
+    const [singleQuotedStep] = setupNodeSteps(singleQuoted);
+    expect(singleQuotedStep).toMatch(/node-version: 22/);
   });
 
   it("is what every workflow's setup-node reads, never a number of its own", () => {
