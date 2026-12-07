@@ -25,6 +25,7 @@ const ws = (over: Partial<WorkspaceBilling> = {}): WorkspaceBilling => ({
   plan: "trial",
   trialStartedAt: NOW,
   stripeSubscriptionId: null,
+  subscriptionStatus: null,
   currentPeriodEnd: null,
   ...over,
 });
@@ -47,7 +48,7 @@ describe("customer enquiries are never dropped for a billing reason", () => {
     }),
     ws({ plan: "business" }),
     // Paused at Stripe (5 Dec 2026).
-    ws({ plan: "trial", stripeSubscriptionId: "sub_1" }),
+    ws({ plan: "trial", stripeSubscriptionId: "sub_1", subscriptionStatus: "paused" }),
   ];
 
   it.each(everyState.map((w, i) => [i, w]))(
@@ -154,7 +155,12 @@ describe("paid plans", () => {
     // that started yesterday would otherwise hand back trial sending to
     // somebody who paid and then paused.
     const e = entitlement(
-      ws({ plan: "trial", trialStartedAt: NOW, stripeSubscriptionId: "sub_1" }),
+      ws({
+        plan: "trial",
+        trialStartedAt: NOW,
+        stripeSubscriptionId: "sub_1",
+        subscriptionStatus: "paused",
+      }),
       noUsage,
       NOW,
     );
@@ -163,6 +169,23 @@ describe("paid plans", () => {
     expect(e.onTrial).toBe(false);
     expect(e.comped).toBe(false);
     expect(trialNotice(e)?.tone).toBe("block");
+  });
+
+  it("does not describe an active subscription with an unknown price as paused", () => {
+    const e = entitlement(
+      ws({
+        plan: "trial",
+        stripeSubscriptionId: "sub_1",
+        subscriptionStatus: "active",
+      }),
+      noUsage,
+      NOW,
+    );
+    expect(e.maySendCampaigns).toBe(false);
+    expect(e.blockedReason).toBe("subscription_unmapped");
+    expect(describeBlock("subscription_unmapped")).toMatch(/match your subscription to a plan/i);
+    expect(describeBlock("subscription_unmapped")).not.toMatch(/subscription is (active|paused)/i);
+    expect(describeBlock("subscription_unmapped")).not.toMatch(/subscription is paused/i);
   });
 
   it("refuses newsletters on a plan that does not include them", () => {
@@ -223,6 +246,7 @@ describe("what the account holder is told", () => {
       "trial_subscriber_limit",
       "subscription_lapsed",
       "subscription_paused",
+      "subscription_unmapped",
       "plan_excludes_newsletters",
     ];
     for (const r of reasons) {

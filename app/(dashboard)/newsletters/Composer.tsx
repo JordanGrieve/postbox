@@ -493,17 +493,18 @@ export default function Composer({
           ? { kind: "ready", data: counted.result.data }
           : { kind: "error", message: counted.result.message };
 
-  function patch(next: Partial<Draft>) {
+  function patch(next: Partial<Draft>): boolean {
     // Every edit comes through here. None is taken while kept changes are
     // still to be looked for: the restore would put them over it
     // (lib/use-local-draft.ts). Ignored rather than disabling the fields,
     // which would take the keyboard focus away for that render.
-    if (local.checking) return;
+    if (local.checking) return false;
     setDraft((d) => ({ ...d, ...next }));
     setDirty(true);
     setSaved(false);
     setQueue({ kind: "idle" });
     setSchedule({ kind: "idle" });
+    return true;
   }
 
   /**

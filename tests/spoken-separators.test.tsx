@@ -197,7 +197,7 @@ describe("the product editor reads with its spaces", () => {
           products={[blankDraftProduct(1), blankDraftProduct(2)]}
           disabled={false}
           showHero={false}
-          onChange={() => {}}
+          onChange={() => true}
           newProduct={() => blankDraftProduct(3)}
         />,
       ),

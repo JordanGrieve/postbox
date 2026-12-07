@@ -58,12 +58,15 @@ export type BlockedReason =
   | "trial_subscriber_limit"
   | "subscription_lapsed"
   | "subscription_paused"
+  | "subscription_unmapped"
   | "plan_excludes_newsletters";
 
 export type WorkspaceBilling = {
   plan: PlanState;
   trialStartedAt: Date;
   stripeSubscriptionId: string | null;
+  /** Latest Stripe status, retained even when its price cannot be mapped. */
+  subscriptionStatus: string | null;
   /** End of the period actually paid for. Null when there is no subscription. */
   currentPeriodEnd: Date | null;
 };
@@ -148,23 +151,21 @@ export function entitlement(
 
   /*
     ── A PAUSED SUBSCRIPTION (5 Dec 2026) ──
-    The Stripe webhook puts a paused subscription's workspace back on 'trial'
-    and KEEPS the subscription id, because the subscription is still theirs
-    and can resume (app/api/webhooks/stripe/route.ts says why). Nothing else
-    writes that pair: an ending clears the id, and the console's comp and
-    return-to-trial refuse while one is held. So 'trial' with a subscription
-    held means paused, and it is judged before the trial window: a customer
-    who paid in the first week of their trial and paused in the second does
-    not get the rest of the trial's sending back.
+    A paused subscription returns to 'trial' and keeps its id and status so
+    sending stays blocked while it can still resume. An active subscription
+    with an unmapped price also stays on 'trial' and keeps its id, but must not
+    be described as paused: a later recognized subscription event can reconcile
+    it without granting access to an unknown price.
   */
   if (workspace.plan === "trial" && workspace.stripeSubscriptionId !== null) {
+    const paused = workspace.subscriptionStatus === "paused";
     return {
       ...base,
       onTrial: false,
       comped: false,
       maySendCampaigns: false,
       daysLeft: null,
-      blockedReason: "subscription_paused",
+      blockedReason: paused ? "subscription_paused" : "subscription_unmapped",
     };
   }
 
@@ -242,6 +243,8 @@ export function describeBlock(reason: BlockedReason): string {
       return "We could not renew your subscription, so newsletter sending is paused. Your inbox is working normally and nothing has been deleted. Update your card to start sending again.";
     case "subscription_paused":
       return "Your subscription is paused, so newsletter sending is paused too. Your inbox is working normally and nothing has been deleted. Sending starts again when the subscription resumes.";
+    case "subscription_unmapped":
+      return "We could not match your subscription to a plan, so newsletter sending is paused until we have checked it. Your inbox is working normally and nothing has been deleted. Manage billing or contact Postbox support.";
     case "plan_excludes_newsletters":
       return "Newsletters are not part of your current plan. Upgrade to Growth to send them.";
   }
@@ -323,6 +326,14 @@ export function planCard(e: Entitlement): {
       body: "Newsletter sending is paused until it resumes. Your inbox is unaffected.",
       cta: "Manage billing",
       urgent: false,
+    };
+  }
+  if (e.blockedReason === "subscription_unmapped") {
+    return {
+      title: "Subscription needs checking",
+      body: "Newsletter sending is paused until we confirm your plan.",
+      cta: "Manage billing",
+      urgent: true,
     };
   }
 

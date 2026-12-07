@@ -27,17 +27,20 @@ import {
  *
  * ── WHY THE PLAN IS DERIVED FROM THE PRICE, NOT SENT ──
  * The event says which Price was bought. planForPriceId maps that to one of
- * ours, and returns null for anything unrecognised. On null we record nothing
+ * ours, and returns null for anything unrecognised. On null we grant nothing
  * and log loudly: granting a plan on an unknown price is how a £12
- * subscription becomes Business access.
+ * subscription becomes Business access. The subscription's id and status are
+ * still kept on a trial workspace, so checkout cannot bill it a second time.
  *
  * ── ONCE, AND IN ANY ORDER ──
  * Stripe retries, and delivers events out of order. Two rules, since
  * 28 Nov 2026:
  *
- *  1. Each event id is applied once. lib/stripe-events.ts claims the id
- *     before the handler runs and stamps it after; a failure releases the
- *     claim and answers 500, so Stripe's retry applies it then.
+ *  1. Each event id is applied once, and different events for one subscription
+ *     are serialized until its state is re-read and applied.
+ *     lib/stripe-events.ts claims the event and subscription ids before the
+ *     handler runs and stamps the event after; a failure releases the claim
+ *     and answers 500, so Stripe's retry applies it then.
  *  2. The event is a NOTIFICATION, not the data. Every event re-reads the
  *     subscription from Stripe and applies what Stripe holds now — the
  *     subscription events used to apply their own payload, so a delayed
@@ -118,7 +121,11 @@ export async function POST(req: Request): Promise<Response> {
 
   let claim: StripeEventClaim;
   try {
-    claim = await claimStripeEvent(event.id, event.type);
+    claim = await claimStripeEvent(
+      event.id,
+      event.type,
+      subscriptionIdForEvent(event),
+    );
   } catch (err) {
     console.error(
       "[stripe-webhook] could not record %s: %s",
@@ -158,6 +165,26 @@ export async function POST(req: Request): Promise<Response> {
     console.error("[stripe-webhook] applied %s but could not stamp it:", event.id, err);
   }
   return new Response("ok", { status: 200 });
+}
+
+/** The id is enough to serialize every event path before re-reading Stripe. */
+function subscriptionIdForEvent(event: Stripe.Event): string | null {
+  switch (event.type) {
+    case "checkout.session.completed": {
+      const subscription = event.data.object.subscription;
+      return typeof subscription === "string"
+        ? subscription
+        : subscription?.id ?? null;
+    }
+    case "customer.subscription.created":
+    case "customer.subscription.updated":
+    case "customer.subscription.deleted":
+    case "customer.subscription.paused":
+    case "customer.subscription.resumed":
+      return event.data.object.id;
+    default:
+      return null;
+  }
 }
 
 /**
@@ -266,8 +293,10 @@ async function applySubscription(
     Stripe retrying any event for the old subscription would re-read it as
     canceled and put the comped workspace back on trial (review, 28 Nov
     2026). An ended subscription is written only where it is still the one
-    held; anywhere else there is nothing of it left to undo. A paused one is
-    the same: it grants nothing, so adopting it could only take a comp away.
+    held; anywhere else there is nothing of it left to undo. A paused one, or
+    one on a price we cannot map, grants nothing, so it is adopted only by a
+    workspace on 'trial' that holds no subscription: there it takes nothing
+    away, and anywhere else it could only take a comp away.
 
     ── WHAT EACH STATUS MEANS FOR THE PLAN (5 Dec 2026) ──
     Stripe's eight statuses under the pinned API version (lib/stripe.ts,
@@ -305,38 +334,52 @@ async function applySubscription(
        operator comp (compPlanAction) of a workspace Stripe may start
        billing again; and it is what lets the resume be applied here. A
        workspace on 'trial' that holds a subscription is how lib/trial.ts
-       tells paused from a lapsed trial.
+       tells one from a lapsed trial; the stored status then says whether
+       it is paused or on a price we could not map.
   */
   const ended = sub.status === "canceled" || sub.status === "incomplete_expired";
   const paused = sub.status === "paused";
   const grants = !ended && !paused;
-  const owns = and(
-    eq(workspaces.id, workspaceId),
-    grants
-      ? or(isNull(workspaces.stripeSubscriptionId), eq(workspaces.stripeSubscriptionId, sub.id))
-      : eq(workspaces.stripeSubscriptionId, sub.id),
-  );
-
   const item = sub.items.data[0];
   const priceId = item?.price?.id;
   const plan = priceId ? planForPriceId(priceId) : null;
+  const canAdoptRecognizedPlan = grants && plan !== null;
+  const canRetainTrialSubscription = !ended && (paused || !plan);
+  const subscriptionOwnership = canAdoptRecognizedPlan
+    ? or(isNull(workspaces.stripeSubscriptionId), eq(workspaces.stripeSubscriptionId, sub.id))
+    : canRetainTrialSubscription
+      ? or(
+          eq(workspaces.stripeSubscriptionId, sub.id),
+          and(isNull(workspaces.stripeSubscriptionId), eq(workspaces.plan, "trial")),
+        )
+      : eq(workspaces.stripeSubscriptionId, sub.id);
+  const owns = and(eq(workspaces.id, workspaceId), subscriptionOwnership);
 
-  // An unrecognised price is not an upgrade. Record the status so support can
-  // see something happened, but do not touch `plan` — inventing entitlement
-  // from a price we cannot identify is the one mistake here that costs money.
-  if (!plan) {
+  // An unrecognised active price is not an upgrade. Retain its id only on an
+  // unowned trial so checkout cannot bill them again and a later recognized
+  // webhook can reconcile it; never replace an operator comp. Paused and
+  // ended states still revoke access below even when the price is unknown.
+  if (!plan && grants) {
     console.error(
-      "[stripe-webhook] unrecognised price %s on subscription %s — plan NOT changed",
+      "[stripe-webhook] unrecognised price %s on subscription %s — plan NOT granted",
       priceId ?? "(none)",
       sub.id,
     );
     const touched = await db
       .update(workspaces)
-      .set({ subscriptionStatus: sub.status })
+      .set({ stripeSubscriptionId: sub.id, subscriptionStatus: sub.status })
       .where(owns)
       .returning({ id: workspaces.id });
     if (touched.length === 0) logNotOurs(workspaceId, sub.id);
     return;
+  }
+  if (!plan) {
+    console.error(
+      "[stripe-webhook] unrecognised price %s on %s subscription %s — access still revoked",
+      priceId ?? "(none)",
+      sub.status,
+      sub.id,
+    );
   }
 
   // A subscription that has ended, or is paused, returns the workspace to
@@ -346,7 +389,7 @@ async function applySubscription(
   // subscription still held, and block sending, which is correct: they had
   // the trial, then they paid, then they stopped. (`grants` is decided above,
   // where it also narrows which workspace an ending or a pause may touch.)
-  const granted: PlanState = grants ? plan : "trial";
+  const granted: PlanState = grants && plan ? plan : "trial";
 
   // `current_period_end` lives on the subscription ITEM in recent API
   // versions, not on the subscription. Reading it off the wrong object yields

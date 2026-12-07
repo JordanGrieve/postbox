@@ -1,0 +1,2 @@
+ALTER TABLE "stripe_events" ADD COLUMN "subscription_id" text;--> statement-breakpoint
+CREATE UNIQUE INDEX "stripe_events_active_subscription_idx" ON "stripe_events" USING btree ("subscription_id") WHERE "stripe_events"."subscription_id" IS NOT NULL AND "stripe_events"."processed_at" IS NULL;

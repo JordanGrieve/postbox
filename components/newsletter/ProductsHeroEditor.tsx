@@ -100,7 +100,8 @@ export default function ProductsHeroEditor({
   showHero?: boolean;
   /** The add button's look; the welcome email uses the quiet one. */
   addClassName?: string;
-  onChange: (next: Partial<HeroAndProducts>) => void;
+  /** Returns false when the parent refused this change; no announcement/focus follows. */
+  onChange: (next: Partial<HeroAndProducts>) => boolean;
   /** Mints the next row. Its id must be unique for the life of the form. */
   newProduct: () => DraftProduct;
   /**
@@ -186,7 +187,7 @@ export default function ProductsHeroEditor({
   function addProduct() {
     const row = newProduct();
     const added = [...products, row];
-    onChange({ products: added });
+    if (!onChange({ products: added })) return;
     pending.current = {
       from: products,
       landed: (rows) => sameRows(rows, added),
@@ -199,7 +200,7 @@ export default function ProductsHeroEditor({
   function removeProduct(index: number) {
     const gone = products[index];
     const rest = products.filter((_, i) => i !== index);
-    onChange({ products: rest });
+    if (!onChange({ products: rest })) return;
     const next = rest[index] ?? rest[index - 1];
     pending.current = {
       from: products,

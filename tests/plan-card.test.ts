@@ -97,6 +97,21 @@ describe("what the card says", () => {
     expect(`${c.title} ${c.body} ${c.cta}`).not.toMatch(/trial|choose a plan/i);
   });
 
+  it("sends an unmapped active subscription to billing, not checkout", () => {
+    const c = planCard(
+      ent({
+        onTrial: false,
+        daysLeft: null,
+        maySendCampaigns: false,
+        blockedReason: "subscription_unmapped",
+      }),
+    );
+    expect(c.title).toBe("Subscription needs checking");
+    expect(c.cta).toBe("Manage billing");
+    expect(c.urgent).toBe(true);
+    expect(`${c.title} ${c.body} ${c.cta}`).not.toMatch(/choose a plan/i);
+  });
+
   it("never asks a comped workspace for money", () => {
     // The pilot client and every workspace predating billing are comped.
     const c = planCard(

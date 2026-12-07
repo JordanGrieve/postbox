@@ -49,6 +49,7 @@ async function _getWorkspaceEntitlement(
       plan: workspaces.plan,
       trialStartedAt: workspaces.trialStartedAt,
       stripeSubscriptionId: workspaces.stripeSubscriptionId,
+      subscriptionStatus: workspaces.subscriptionStatus,
       currentPeriodEnd: workspaces.currentPeriodEnd,
     })
     .from(workspaces)
