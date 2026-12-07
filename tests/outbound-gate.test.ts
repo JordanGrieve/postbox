@@ -33,6 +33,7 @@ const trialRow = {
   plan: "trial",
   trialStartedAt: new Date(NOW.getTime() - 3 * DAY),
   stripeSubscriptionId: null,
+  subscriptionStatus: null,
   currentPeriodEnd: null,
 } satisfies WorkspaceBilling;
 
@@ -47,6 +48,7 @@ const starterPaying = entitlement(
     plan: "starter",
     trialStartedAt: new Date(NOW.getTime() - 200 * DAY),
     stripeSubscriptionId: "sub_1",
+    subscriptionStatus: "active",
     currentPeriodEnd: new Date(NOW.getTime() + 10 * DAY),
   },
   noUsage,
@@ -57,6 +59,7 @@ const growthComped = entitlement(
     plan: "growth",
     trialStartedAt: new Date(NOW.getTime() - 200 * DAY),
     stripeSubscriptionId: null,
+    subscriptionStatus: null,
     currentPeriodEnd: null,
   },
   noUsage,

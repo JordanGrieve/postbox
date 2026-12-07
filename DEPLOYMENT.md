@@ -274,8 +274,9 @@ Verification uses `lib/svix.ts`, the same verifier as the Resend webhooks.
 ### Stripe webhook events
 
 The Stripe endpoint records the id of each event it applies in
-`stripe_events`, so a redelivery is applied once, and re-reads the
-subscription from Stripe on every event, so delivery order does not matter.
+`stripe_events`, so a redelivery is applied once. Active claims also serialize
+different events for the same subscription while the endpoint re-reads and
+applies Stripe's current state, so delivery order does not matter.
 It acts on `checkout.session.completed` and `customer.subscription.created`,
 `.updated`, `.deleted`, `.paused` and `.resumed`; anything else it is
 subscribed to is acknowledged and ignored. No invoice events are needed.
@@ -285,3 +286,29 @@ endpoint, a trial ending with no card, or a failed payment may never reach
 Postbox, because Stripe documents an accompanying `.updated` only for a
 pause or resume in the customer portal (since 5 Dec 2026, when a paused
 subscription stopped keeping its plan).
+
+Expect failed deliveries in the Stripe dashboard after an ordinary checkout.
+Stripe sends the checkout and the subscription's `.created` and `.updated`
+within moments of each other; one is applied and the others are answered 409
+until it finishes, then succeed on Stripe's retry. The cost is that a pause
+or cancellation which collides with another event is applied at that retry,
+not at once. A handler that dies holds its subscription's claim for fifteen
+minutes before another event can take it over.
+
+Before the production release, compare every workspace with a non-null
+`stripe_subscription_id` against its current subscription in Stripe and note
+any that are already paused. The old handler could leave those on a paid plan.
+Immediately after the new production deployment is Ready, update a
+support-owned reconciliation key in each affected subscription's Stripe
+metadata to emit a fresh `customer.subscription.updated`; the new webhook
+re-fetches the current state and applies the same rules as any other event.
+Do not emit these updates before the new handler is live, or resend an
+already-processed event id: the current handler would restore the old state,
+and the event ledger intentionally treats old ids as duplicates.
+
+Confirm that each paused subscription has `plan = 'trial'`, retains its
+`stripe_subscription_id`, and has `subscription_status = 'paused'`. Active
+subscriptions with a recognized price should have the matching paid plan. If
+Stripe reports a price Postbox does not recognize, leave it ungranted, map the
+price first, then emit a fresh update event and verify the row again. Never
+grant a plan by hand based on an unknown price.

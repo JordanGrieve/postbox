@@ -274,6 +274,13 @@
       "when": 1796244675726,
       "tag": "0038_five_looks",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796569772401,
+      "tag": "0039_stripe_subscription_serialization",
+      "breakpoints": true
     }
   ]
 }

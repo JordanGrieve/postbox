@@ -2284,16 +2284,28 @@ export const usageCounters = pgTable(
  * `processed_at` after. A failure while applying deletes the claim, so
  * Stripe's retry finds nothing and applies it then. A claim that is neither
  * stamped nor deleted (the function was killed mid-way) goes stale after a
- * couple of minutes and the next delivery takes it over — see
- * lib/stripe-events.ts. Only the event types the webhook acts on are recorded.
+ * bounded lease and the next delivery takes it over. The partial unique index
+ * on `subscription_id` serializes different events for the same subscription —
+ * see lib/stripe-events.ts. Only the event types the webhook acts on are
+ * recorded.
  */
-export const stripeEvents = pgTable("stripe_events", {
-  /** Stripe's event id, evt_… */
-  id: text("id").primaryKey(),
-  type: text("type").notNull(),
-  claimedAt: timestamp("claimed_at", { withTimezone: true }).notNull().defaultNow(),
-  processedAt: timestamp("processed_at", { withTimezone: true }),
-});
+export const stripeEvents = pgTable(
+  "stripe_events",
+  {
+    /** Stripe's event id, evt_… */
+    id: text("id").primaryKey(),
+    type: text("type").notNull(),
+    /** Serializes distinct events that refer to the same subscription. */
+    subscriptionId: text("subscription_id"),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }).notNull().defaultNow(),
+    processedAt: timestamp("processed_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("stripe_events_active_subscription_idx")
+      .on(t.subscriptionId)
+      .where(sql`${t.subscriptionId} IS NOT NULL AND ${t.processedAt} IS NULL`),
+  ],
+);
 
 export type Ticket = typeof tickets.$inferSelect;
 export type TicketMessage = typeof ticketMessages.$inferSelect;

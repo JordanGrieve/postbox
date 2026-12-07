@@ -23,12 +23,6 @@ const src = readFileSync(
 const apply = src.slice(src.indexOf("async function applySubscription"));
 
 describe("app/api/webhooks/stripe applySubscription", () => {
-  it("defines ownership as: no subscription yet, or this one", () => {
-    expect(apply).toMatch(
-      /or\(\s*isNull\(workspaces\.stripeSubscriptionId\),\s*eq\(workspaces\.stripeSubscriptionId, sub\.id\)\s*\)/,
-    );
-  });
-
   it("puts that condition on every write to workspaces", () => {
     const writes = apply.split(".update(workspaces)").slice(1);
     expect(writes.length).toBeGreaterThanOrEqual(2);
@@ -39,14 +33,18 @@ describe("app/api/webhooks/stripe applySubscription", () => {
     }
   });
 
-  it("applies an ended or paused subscription only where it is still the one held", () => {
-    // Otherwise a retried event for a subscription that already ended would
-    // put a workspace an operator comped since then back on trial
-    // (review, 28 Nov 2026). A paused one grants nothing either, so adopting
-    // it could only take a comp away (5 Dec 2026).
+  it("adopts a recognized paid plan, but only retains an unmapped or paused subscription on a trial", () => {
+    // Unknown or paused subscriptions must not replace an operator comp, but
+    // a trial must retain the Stripe id so it cannot start a second checkout.
+    expect(apply).toMatch(/const canAdoptRecognizedPlan = grants && plan !== null;/);
+    expect(apply).toMatch(/const canRetainTrialSubscription = !ended && \(paused \|\| !plan\);/);
     expect(apply).toMatch(
-      /grants\s*\?\s*or\(\s*isNull\(workspaces\.stripeSubscriptionId\),\s*eq\(workspaces\.stripeSubscriptionId, sub\.id\)\s*\)\s*:\s*eq\(workspaces\.stripeSubscriptionId, sub\.id\)/,
+      /canAdoptRecognizedPlan\s*\?\s*or\(isNull\(workspaces\.stripeSubscriptionId\), eq\(workspaces\.stripeSubscriptionId, sub\.id\)\)/,
     );
+    expect(apply).toMatch(
+      /canRetainTrialSubscription\s*\?\s*or\(\s*eq\(workspaces\.stripeSubscriptionId, sub\.id\),\s*and\(isNull\(workspaces\.stripeSubscriptionId\), eq\(workspaces\.plan, "trial"\)\)/,
+    );
+    expect(apply).toMatch(/if \(!plan && grants\)/);
     expect(apply).toMatch(/const grants = !ended && !paused;/);
     expect(apply).toMatch(/const paused = sub\.status === "paused";/);
     expect(apply.indexOf("const grants")).toBeLessThan(apply.indexOf("const owns"));

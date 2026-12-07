@@ -116,8 +116,39 @@ describe("applying a Stripe event once", () => {
     expect(await claimStripeEvent(id, "customer.subscription.updated")).toBe("claimed");
     await db
       .update(stripeEvents)
-      .set({ claimedAt: new Date(Date.now() - 10 * 60 * 1000) })
+      .set({ claimedAt: new Date(Date.now() - 20 * 60 * 1000) })
       .where(eq(stripeEvents.id, id));
     expect(await claimStripeEvent(id, "customer.subscription.updated")).toBe("claimed");
+  });
+
+  it("serializes separate events for one subscription until the first is done", async () => {
+    const subscriptionId = `sub_dbtest_${randomUUID()}`;
+    const first = eventId();
+    const second = eventId();
+    const initial = await Promise.all([
+      claimStripeEvent(first, "customer.subscription.updated", subscriptionId),
+      claimStripeEvent(second, "customer.subscription.paused", subscriptionId),
+    ]);
+    expect(initial.filter((result) => result === "claimed")).toHaveLength(1);
+    expect(initial.filter((result) => result === "busy")).toHaveLength(1);
+    const winner = initial[0] === "claimed" ? first : second;
+    const loser = initial[0] === "claimed" ? second : first;
+    expect(
+      await claimStripeEvent(winner, "customer.subscription.updated", subscriptionId),
+    ).toBe("busy");
+    await markStripeEventDone(winner);
+    expect(await claimStripeEvent(loser, "customer.subscription.paused", subscriptionId)).toBe("claimed");
+  });
+
+  it("takes over a stale in-flight claim for the same subscription", async () => {
+    const subscriptionId = `sub_dbtest_${randomUUID()}`;
+    const first = eventId();
+    const second = eventId();
+    expect(await claimStripeEvent(first, "customer.subscription.paused", subscriptionId)).toBe("claimed");
+    await db
+      .update(stripeEvents)
+      .set({ claimedAt: new Date(Date.now() - 20 * 60 * 1000) })
+      .where(eq(stripeEvents.id, first));
+    expect(await claimStripeEvent(second, "customer.subscription.resumed", subscriptionId)).toBe("claimed");
   });
 });

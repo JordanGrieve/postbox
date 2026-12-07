@@ -91,7 +91,9 @@ export default async function TrialBanner({
     the inbox is unaffected, so the reassurance is not said a second time.
   */
   const holdsSubscription =
-    e.blockedReason === "subscription_paused" || e.blockedReason === "subscription_lapsed";
+    e.blockedReason === "subscription_paused" ||
+    e.blockedReason === "subscription_lapsed" ||
+    e.blockedReason === "subscription_unmapped";
 
   const inner = (
     <>

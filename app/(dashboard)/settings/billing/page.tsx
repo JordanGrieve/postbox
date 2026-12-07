@@ -39,6 +39,10 @@ export default async function BillingSettingsPage() {
   // still holds that subscription, so checkout would refuse it; the portal is
   // where it is managed.
   const paused = e.blockedReason === "subscription_paused";
+  const unmapped = e.blockedReason === "subscription_unmapped";
+  // Either way the workspace holds a Stripe subscription, so checkout would
+  // refuse it: the portal is offered, never Choose a plan.
+  const holdsSubscription = paused || unmapped;
 
   const getInTouch = (
     <Link prefetch={false} href="/contact" className="stg-biz-inline">
@@ -55,6 +59,9 @@ export default async function BillingSettingsPage() {
     );
   } else if (paused) {
     planValue = "Subscription paused";
+    planNote = null;
+  } else if (unmapped) {
+    planValue = "Subscription needs checking";
     planNote = null;
   } else if (plan) {
     planValue = `${plan.name} — ${formatPrice(plan.price)} a month`;
@@ -100,8 +107,10 @@ export default async function BillingSettingsPage() {
                 ? "Paid monthly by card"
                 : e.comped
                   ? "Nothing to pay"
-                  : paused
-                    ? "Paused"
+                  : holdsSubscription
+                    ? paused
+                      ? "Paused"
+                      : "Plan needs checking"
                     : "Not paying yet"
             }
             note={OPERATOR_BILLING_REFUSAL}
@@ -127,11 +136,15 @@ export default async function BillingSettingsPage() {
             note="Change plan, update your card, see invoices or cancel — in Stripe."
             action={<ManageBillingButton />}
           />
-        ) : paused ? (
+        ) : holdsSubscription ? (
           <InfoRow
             label="Payments"
-            value="Paused"
-            note="Update your card, see invoices or cancel — in Stripe."
+            value={paused ? "Paused" : "Plan needs checking"}
+            note={
+              paused
+                ? "Update your card, see invoices or cancel — in Stripe."
+                : "See invoices or cancel — in Stripe."
+            }
             action={<ManageBillingButton />}
           />
         ) : (
