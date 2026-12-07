@@ -27,6 +27,7 @@ const endingTrial = entitlement(
     plan: "trial",
     trialStartedAt: new Date(NOW.getTime() - 28 * DAY),
     stripeSubscriptionId: null,
+    subscriptionStatus: null,
     currentPeriodEnd: null,
   },
   { tickets: 0, subscribers: 0 },
@@ -55,6 +56,30 @@ describe("a paused workspace's banner", () => {
     expect(out).toContain('href="mailto:hello@postbox.test"');
     expect(out).toContain('data-tone="block"');
     expect(out).toContain('role="status"');
+  });
+
+  it("a subscription paused at Stripe is sent to billing, never to choose a plan", async () => {
+    // Checkout refuses a workspace that still holds a subscription, so
+    // "Choose a plan" would lead somewhere that cannot help (5 Dec 2026).
+    const paused = entitlement(
+      {
+        plan: "trial",
+        trialStartedAt: new Date(NOW.getTime() - 200 * DAY),
+        stripeSubscriptionId: "sub_paused",
+        subscriptionStatus: "paused",
+        currentPeriodEnd: null,
+      },
+      { tickets: 0, subscribers: 0 },
+      NOW,
+    );
+    expect(paused.blockedReason).toBe("subscription_paused");
+    h.getWorkspaceEntitlement.mockResolvedValue(paused);
+    const out = await html(false);
+    expect(out).toContain("Your subscription is paused");
+    expect(out).toContain("Manage billing");
+    expect(out).not.toContain("Choose a plan");
+    // Said once, by the message itself.
+    expect(out.match(/nothing has been deleted/g)).toHaveLength(1);
   });
 
   it("takes the slot ahead of the trial notice", async () => {

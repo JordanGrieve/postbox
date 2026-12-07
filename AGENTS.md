@@ -332,6 +332,24 @@ target-size failure that did not exist.
   scrolled to. Both fixed on 8 Sep 2026: `ocx/ocy` for the square, `cx/cy`
   for crowding, and an out-of-view control is scrolled to for the test and
   the window put back.
+- **The page around a control is not the control, and the window is not
+  the scroller (5 Dec 2026).** Four `__targets` faults, all found on the
+  welcome screen. A point landing on any ANCESTOR counted as a hit, so a
+  36px button in open space passed at 44, and so did the insert chips,
+  whose `::after` was 42px (it is placed against the padding box, inside
+  the border: STYLE-GUIDE §4). Only the control's own `<label>` counts now.
+  A control half under a sticky bar was reported small, and one wholly
+  under it was called unreachable and never measured; each is now tried
+  again scrolled to the middle. And the scroll was put back on the
+  window, which a signed-in screen never moves, so the page column was
+  left where the probe had moved it. Fixing these turned up 42px admin
+  nav rows, 43px subscriber filters and four other small targets that had
+  passed every sweep.
+- **Read the shape you were given, and do not default it.** The welcome
+  screen's probe tests read `o.clipped ?? []` and `t.failing ?? []`: a
+  renamed key read as "nothing wrong". They now read each key with no
+  default, require `unreachable` to be 0, and fail on `exemptButSmall`
+  too, since at 44px there is no spacing exception.
 - **A 44px circle is not a 44x44 target.** The label-remove cross grew its hit
   area with a rounded pseudo-element; the corners of a 44px square sit 8px
   outside a 44px circle, and the sweep's corner points landed on the row

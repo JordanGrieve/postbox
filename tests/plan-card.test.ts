@@ -80,6 +80,38 @@ describe("what the card says", () => {
     expect(c.cta).toBe("Update your card");
   });
 
+  it("says a paused subscription is paused, not that a trial ended", () => {
+    // A paused subscription's workspace is on 'trial' (5 Dec 2026), and
+    // "Choose a plan" would lead to a checkout that refuses it for holding a
+    // subscription already.
+    const c = planCard(
+      ent({
+        onTrial: false,
+        daysLeft: null,
+        maySendCampaigns: false,
+        blockedReason: "subscription_paused",
+      }),
+    );
+    expect(c.title).toBe("Subscription paused");
+    expect(c.cta).toBe("Manage billing");
+    expect(`${c.title} ${c.body} ${c.cta}`).not.toMatch(/trial|choose a plan/i);
+  });
+
+  it("sends an unmapped active subscription to billing, not checkout", () => {
+    const c = planCard(
+      ent({
+        onTrial: false,
+        daysLeft: null,
+        maySendCampaigns: false,
+        blockedReason: "subscription_unmapped",
+      }),
+    );
+    expect(c.title).toBe("Subscription needs checking");
+    expect(c.cta).toBe("Manage billing");
+    expect(c.urgent).toBe(true);
+    expect(`${c.title} ${c.body} ${c.cta}`).not.toMatch(/choose a plan/i);
+  });
+
   it("never asks a comped workspace for money", () => {
     // The pilot client and every workspace predating billing are comped.
     const c = planCard(
@@ -97,6 +129,7 @@ describe("what the card says", () => {
       ent({ onTrial: false, daysLeft: 0, blockedReason: "trial_expired" }),
       ent({ plan: "starter", onTrial: false, daysLeft: null }),
       ent({ comped: true, plan: "business", onTrial: false, daysLeft: null }),
+      ent({ onTrial: false, daysLeft: null, blockedReason: "subscription_paused" }),
     ]) {
       expect(planCard(e).cta.length).toBeGreaterThan(0);
     }

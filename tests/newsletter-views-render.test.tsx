@@ -219,8 +219,9 @@ function page(title: string, body: string) {
 </script>
 <link rel="stylesheet" href="./globals.css">
 <link rel="stylesheet" href="./mail.css">
-<link rel="stylesheet" href="./newsletter.css">
+<link rel="stylesheet" href="./products-hero-editor.css">
 <link rel="stylesheet" href="./draft-conflict.css">
+<link rel="stylesheet" href="./newsletter.css">
 </head><body><div class="pb-shell pbm">${body}</div>
 <script src="./audit.js"></script></body></html>`;
 }
@@ -298,6 +299,11 @@ describe("the newsletter composer renders", () => {
       "app/newsletter.css",
       // The composer's kept-draft question (components/DraftConflict.tsx).
       "components/draft-conflict.css",
+      // The product rows (components/newsletter/ProductsHeroEditor.tsx). The
+      // links put it and draft-conflict.css before newsletter.css, the
+      // order the route loads them in: the composer brings both, then
+      // write/page.tsx imports newsletter.css.
+      "components/newsletter/products-hero-editor.css",
     ]) {
       copyFileSync(join(process.cwd(), src), join(OUT, src.split("/").pop()!));
     }

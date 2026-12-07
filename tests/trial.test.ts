@@ -25,6 +25,7 @@ const ws = (over: Partial<WorkspaceBilling> = {}): WorkspaceBilling => ({
   plan: "trial",
   trialStartedAt: NOW,
   stripeSubscriptionId: null,
+  subscriptionStatus: null,
   currentPeriodEnd: null,
   ...over,
 });
@@ -46,6 +47,8 @@ describe("customer enquiries are never dropped for a billing reason", () => {
       currentPeriodEnd: new Date(NOW.getTime() - DAY),
     }),
     ws({ plan: "business" }),
+    // Paused at Stripe (5 Dec 2026).
+    ws({ plan: "trial", stripeSubscriptionId: "sub_1", subscriptionStatus: "paused" }),
   ];
 
   it.each(everyState.map((w, i) => [i, w]))(
@@ -146,6 +149,45 @@ describe("paid plans", () => {
     expect(e.blockedReason).toBe("subscription_lapsed");
   });
 
+  it("stops sending while the subscription is paused, even inside the trial window", () => {
+    // The webhook puts a paused subscription on 'trial' and keeps its id
+    // (5 Dec 2026). Until then a paused customer kept their plan. A trial
+    // that started yesterday would otherwise hand back trial sending to
+    // somebody who paid and then paused.
+    const e = entitlement(
+      ws({
+        plan: "trial",
+        trialStartedAt: NOW,
+        stripeSubscriptionId: "sub_1",
+        subscriptionStatus: "paused",
+      }),
+      noUsage,
+      NOW,
+    );
+    expect(e.maySendCampaigns).toBe(false);
+    expect(e.blockedReason).toBe("subscription_paused");
+    expect(e.onTrial).toBe(false);
+    expect(e.comped).toBe(false);
+    expect(trialNotice(e)?.tone).toBe("block");
+  });
+
+  it("does not describe an active subscription with an unknown price as paused", () => {
+    const e = entitlement(
+      ws({
+        plan: "trial",
+        stripeSubscriptionId: "sub_1",
+        subscriptionStatus: "active",
+      }),
+      noUsage,
+      NOW,
+    );
+    expect(e.maySendCampaigns).toBe(false);
+    expect(e.blockedReason).toBe("subscription_unmapped");
+    expect(describeBlock("subscription_unmapped")).toMatch(/match your subscription to a plan/i);
+    expect(describeBlock("subscription_unmapped")).not.toMatch(/subscription is (active|paused)/i);
+    expect(describeBlock("subscription_unmapped")).not.toMatch(/subscription is paused/i);
+  });
+
   it("refuses newsletters on a plan that does not include them", () => {
     // Starter is inbox-only. Selling it as such and then letting it send
     // would make the pricing page a lie.
@@ -203,6 +245,8 @@ describe("what the account holder is told", () => {
       "trial_ticket_limit",
       "trial_subscriber_limit",
       "subscription_lapsed",
+      "subscription_paused",
+      "subscription_unmapped",
       "plan_excludes_newsletters",
     ];
     for (const r of reasons) {

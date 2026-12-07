@@ -210,6 +210,7 @@ function page(title: string, body: string) {
 </script>
 <link rel="stylesheet" href="./globals.css">
 <link rel="stylesheet" href="./mail.css">
+<link rel="stylesheet" href="./products-hero-editor.css">
 <link rel="stylesheet" href="./settings.css">
 <link rel="stylesheet" href="./newsletter.css">
 <link rel="stylesheet" href="./skeleton.css">
@@ -248,8 +249,10 @@ describe("every settings view renders", () => {
       "app/globals.css",
       "app/mail.css",
       "app/settings.css",
-      // The welcome form's product editor is shared with the composer.
+      // The welcome form's route sheet; the product editor it shares with
+      // the composer brings its own rows' sheet, next.
       "app/newsletter.css",
+      "components/newsletter/products-hero-editor.css",
       // The install skeleton is a surface here too, and .pbk-* lives in this one.
       "app/skeleton.css",
     ]) {

@@ -83,6 +83,18 @@ export default async function TrialBanner({
   const notice = trialNotice(e);
   if (!notice) return null;
 
+  /*
+    ── 5 DEC 2026: A SUBSCRIPTION THEY ALREADY HOLD ──
+    A paused or lapsed subscription is blocked for a reason no new plan
+    fixes: checkout refuses a workspace that still holds one. Their link says
+    "Manage billing", as the plan card does, and their message already says
+    the inbox is unaffected, so the reassurance is not said a second time.
+  */
+  const holdsSubscription =
+    e.blockedReason === "subscription_paused" ||
+    e.blockedReason === "subscription_lapsed" ||
+    e.blockedReason === "subscription_unmapped";
+
   const inner = (
     <>
       <span className="pbt-text">
@@ -93,14 +105,14 @@ export default async function TrialBanner({
           that it is untouched — saying so is the difference between a nudge
           and a scare.
         */}
-        {notice.tone === "block" && (
+        {notice.tone === "block" && !holdsSubscription && (
           <span className="pbt-reassure">
             Your inbox is working normally and nothing has been deleted.
           </span>
         )}
       </span>
       <Link prefetch={false} className="pbt-cta" href="/settings/billing">
-        {notice.tone === "block" ? "Choose a plan" : "See plans"}
+        {holdsSubscription ? "Manage billing" : notice.tone === "block" ? "Choose a plan" : "See plans"}
       </Link>
     </>
   );

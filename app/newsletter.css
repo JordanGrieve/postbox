@@ -428,7 +428,10 @@
   cursor: not-allowed;
 }
 
+/* 46ch, the house reading width: across the composer's form column these
+   ran to 94 characters a line (1.4.8). */
 .nl-help {
+  max-width: 46ch;
   margin: 0;
   font-size: 0.75rem;
   line-height: 1.6;
@@ -1106,78 +1109,9 @@
   }
 }
 
-/* ── Products ────────────────────────────────────────────────
-   A short grid of things to buy, under the message. Each row is a card
-   rather than a line of inputs: four fields side by side is unreadable at
-   375px, and stacking them without a boundary makes twelve products one
-   undifferentiated column of forty inputs.
-
-   The fields inside a row are 6px apart and the sub-labels sit tight above
-   their input, so the pairing is legible without a border between them.
-*/
-.nl-products {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.nl-products:empty {
-  display: none;
-}
-
-.nl-product {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--surface-3);
-}
-
-.nl-product-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 2px;
-}
-
-.nl-product-n {
-  font-size: 0.75rem;
-  font-weight: 800;
-  color: var(--text-3);
-}
-
-/* A word, not an icon: "Remove" beside a numbered row says what it removes
-   in its own name (2.4.9), and the visually hidden half names which one. */
-.nl-product-x {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--tap-min, 44px);
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
-  color: var(--pdf-fg);
-  cursor: pointer;
-  font: inherit;
-  font-size: 0.75rem;
-  font-weight: 700;
-}
-
-.nl-product-x:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-
-.nl-product-x:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--accent));
-  outline-offset: 2px;
-}
+/* The product rows (.nl-products, .nl-product*, .nl-sublabel) are in
+   components/newsletter/products-hero-editor.css, beside the editor that
+   draws them, since 5 Dec 2026. */
 
 /* .nl-field is a column flex, so a default-stretch .stg-button spans the
    whole form and reads as the page's primary action — on the live site it
@@ -1186,17 +1120,6 @@
    overriding it. */
 .nl-field > .stg-button {
   align-self: flex-start;
-}
-
-/* Smaller than .nl-label and in the muted ink: these name a field inside a
-   row that already has a label of its own, and at the same weight they
-   would compete with it. */
-.nl-sublabel {
-  margin-top: 4px;
-  font-size: 0.6875rem;
-  font-weight: 700;
-  letter-spacing: 0.01em;
-  color: var(--muted);
 }
 
 /* ── Room for the impersonation pill ─────────────────────────
@@ -1658,7 +1581,7 @@ body:has(.pbi-banner) .nl-overview {
   background: var(--accent-soft);
   color: var(--accent-text);
 }
-.nw-onoff:disabled {
+.nw-onoff[aria-disabled="true"] {
   cursor: default;
   opacity: 0.6;
 }
@@ -1666,9 +1589,17 @@ body:has(.pbi-banner) .nl-overview {
   content: none;
 }
 
-.nw-warn {
-  margin: 14px 0 0;
-  padding: 10px 14px;
+/* Two classes, so it wins whichever stylesheet loaded last. As one class it
+   tied with .stg-identity-warn's margin in settings.css, and the later sheet
+   won. Which is last depends on the way in. The page imported the form,
+   which brought this sheet in through ProductsHeroEditor, before its own
+   two, so settings.css came last, and the warning sat against the switch
+   (Jordan's phone, 4 Dec 2026). The editor no longer imports this sheet
+   (5 Dec 2026), but arriving from /newsletters, which has loaded it
+   already, still puts settings.css last.
+   12px under the title row; the padding is the shared box's. */
+.nw-head .nw-warn {
+  margin: 12px 0 0;
 }
 
 .nw-body {
@@ -1741,10 +1672,13 @@ body:has(.pbi-banner) .nl-overview {
   font-weight: 700;
   cursor: pointer;
 }
+/* 44px hit area on a 32px chip. The pseudo is placed against the padding
+   box, inside the 1px border, so it reaches 7px to land 6px outside the
+   chip: -6px made it 42px (5 Dec 2026, __targets(44)). */
 .nw-chip::after {
   content: "";
   position: absolute;
-  inset: -6px 0;
+  inset: -7px 0;
 }
 .nw-chip:hover:not(:disabled) {
   border-color: var(--border-strong);
@@ -1756,7 +1690,11 @@ body:has(.pbi-banner) .nl-overview {
   gap: 12px;
 }
 
+/* Each look is a <label> around a radio (WelcomeEmailForm). The radio lies
+   over the whole card, invisible, so a click anywhere picks it and focusing
+   it scrolls the whole card into view rather than one corner of it. */
 .nw-look {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1770,12 +1708,27 @@ body:has(.pbi-banner) .nl-overview {
   cursor: pointer;
   min-width: 0;
 }
-.nw-look:hover:not(:disabled) {
+.nw-look-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+/* Not while the fieldset is disabled for a save, when the card cannot be
+   chosen, and not on the chosen card, whose accent border would lose to this
+   selector's higher specificity. */
+.nw-fieldset:not(:disabled) .nw-look:not(:has(> .nw-look-input:checked)):hover {
   border-color: var(--border-strong);
 }
-.nw-look[aria-pressed="true"] {
+.nw-look:has(> .nw-look-input:checked) {
   border-color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent);
+}
+.nw-fieldset:disabled .nw-look {
+  cursor: progress;
 }
 
 /* A drawing of what each look sends (LookPicture in WelcomeEmailForm).
@@ -1783,15 +1736,22 @@ body:has(.pbi-banner) .nl-overview {
    its EMAIL, not of the app's theme: an email is the same colour whatever
    theme its author is in. So the grounds are the fixed --email-* tokens and
    the --brand-panel family, and the in-between greys are mixed from them.
-   Every look draws the photograph, because every look is built around one. */
+   Every look draws the photograph, because every look is built around one,
+   and ends in two products, because every look can carry them.
+   It stretches across the card whatever the card's own alignment: when the
+   cards were buttons, an iPhone drew each picture only as wide as its
+   contents (production, 4 Dec 2026), probably from the browser's own button
+   styles. tests/welcome-email-keyboard.test.ts sets the cards to flex-start
+   to check it. */
 .nw-look-pic {
   --look-ground: var(--email-card);
   --look-ink: var(--email-ink);
   --look-line: color-mix(in srgb, var(--email-ink) 22%, var(--email-card));
   display: flex;
   flex-direction: column;
+  align-self: stretch;
   gap: 5px;
-  height: 104px;
+  height: 144px;
   margin-bottom: 6px;
   border: 1px solid var(--border-soft);
   border-radius: 8px;
@@ -1872,6 +1832,63 @@ body:has(.pbi-banner) .nl-overview {
   gap: 7px;
 }
 
+/* The products: two cards side by side after the words, which is where and
+   how every look sends them (productsHtml in lib/newsletter.ts): a photo over
+   a name and a price, in a bordered card on the look's own product ground.
+   The photographs are two of the templates' sample products (a plant from
+   Next drop, a T-shirt from Launch), chosen because both are shot on a
+   plain, near-white ground: the email's photos are square and these boxes
+   are wide, so a crop to fill them showed a band through the middle of each
+   product. Shown whole instead, on a matching ground, they read as a shop's
+   product shots. */
+.nw-look-products {
+  display: flex;
+  gap: 5px;
+  flex: 0 0 auto;
+  padding: 0 10px;
+}
+.nw-look-product {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 2px 2px 3px;
+  border: 1px solid color-mix(in srgb, var(--email-ink) 12%, var(--email-card));
+  border-radius: 3px;
+  background: var(--email-card);
+}
+.nw-look-product-photo {
+  display: block;
+  height: 28px;
+  border-radius: 2px;
+  background: var(--email-card) center / contain no-repeat;
+}
+/* The plant is shot on a very light grey rather than white; this is its
+   ground, so it does not sit in a visible square. */
+.nw-look-product-photo--1 {
+  background-color: color-mix(in srgb, var(--email-ink) 4%, var(--email-card));
+  background-image: url("https://images.unsplash.com/photo-1485955900006-10f4d324d411?w=160&h=160&fit=crop&fm=jpg&q=70");
+}
+.nw-look-product-photo--2 {
+  background-image: url("https://images.unsplash.com/photo-1618354691373-d851c5c3a990?w=160&h=160&fit=crop&fm=jpg&q=70");
+}
+.nw-look-product-name {
+  display: block;
+  width: 62%;
+  height: 3px;
+  margin-top: 1px;
+  border-radius: 2px;
+  background: var(--look-ink);
+}
+.nw-look-product-price {
+  display: block;
+  width: 34%;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--look-line);
+}
+
 /* Feature: dark in both themes, as the email is. Painted with the
    --brand-panel family directly rather than through the --look-* variables,
    so tests/fixed-surface-ink.test.ts can see these are fixed-panel surfaces
@@ -1897,6 +1914,19 @@ body:has(.pbi-banner) .nl-overview {
 .nw-look-pic[data-look="editorial"] .nw-look-line--short {
   width: 50%;
 }
+.nw-look-pic[data-look="editorial"] .nw-look-products {
+  padding-top: 2px;
+}
+.nw-look-pic[data-look="editorial"] .nw-look-product {
+  border-color: color-mix(in srgb, var(--brand-panel-fg) 16%, var(--brand-panel));
+  background: color-mix(in srgb, var(--brand-panel-fg) 3%, var(--brand-panel));
+}
+.nw-look-pic[data-look="editorial"] .nw-look-product-name {
+  background: var(--brand-panel-fg);
+}
+.nw-look-pic[data-look="editorial"] .nw-look-product-price {
+  background: color-mix(in srgb, var(--brand-panel-fg) 40%, var(--brand-panel));
+}
 
 /* Journal: cream paper, the name above the photo. */
 .nw-look-pic[data-look="journal"] {
@@ -1915,14 +1945,14 @@ body:has(.pbi-banner) .nl-overview {
 /* Spotlight: a white card on light grey, the photo beside the words. */
 .nw-look-pic[data-look="spotlight"] {
   --look-ground: var(--email-light-canvas);
-  padding: 8px;
+  padding: 7px;
 }
 .nw-look-pic[data-look="spotlight"] .nw-look-card {
-  padding: 7px;
+  padding: 6px;
 }
 .nw-look-pic[data-look="spotlight"] .nw-look-photo {
   width: 42%;
-  height: 46px;
+  height: 40px;
   border-radius: 3px;
 }
 .nw-look-pic[data-look="spotlight"] .nw-look-row .nw-look-text {
@@ -1936,6 +1966,9 @@ body:has(.pbi-banner) .nl-overview {
 .nw-look-pic[data-look="spotlight"] .nw-look-card > .nw-look-text {
   padding: 2px 0 0;
 }
+.nw-look-pic[data-look="spotlight"] .nw-look-products {
+  padding: 0;
+}
 
 /* Poster: the colour block with the headline in it, then the photo. */
 .nw-look-pic[data-look="poster"] {
@@ -1947,7 +1980,7 @@ body:has(.pbi-banner) .nl-overview {
   align-items: center;
   gap: 5px;
   flex: 0 0 auto;
-  padding: 9px 10px 10px;
+  padding: 8px 10px;
   background: var(--email-accent);
 }
 .nw-look-band .nw-look-masthead {
@@ -1960,10 +1993,13 @@ body:has(.pbi-banner) .nl-overview {
   background: var(--email-card);
 }
 .nw-look-pic[data-look="poster"] .nw-look-photo {
-  height: 34px;
+  height: 30px;
 }
 .nw-look-pic[data-look="poster"] > .nw-look-text {
   padding-top: 7px;
+}
+.nw-look-pic[data-look="poster"] .nw-look-products {
+  padding-top: 5px;
 }
 
 /* Postcard: a white card on sand, the photo framed inside it. */
@@ -1976,10 +2012,13 @@ body:has(.pbi-banner) .nl-overview {
   border-radius: 2px;
 }
 .nw-look-pic[data-look="postcard"] .nw-look-photo {
-  height: 52px;
+  height: 44px;
 }
 .nw-look-pic[data-look="postcard"] .nw-look-text {
   padding: 3px 4px 0;
+}
+.nw-look-pic[data-look="postcard"] .nw-look-products {
+  padding: 0 4px;
 }
 
 .nw-look-name {
@@ -2024,6 +2063,7 @@ body:has(.pbi-banner) .nl-overview {
   font-weight: 700;
 }
 .nw-photo-help {
+  max-width: 46ch;
   margin: 0 0 4px;
   font-size: 0.75rem;
   line-height: 1.5;
@@ -2085,7 +2125,21 @@ body:has(.pbi-banner) .nl-overview {
   position: absolute;
   inset: -3px 0;
 }
-.nw-seg-btn[aria-pressed="true"] {
+/* A <label> around a radio, drawn as the segment. */
+.nw-seg-btn {
+  display: inline-flex;
+  align-items: center;
+}
+.nw-seg-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+.nw-seg-btn:has(> .nw-seg-input:checked) {
   background: var(--surface);
   color: var(--text);
   box-shadow: inset 0 0 0 1px var(--border);
@@ -2121,13 +2175,19 @@ body:has(.pbi-banner) .nl-overview {
 }
 /* The line that says the preview's photograph is a sample (WelcomePreview).
    Between the header and the email, so it is read before the picture is. */
+/* Capped at the house reading width (STYLE-GUIDE section 3); at the
+   preview's full width its lines ran to 86 characters. The rule under it is
+   the frame's, so it still spans the card. */
 .nw-mail-sample {
+  max-width: 46ch;
   margin: 0;
   padding: 10px 16px;
-  border-bottom: 1px solid var(--border-soft);
   font-size: 0.75rem;
   line-height: 1.5;
   color: var(--text-3);
+}
+.nw-mail-sample + .nw-mail-frame {
+  border-top: 1px solid var(--border-soft);
 }
 .nw-mail-sample b {
   color: var(--text);
@@ -2169,8 +2229,13 @@ body:has(.pbi-banner) .nl-overview {
   font-weight: 600;
   color: var(--muted);
 }
-.nw-bar-status[data-tone="bad"] {
+.nw-bar-status--bad {
   color: var(--pdf-fg);
+}
+/* A refusal takes focus (WelcomeEmailForm's refuse), so it draws the ring. */
+.nw-bar-status:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--accent));
+  outline-offset: 2px;
 }
 .nw-bar-actions {
   display: flex;
@@ -2180,10 +2245,49 @@ body:has(.pbi-banner) .nl-overview {
 .nw-back:focus-visible,
 .nw-onoff:focus-visible,
 .nw-chip:focus-visible,
-.nw-look:focus-visible,
-.nw-seg-btn:focus-visible {
+.nw-look:has(> .nw-look-input:focus-visible),
+.nw-seg-btn:has(> .nw-seg-input:focus-visible) {
   outline: 2px solid var(--focus-ring, var(--accent));
   outline-offset: 2px;
+}
+/* The radios carry focus; the ring is drawn on the card or segment you can
+   see, so the global input ring (around an invisible box) is cancelled. */
+.nw-look-input:focus-visible,
+.nw-seg-input:focus-visible {
+  outline: none;
+}
+
+/*
+  ── THE CHOICE, IN FORCED COLOURS (4 Dec 2026) ──
+  Windows' contrast themes repaint every colour with the system's own and
+  drop box-shadow, so the chosen look (an accent border and an inset shadow)
+  and the chosen preview segment (a lighter ground and a shadow) were drawn
+  exactly like the others. Highlight is the system's colour for "this one is
+  selected"; the look's border also thickens, so it is not colour alone. The
+  padding gives back what the border takes, so nothing moves.
+
+  The chosen segment had only the colour until 5 Dec 2026 (CodeRabbit on
+  #77): its radio is invisible, so nothing but Highlight marked it. It
+  gets a 2px frame in CanvasText now, which the others do not have, so the
+  choice is a shape too. Inside the box, so the segment does not grow; the
+  padding and the hit area give back what the frame takes, so the text
+  does not move and the target stays 44px tall. The focus ring is an
+  outline, drawn outside the frame, so the two never merge.
+*/
+@media (forced-colors: active) {
+  .nw-look:has(> .nw-look-input:checked) {
+    border: 3px solid Highlight;
+    padding: 8px 8px 10px;
+  }
+  .nw-seg-btn:has(> .nw-seg-input:checked) {
+    border: 2px solid CanvasText;
+    padding: 0 10px;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .nw-seg-btn:has(> .nw-seg-input:checked)::after {
+    inset: -5px -2px;
+  }
 }
 
 @media (max-width: 1100px) {

@@ -716,6 +716,44 @@ describe("the signed-in screens that had no harness", () => {
     expect(html).toContain("Manage");
   });
 
+  it("/settings/billing — subscription paused at Stripe (5 Dec 2026)", async () => {
+    // The webhook puts a paused subscription on 'trial' and keeps its id, so
+    // checkout would refuse it: the page must offer the portal, not plans.
+    h.stripeConfigured.mockReturnValue(true);
+    h.getWorkspaceEntitlement.mockResolvedValue({
+      plan: "trial",
+      onTrial: false,
+      comped: false,
+      mayReceive: true,
+      maySendCampaigns: false,
+      daysLeft: null,
+      blockedReason: "subscription_paused",
+    } satisfies Entitlement);
+    const html = record("billing-paused", renderToStaticMarkup(await BillingPage()));
+    expect(html).toContain("Subscription paused");
+    expect(html).toContain("Manage billing in Stripe");
+    expect(html).not.toContain("Choose a plan");
+    expect(html).not.toMatch(/Free trial/);
+  });
+
+  it("/settings/billing — an active subscription with an unmapped price needs reconciliation", async () => {
+    h.stripeConfigured.mockReturnValue(true);
+    h.getWorkspaceEntitlement.mockResolvedValue({
+      plan: "trial",
+      onTrial: false,
+      comped: false,
+      mayReceive: true,
+      maySendCampaigns: false,
+      daysLeft: null,
+      blockedReason: "subscription_unmapped",
+    } satisfies Entitlement);
+    const html = record("billing-unmapped", renderToStaticMarkup(await BillingPage()));
+    expect(html).toContain("Subscription needs checking");
+    expect(html).toContain("Manage billing in Stripe");
+    expect(html).not.toContain("Choose a plan");
+    expect(html).not.toMatch(/Subscription paused/);
+  });
+
   /*
     ── 28 NOV 2026: CHROME NO HARNESS HAD RENDERED ──
     The trial banner and the operator pill sit above every signed-in screen
@@ -748,6 +786,23 @@ describe("the signed-in screens that had no harness", () => {
     } satisfies Entitlement);
     const block = record("trial-block", renderToStaticMarkup((await TrialBanner({ workspaceId: 3, sendingPaused: false }))!));
     expect(block).toContain("nothing has been deleted");
+
+    h.getWorkspaceEntitlement.mockResolvedValue({
+      plan: "trial",
+      onTrial: false,
+      comped: false,
+      mayReceive: true,
+      maySendCampaigns: false,
+      daysLeft: null,
+      blockedReason: "subscription_unmapped",
+    } satisfies Entitlement);
+    const unmapped = record(
+      "trial-unmapped",
+      renderToStaticMarkup((await TrialBanner({ workspaceId: 3, sendingPaused: false }))!),
+    );
+    expect(unmapped).toContain("match your subscription to a plan");
+    expect(unmapped).toContain("Manage billing");
+    expect(unmapped).not.toContain("Choose a plan");
   });
 
   it("the operator pill, recorded and not recorded", async () => {

@@ -57,6 +57,7 @@ const trialStartedToday = {
   plan: "trial",
   trialStartedAt: NOW,
   stripeSubscriptionId: null,
+  subscriptionStatus: null,
   currentPeriodEnd: null,
 } satisfies WorkspaceBilling;
 

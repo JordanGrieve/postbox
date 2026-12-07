@@ -79,7 +79,11 @@ type SubscriptionRead = Pick<Stripe.Subscription, "id" | "status" | "metadata"> 
   };
 };
 
-function subscription(status: Stripe.Subscription.Status, id = "sub_1"): Stripe.Subscription {
+function subscription(
+  status: Stripe.Subscription.Status,
+  id = "sub_1",
+  priceId = "price_growth",
+): Stripe.Subscription {
   // Annotated, not inferred: excess-property checking still rejects a wrong
   // field name, and the widened type is one Stripe.Subscription narrows to.
   const read: SubscriptionRead = {
@@ -87,7 +91,7 @@ function subscription(status: Stripe.Subscription.Status, id = "sub_1"): Stripe.
     status,
     metadata: { workspaceId: "3" },
     items: {
-      data: [{ price: { id: "price_growth" }, current_period_end: 1_800_000_000 }],
+      data: [{ price: { id: priceId }, current_period_end: 1_800_000_000 }],
     },
   };
   return read as Stripe.Subscription;
@@ -191,6 +195,114 @@ describe("order does not matter", () => {
   });
 });
 
+describe("a paused subscription (5 Dec 2026)", () => {
+  /*
+    It used to keep its plan: only canceled and incomplete_expired counted as
+    not paying, so a paused customer went on sending on a plan nobody was
+    billing for. Now a pause drops the workspace to 'trial' and KEEPS the
+    subscription id, which is what lib/trial.ts reads as paused and what lets
+    the resume be applied.
+  */
+  const event = (type: string, id: string) => ({
+    id,
+    type,
+    data: { object: subscription("paused") },
+  });
+
+  it("customer.subscription.paused drops the plan and keeps the subscription", async () => {
+    h.retrieve.mockResolvedValue(subscription("paused"));
+    const res = await POST(delivery(event("customer.subscription.paused", "evt_pause")));
+    expect(res.status).toBe(200);
+    expect(h.claim).toHaveBeenCalledWith(
+      "evt_pause",
+      "customer.subscription.paused",
+      "sub_1",
+    );
+    expect(h.set).toHaveBeenCalledWith(
+      expect.objectContaining({
+        plan: "trial",
+        subscriptionStatus: "paused",
+        stripeSubscriptionId: "sub_1",
+      }),
+    );
+  });
+
+  it("a pause read from customer.subscription.updated drops it too", async () => {
+    // Whatever event prompts the re-read, the status decides.
+    h.retrieve.mockResolvedValue(subscription("paused"));
+    await POST(delivery(updated("evt_upd_pause", "active")));
+    expect(h.set).toHaveBeenCalledWith(
+      expect.objectContaining({ plan: "trial", stripeSubscriptionId: "sub_1" }),
+    );
+  });
+
+  it("customer.subscription.resumed restores the plan", async () => {
+    h.retrieve.mockResolvedValue(subscription("active"));
+    const res = await POST(delivery(event("customer.subscription.resumed", "evt_resume")));
+    expect(res.status).toBe(200);
+    expect(h.claim).toHaveBeenCalledWith(
+      "evt_resume",
+      "customer.subscription.resumed",
+      "sub_1",
+    );
+    expect(h.set).toHaveBeenCalledWith(
+      expect.objectContaining({
+        plan: "growth",
+        subscriptionStatus: "active",
+        stripeSubscriptionId: "sub_1",
+      }),
+    );
+  });
+
+  it("claims a checkout under the subscription it names, as a string or an object", async () => {
+    // Checkout races the .created and .updated events for the same
+    // subscription, so it must take the same per-subscription claim.
+    for (const [id, sub] of [
+      ["evt_co_string", "sub_co"],
+      ["evt_co_object", { id: "sub_co" }],
+    ] as const) {
+      const res = await POST(delivery({
+        id,
+        type: "checkout.session.completed",
+        data: { object: { client_reference_id: "3", subscription: sub } },
+      }));
+      expect(res.status).toBe(200);
+      expect(h.claim).toHaveBeenCalledWith(id, "checkout.session.completed", "sub_co");
+    }
+  });
+
+  it("keeps a newly observed paused subscription for a trial without granting a plan", async () => {
+    h.retrieve.mockResolvedValue(subscription("paused", "sub_new", "price_unknown"));
+    await POST(delivery({
+      id: "evt_pause_unknown",
+      type: "customer.subscription.paused",
+      data: { object: subscription("paused", "sub_new", "price_unknown") },
+    }));
+    expect(h.set).toHaveBeenCalledWith(
+      expect.objectContaining({
+        plan: "trial",
+        subscriptionStatus: "paused",
+        stripeSubscriptionId: "sub_new",
+      }),
+    );
+    expect(h.set).not.toHaveBeenCalledWith(expect.objectContaining({ plan: "growth" }));
+  });
+
+  it("records an active unknown price for reconciliation without granting it", async () => {
+    h.retrieve.mockResolvedValue(subscription("active", "sub_unknown", "price_unknown"));
+    await POST(delivery({
+      id: "evt_unknown_price",
+      type: "customer.subscription.resumed",
+      data: { object: subscription("paused", "sub_unknown", "price_unknown") },
+    }));
+    expect(h.set).toHaveBeenCalledWith({
+      stripeSubscriptionId: "sub_unknown",
+      subscriptionStatus: "active",
+    });
+    expect(h.set).not.toHaveBeenCalledWith(expect.objectContaining({ plan: "growth" }));
+  });
+});
+
 describe("what is recorded", () => {
   it("an event this endpoint does not act on is acknowledged, not recorded", async () => {
     const res = await POST(
@@ -213,7 +325,10 @@ describe("what is recorded", () => {
 describe("lib/stripe-events.ts, as SQL", () => {
   const dialect = new PgDialect();
   const flat = (q: unknown) => dialect.sqlToQuery(q as SQL).sql.replace(/\s+/g, " ");
-  const execute = vi.hoisted(() => vi.fn());
+  // A plain value, not vi.hoisted (3 Dec 2026): no hoisted vi.mock factory
+  // reads it, only the vi.doMock call below (which runs in order) and the
+  // tests. Vitest 5 refuses a vi.hoisted call below the top level.
+  const execute = vi.fn();
 
   async function realEvents() {
     vi.resetModules();
@@ -225,18 +340,23 @@ describe("lib/stripe-events.ts, as SQL", () => {
   it("claims a new id, or takes over only a stale claim that was never stamped", async () => {
     execute.mockResolvedValue({ rows: [{ claimed: true, done: false }] });
     const { claimStripeEvent } = await realEvents();
-    expect(await claimStripeEvent("evt_1", "customer.subscription.updated")).toBe("claimed");
-    const q = flat(execute.mock.calls.at(-1)![0]);
-    expect(q).toContain("INSERT INTO stripe_events (id, type, claimed_at)");
-    expect(q).toMatch(
-      /ON CONFLICT \(id\) DO UPDATE SET claimed_at = now\(\) WHERE stripe_events\.processed_at IS NULL AND stripe_events\.claimed_at < now\(\)/,
-    );
+    expect(await claimStripeEvent("evt_1", "customer.subscription.updated", "sub_1")).toBe("claimed");
+    const claimQuery = execute.mock.calls.at(-1)![0];
+    const q = flat(claimQuery);
+    const cleanup = flat(execute.mock.calls.at(-2)![0]);
+    expect(q).toContain("INSERT INTO stripe_events (id, type, subscription_id, claimed_at)");
+    expect(q).toContain("ON CONFLICT DO NOTHING");
+    expect(dialect.sqlToQuery(claimQuery as SQL).params).toContain("sub_1");
+    expect(cleanup).toContain("DELETE FROM stripe_events");
+    expect(cleanup).toContain("subscription_id = $3");
   });
 
   it("tells an applied event from one being applied", async () => {
     const { claimStripeEvent } = await realEvents();
+    execute.mockResolvedValueOnce({ rows: [] });
     execute.mockResolvedValueOnce({ rows: [{ claimed: false, done: true }] });
     expect(await claimStripeEvent("evt_1", "t")).toBe("done");
+    execute.mockResolvedValueOnce({ rows: [] });
     execute.mockResolvedValueOnce({ rows: [{ claimed: false, done: false }] });
     expect(await claimStripeEvent("evt_1", "t")).toBe("busy");
   });

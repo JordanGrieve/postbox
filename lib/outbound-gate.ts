@@ -295,5 +295,7 @@ const BILLING_SHORT: Record<BlockedReason, string> = {
   trial_ticket_limit: "your trial's conversation limit is reached",
   trial_subscriber_limit: "your trial's subscriber limit is reached",
   subscription_lapsed: "your last payment did not go through",
+  subscription_paused: "your subscription is paused",
+  subscription_unmapped: "your subscription's plan needs checking",
   plan_excludes_newsletters: "your plan does not include newsletters",
 };

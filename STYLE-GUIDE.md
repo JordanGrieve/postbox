@@ -48,6 +48,18 @@ Rules:
   token. The only literal hexes allowed are the theme swatches in
   `ThemePicker.tsx` (they must show a theme that is NOT applied) and the
   impersonation pill (it must look identical in every theme).
+- **Forced colours are the one place to name a colour (4 Dec 2026).**
+  Windows' contrast themes replace every colour with the system's own and
+  drop `box-shadow`. So a state shown only by a colour or a shadow, such as
+  a chosen card or a selected segment, looks like everything else.
+  - Inside `@media (forced-colors: active)`, use only the system keywords
+    (`Highlight`, `HighlightText`, `CanvasText`). Tokens are overridden
+    there anyway; these are the colours the browser keeps.
+  - Pair the colour with a change of shape, such as a thicker border, so
+    the state isn't shown by colour alone.
+  - The chosen look and preview segment in `app/newsletter.css` are the
+    model. `tests/welcome-email-keyboard.test.ts` checks them.
+  - A focus ring must be an `outline`, which forced colours keeps.
 - **A surface that paints its own background sets its own ink.** `--nav` is
   dark in both themes, so it has `--nav-fg` / `--nav-muted` and never uses
   `--text`. Any new fixed-colour surface needs its own pair, and a test
@@ -117,7 +129,10 @@ header had six 24px controls when this was decided.
   layout: `position: relative` on the control and an invisible
   `::before`/`::after` with negative `inset`. A 14–16px cross gets
   `inset: -14px` (a SQUARE — a 44px circle's corners fall 8px short of the
-  square the probe tests). A 32px chip gets `inset: -6px 0`.
+  square the probe tests). A 32px chip gets `inset: -6px 0`, **plus its
+  border**: the pseudo is placed against the padding box, inside the
+  border, so a chip with a 1px border needs `-7px` to reach 44. The
+  welcome screen's insert chips had `-6px` and were 42px (5 Dec 2026).
 - **Then space the rows so the hit areas do not overlap.** 32px chips with
   6px of hit area each side need a **12px** row gap (32 + 12 = 44). This is
   the only reason `.pbm-subject-chips` has `gap: 12px 8px`.
@@ -195,6 +210,36 @@ button inverts to `--brand-panel-fg` with `--brand-panel` ink, or it would be
 black on black in light. No coloured glows or gradients: `--glow` is
 transparent and every gradient token is flat.
 
+### Changing a shared class on one screen (4 Dec 2026)
+
+An element that carries a shared class (`.stg-identity-warn`, `.home-h2`)
+and a screen's own class from another stylesheet must not set the same
+property in two one-class rules. They tie, so the stylesheet the browser
+loaded last wins. That depends on how the build orders a route's sheets
+(a component's import counts where the component is imported), and on the
+page you came from. It put the welcome email's warning against its switch,
+and kept every guide page's title at the homepage's size.
+- The rule that should win names both classes (`.home-h2.gd-title`), or
+  where the element sits (`.nw-head .nw-warn`). Then it beats any one-class
+  rule in any order.
+- `tests/stylesheet-order.test.ts` fails on a tie between one-class rules
+  under `app/` and `components/`, for the class names written out in a
+  `className` (one built from a variable, like `` `${prefix}-card` ``, is
+  not read). `globals.css` is exempt, because it always loads first. It
+  can't see two rules of two classes each tying, so don't override a
+  two-class rule from another sheet with another two-class rule.
+
+### Words only a screen reader hears (4 Dec 2026)
+
+Text hidden with `.stg-sr-only` or `.pbm-sr` is out of flow. A plain space
+at either end of it collapses, and so does whitespace between flex or grid
+items. NVDA then reads the words run together: "£12per month",
+"To reply0", "Removeproduct 1". Put a no-break space at the hidden edge
+instead: `Remove<span className="stg-sr-only">&nbsp;product 1</span>`,
+`<span className="pbm-sr">,&nbsp;</span>`.
+`tests/spoken-separators.test.tsx` scans every hidden element for a plain
+space at its edge, and renders the known places to check the joins.
+
 ### Results and errors (28 Nov 2026)
 
 Say every result and every refusal through `components/LiveRegion.tsx`:
@@ -206,6 +251,13 @@ settings editor, `useFieldError`), and take focus on a refused submit —
 the field, or the message when it is about no field. A button that is busy
 uses `aria-disabled`, not `disabled`, when it holds the focus that pressed
 it.
+
+A warning that appears while a field is still being typed in, such as a
+picture link that does not start with https://, is not a refusal yet. It
+is polite (`kind="status"`), still tied to the field, because an alert on
+the first letter would talk over every keystroke after it. When a save is
+stopped over that field, the same words move into an alert and the field
+takes focus. `components/newsletter/LinkInput.tsx` does both (5 Dec 2026).
 
 ### Confirming what cannot be undone (28 Nov 2026)
 
