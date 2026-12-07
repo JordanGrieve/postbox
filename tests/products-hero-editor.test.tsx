@@ -31,7 +31,9 @@ function Parent({ start, decline = false }: { start: DraftProduct[]; decline?: b
       disabled={false}
       showHero={false}
       onChange={(change) => {
-        if (!decline && change.products) setProducts(change.products);
+        if (decline || !change.products) return false;
+        setProducts(change.products);
+        return true;
       }}
       newProduct={() => blankDraftProduct(next.current++)}
     />
@@ -48,7 +50,7 @@ describe("what the product editor says", () => {
       heroImageAlt: "",
       disabled: false,
       showHero: false,
-      onChange: () => {},
+       onChange: () => true,
       newProduct: () => blankDraftProduct(99),
     };
     // The composer draws an empty draft, then the saved one after a fetch.
@@ -137,12 +139,33 @@ describe("what the product editor says", () => {
     expect(document.activeElement).toBe(add);
   });
 
+  it("does not announce an empty draft restored after the parent declines the last removal", () => {
+    const props = {
+      heroImageUrl: "",
+      heroImageAlt: "",
+      disabled: false,
+      showHero: false,
+      onChange: () => false,
+      newProduct: () => blankDraftProduct(99),
+    };
+    const { rerender } = render(<ProductsHeroEditor {...props} products={[row(1, "Loaf")]} />);
+    const remove = screen.getByRole("button", { name: "Remove product 1" });
+    remove.focus();
+    fireEvent.click(remove);
+
+    // The parent declined, then restored an empty kept draft. The component
+    // must not mistake that state for an accepted removal.
+    rerender(<ProductsHeroEditor {...props} products={[]} />);
+    expect(said().textContent).toBe("");
+    expect(document.activeElement).not.toBe(screen.getByRole("button", { name: "Add a product" }));
+  });
+
   const unheld = {
     heroImageUrl: "",
     heroImageAlt: "",
     disabled: false,
     showHero: false,
-    onChange: () => {},
+    onChange: () => true,
     newProduct: () => blankDraftProduct(99),
   };
 

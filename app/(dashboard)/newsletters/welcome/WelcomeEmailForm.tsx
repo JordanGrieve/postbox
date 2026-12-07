@@ -203,11 +203,12 @@ export default function WelcomeEmailForm({
     return null;
   }
 
-  function patchMedia(next: Partial<HeroAndProducts>) {
+  function patchMedia(next: Partial<HeroAndProducts>): boolean {
     if (next.heroImageUrl !== undefined) setHeroUrl(next.heroImageUrl);
     if (next.heroImageAlt !== undefined) setHeroAlt(next.heroImageAlt);
     if (next.products !== undefined) setProducts(next.products);
     touch();
+    return true;
   }
 
   /*
