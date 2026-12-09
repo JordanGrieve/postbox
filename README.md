@@ -26,9 +26,11 @@ deployment, with their data kept apart.
 - **A newsletter in the same place.** A signup form for the business's site,
   a branded welcome email, a composer with an image and products, unsubscribe
   and bounce suppression, and a consent record on every subscriber.
-- **Sending never doubles up.** Each recipient row is claimed before the
-  email goes out, so a crash loses at most one email and never sends one
-  twice.
+- **A send is claimed before it goes out.** Each recipient row is claimed
+  before the email is handed to Resend, so a crash mid-send loses at most one
+  email rather than repeating the batch. One gap remains: if Resend accepts
+  an email but saving its message ID then fails, the row is marked failed
+  even though it was sent, and a retry could send it again.
 - **Held to WCAG 2.2 AAA.** Contrast, 44px targets, text zoom and reduced
   motion are checked in CI. [STYLE-GUIDE.md](STYLE-GUIDE.md) has the rules.
 
@@ -80,8 +82,11 @@ cp .env.example .env.local
 ### 3. Set up a development database
 
 `db/guard.ts` refuses to connect from your machine unless
-`DATABASE_ENV=development` says the database is a development one. This
-stops a laptop from ever running against production.
+`DATABASE_ENV=development` says the database is a development one, which
+makes running against production by accident much less likely. It trusts
+that declaration and doesn't inspect the URL, so a production URL labelled
+`development` gets through. `ALLOW_PRODUCTION_DB=1` deliberately allows a
+production connection for one command.
 
 **Neon:** make a schema-only branch and point `DATABASE_URL` at it. Then apply
 the migrations and add fake data:
@@ -93,6 +98,11 @@ npm run db:migrate
 ```bash
 npm run db:seed-dev
 ```
+
+If `npm run db:migrate` exits with no error message, the branch has the
+tables but not Drizzle's record of which migrations ran.
+[docs/DEV-DATABASE.md](docs/DEV-DATABASE.md) explains how to rebuild the dev
+branch from migrations. Do this only on your dev branch, never on production.
 
 **Docker:** with Docker Desktop running, start a local Postgres:
 
@@ -136,7 +146,7 @@ that feature off with a clear error rather than running unprotected.
 | `NEXT_PUBLIC_SENTRY_DSN`, `SENTRY_AUTH_TOKEN` | No | Error reporting and source-map upload |
 | `OPEN_SIGNUP` | No | `true` allows self-serve sign-up. Default is invite-only |
 | `POSTBOX_CONTACT_KEY` | No | Lets Postbox's own `/contact` page post into its workspace |
-| `IMPERSONATION_CHAIN_SECRET`, `ADMIN_ACTION_CHAIN_SECRET` | No | Key the audit-log hash chains. Choose once: they can't be rotated |
+| `IMPERSONATION_CHAIN_SECRET`, `ADMIN_ACTION_CHAIN_SECRET` | No | Key the audit-log hash chains. Set each before its chain has rows. Setting or changing one later makes the existing rows fail verification until `npm run db:rekey-chains` re-hashes them (see [Scripts](#scripts)) |
 
 ## Scripts
 
@@ -150,6 +160,7 @@ that feature off with a clear error rather than running unprotected.
 | `npm run db:seed-dev` | Fake data for a development database |
 | `npm run db:local:up` / `down` / `reset` / `migrate` | Disposable Postgres in Docker |
 | `npm run db:seed` / `db:seed-client` / `db:bootstrap` | A demo workspace, a client workspace, the first admin |
+| `npm run db:rekey-chains` | Re-hashes both audit chains under a new secret given in `NEW_CHAIN_SECRET`. Without `-- --write` it's a dry run that changes nothing. Against production it also needs `ALLOW_PRODUCTION_DB=1`. Read the top of `db/rekey-chains.ts` first |
 
 [ENGINEERING.md](ENGINEERING.md) lists every command and when to use it.
 
@@ -187,10 +198,16 @@ Signup form ──▶ POST /api/subscribe/:key ──▶ subscribers ──▶ w
 Composer ─────▶ campaign_recipients ──▶ hourly sweep or Send now ──▶ Resend
 ```
 
-**Keeping businesses apart.** Every ticket, message, contact, subscriber and
-campaign row carries a `workspace_id`, and every SQL statement that touches
-them filters on it inside the statement. `tests/tenancy-invariants.test.ts`
-reads every raw SQL statement in the repo and fails if one doesn't. Public
+**Keeping businesses apart.** Tickets, contacts, subscribers and campaigns
+carry a `workspace_id`, and queries on them filter by it inside the
+statement. Rows such as ticket messages, labels and campaign recipients have
+no `workspace_id` of their own and get their workspace through a parent
+row. `tests/tenancy-invariants.test.ts` reads the raw SQL that touches six
+of those tables (labels, stars, reads, attachments, list memberships and
+campaign recipients) and fails if a statement doesn't constrain the
+workspace.
+It doesn't check query-builder reads or every table, so it's a safety net,
+not proof that every query is scoped. Public
 endpoints find the workspace by its key. Signed-in screens take it from the
 Clerk session, never from the request. Public write paths are rate-limited
 per key in Postgres, so the limits hold across serverless instances.
