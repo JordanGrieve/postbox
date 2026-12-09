@@ -1,135 +1,254 @@
-# Postbox — a support inbox and newsletter for small businesses
+# Postbox
 
-A standalone multi-tenant SaaS product. A business connects its website
-contact form and its support email, and everything becomes a threaded ticket
-inbox it replies from. Replies go out as real email from
-`"Business Name" <replies@postbox.help>` and the customer's reply threads back
-into the same ticket. The same workspace carries the business's newsletter: a
-signup form for its site, a welcome email in its own branding, a composer with
-an image and products, and a send pipeline with unsubscribe and suppression.
+A support inbox and newsletter for small businesses: contact-form enquiries
+and customer emails become threaded tickets the business replies to, and the
+same workspace runs its mailing list.
 
-Live at `postbox.help`. Its own repo, database and domain, completely separate
-from any client site. Start with `ENGINEERING.md`: how a change is planned,
-checked (`npm run check`), reviewed and merged, and what the code must look
-like. See `PROJECT_STATUS.md` for where things stand, `DEPLOYMENT.md` for the
-pipeline, `STYLE-GUIDE.md` before touching a screen, and `AGENTS.md` for the
-engineering rules this codebase learned the hard way.
+[![CI](https://github.com/JordanGrieve/postbox/actions/workflows/ci.yml/badge.svg)](https://github.com/JordanGrieve/postbox/actions/workflows/ci.yml)
 
-## Stack
+**Live:** https://postbox.help
 
-- **Next.js 16** (App Router, Turbopack) + React 19 + TypeScript
-- **Neon** Postgres via **Drizzle ORM**
-- **Clerk** for sign-in (production instance, Google OAuth)
-- **Resend** for every email: ticket replies, notifications, auto-replies,
-  welcome emails, campaigns, and inbound parsing
+## About
+
+Small businesses get enquiries from a website form, a shared mailbox and
+replies to old emails, and they end up in three places. Postbox puts them in
+one inbox. Each business gets its own workspace, and many businesses share one
+deployment, with their data kept apart.
+
+- **One inbox for every enquiry.** A website contact form posts straight in,
+  and email forwarded to the workspace's inbound address becomes a ticket.
+  An email that mentions an order number becomes a higher-priority order
+  ticket.
+- **Replies are real email.** They go out as `"Business Name"
+  <replies@postbox.help>`, and the customer's answer threads back into the
+  same ticket. Each ticket's reply address carries its own secret, so a
+  ticket number alone can't be used to mail into another business's thread.
+- **A newsletter in the same place.** A signup form for the business's site,
+  a branded welcome email, a composer with an image and products, unsubscribe
+  and bounce suppression, and a consent record on every subscriber.
+- **Sending never doubles up.** Each recipient row is claimed before the
+  email goes out, so a crash loses at most one email and never sends one
+  twice.
+- **Held to WCAG 2.2 AAA.** Contrast, 44px targets, text zoom and reduced
+  motion are checked in CI. [STYLE-GUIDE.md](STYLE-GUIDE.md) has the rules.
+
+It deliberately doesn't write replies with AI, connect to online shops, or
+send automated email sequences.
+
+## Tech stack
+
+- **Next.js 16** (App Router, Turbopack), **React 19**, **TypeScript**
+- **Neon** Postgres through **Drizzle ORM**
+- **Clerk** for sign-in
+- **Resend** for all email, sending and inbound parsing
 - **Stripe** for billing, **Sentry** for errors
-- **Vercel** (London) for hosting, **GitHub Actions** for CI and every
-  scheduled job
+- **Vercel** (London region) for hosting, **GitHub Actions** for CI and the
+  scheduled jobs
 
-## How it works
+## Getting started
 
-```
-Client website form ──▶ POST /api/tickets/:key ─────▶ ┐
-Forwarded email ──────▶ POST /api/inbound (Resend) ──▶ ├─▶ tickets + ticket_messages
-                                                       ┘          │
-                         Dashboard (Clerk-authed) ◀───────────────┘
-                         reply ─▶ Resend ─▶ customer ─▶ Reply-To: ticket+TKT-<id>-<secret>@postbox.help
-                                                         └─▶ POST /api/inbound threads it back
+### Prerequisites
 
-Signup form ──▶ POST /api/subscribe/:key ──▶ subscribers ──▶ welcome email
-Composer ─────▶ campaign_recipients ──▶ hourly sweep / Send now ──▶ Resend ──▶ bounces suppress
-```
+- npm 11, Node 24 (the version in [`.nvmrc`](.nvmrc))
+- A Clerk application (development keys are fine)
+- A database: a schema-only Neon branch, or Postgres in Docker
+- A Resend API key, if you want email to actually send
 
-**Tickets** arrive three ways and land in one inbox: a contact-form POST with
-a workspace or form key (CORS-enabled; fields are read by meaning so Shopify,
-WordPress and Elementor names all work), an email forwarded to the workspace's
-inbound address, and the same email flow with an order number in it, which
-makes a higher-priority `order` ticket. Replies to a ticket carry a per-ticket
-secret in the Reply-To address, so a sequential id alone cannot be used to
-mail into another tenant's thread. Enquiries outside the workspace's business
-hours get a held auto-reply once it opens.
+### 1. Install
 
-**Newsletters** are single opt-in by default (an operator can put a workspace
-back on double opt-in), with consent evidence recorded on every row. Campaigns
-go to every confirmed subscriber in the workspace. Sending claims one
-recipient row at a time before calling the provider, so a crash loses at most
-one email and never sends one twice.
+The lockfile is written by npm 11. Check your version with `npm -v`.
 
-## Multi-tenancy
-
-- Every ticket, message, contact, subscriber and campaign carries a
-  `workspace_id`, and every statement that touches them carries the predicate
-  *inside* the statement. `tests/tenancy-invariants.test.ts` reads every raw
-  SQL statement in the repo and fails if one does not.
-- Public endpoints identify the workspace by key only. The dashboard takes
-  the workspace from the Clerk session, never from the request.
-- Public write paths are rate-limited per key in Postgres, so the limits hold
-  across serverless instances.
-- Operators act inside a client workspace only with an open, hash-chained
-  audit session; the client sees the visits in Settings → Access log.
-
-## Project layout
-
-```
-app/
-  page.tsx, pricing/, contact/, (legal)/     Public marketing and legal pages
-  (dashboard)/
-    inbox/                                   The inbox, folders, labels, search
-    tickets/[id]/                            A thread, with the contact rail
-    newsletters/, newsletters/welcome/       The composer and the welcome email
-    subscribers/                             The subscriber list
-    settings/                                General, install, forms, labels, team,
-                                             auto-reply, billing, contacts, access log
-  (admin)/admin/                             The operator console
-  s/, u/                                     Subscribe and unsubscribe pages a client's customer sees
-  api/                                       Route handlers: tickets, inbound, campaigns,
-                                             subscribe, billing, webhooks, cron, workspace
-components/                                  mail/, newsletter/, marketing/, skeletons/
-lib/                                         Domain logic; pure halves beside their IO halves
-db/                                          Drizzle schema, migrations, guard, seed scripts
-tests/                                       Vitest; render harnesses for every signed-in screen
-proxy.ts                                     Clerk route gating; the public-route list lives here
+```bash
+npm ci
 ```
 
-## Local setup
+If `npm -v` says 10, run this instead:
 
-1. `npm install` (npm 11, Node 24; `npx npm@11 install` if `npm -v` says 10).
-2. Copy `.env.example` to `.env.local` and fill in Neon, Clerk and Resend.
-   Read the comments; most variables explain what happens when they are unset.
-3. **Make a development database.** `db/guard.ts` refuses to connect from a
-   laptop unless `DATABASE_ENV=development` declares one. `docs/DEV-DATABASE.md`
-   is the two-minute setup with a schema-only Neon branch.
-4. `npm run db:migrate` then `npm run db:seed-dev` for believable fake data.
-5. `npm run dev`.
+```bash
+npx npm@11 ci
+```
+
+### 2. Configure
+
+Copy the example file, then fill in at least the variables marked
+"required" under [Configuration](#configuration).
+
+```bash
+cp .env.example .env.local
+```
+
+### 3. Set up a development database
+
+`db/guard.ts` refuses to connect from your machine unless
+`DATABASE_ENV=development` says the database is a development one. This
+stops a laptop from ever running against production.
+
+**Neon:** make a schema-only branch and point `DATABASE_URL` at it. Then apply
+the migrations and add fake data:
+
+```bash
+npm run db:migrate
+```
+
+```bash
+npm run db:seed-dev
+```
+
+**Docker:** with Docker Desktop running, start a local Postgres:
+
+```bash
+npm run db:local:up
+```
+
+Then use `npm run db:local:migrate` in place of `npm run db:migrate`.
+[docs/DEV-DATABASE.md](docs/DEV-DATABASE.md) walks through both options,
+including the connection string for the Docker one.
+
+### 4. Run
+
+```bash
+npm run dev
+```
+
+Open http://localhost:3000.
+
+## Configuration
+
+Every variable is described in [`.env.example`](.env.example), including what
+happens when it's unset. Most features fail closed: a missing secret switches
+that feature off with a clear error rather than running unprotected.
+
+| Variable | Required | What it's for |
+| --- | --- | --- |
+| `DATABASE_URL` | Yes | Postgres connection string |
+| `DATABASE_ENV` | Yes, locally | `development` on your machine, `staging` on the staging preview. Production is detected from Vercel |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` | Yes | Clerk sign-in |
+| `NEXT_PUBLIC_APP_URL` | Yes | This app's public URL, used in the install snippets |
+| `RESEND_API_KEY` | To send email | Resend |
+| `EMAIL_FROM_ADDRESS` | To send email | Sender for replies and notifications. Its domain must be verified in Resend |
+| `INBOUND_EMAIL_DOMAIN` | For inbound email | Domain with Resend's inbound MX, used for per-ticket reply addresses |
+| `INBOUND_WEBHOOK_SECRET`, `RESEND_WEBHOOK_SIGNING_SECRET`, `RESEND_DELIVERY_WEBHOOK_SIGNING_SECRET` | For inbound email and delivery status | Verify Resend's two webhooks |
+| `CLERK_WEBHOOK_SIGNING_SECRET` | In production | Verifies Clerk's user webhook |
+| `SUBSCRIBE_TOKEN_SECRET` | For newsletter signups | Signs confirmation links |
+| `CAMPAIGN_DELIVERY_MODE`, `CAMPAIGN_FROM_ADDRESS` | For newsletters | Campaigns only send when the mode is exactly `resend` and a sender is set |
+| `CRON_SECRET` | For the scheduled jobs | Shared with GitHub Actions, which calls the sweep routes |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_STARTER`, `STRIPE_PRICE_GROWTH`, `STRIPE_PRICE_BUSINESS` | No | Billing. Unset, the billing page says payments aren't set up |
+| `NEXT_PUBLIC_SENTRY_DSN`, `SENTRY_AUTH_TOKEN` | No | Error reporting and source-map upload |
+| `OPEN_SIGNUP` | No | `true` allows self-serve sign-up. Default is invite-only |
+| `POSTBOX_CONTACT_KEY` | No | Lets Postbox's own `/contact` page post into its workspace |
+| `IMPERSONATION_CHAIN_SECRET`, `ADMIN_ACTION_CHAIN_SECRET` | No | Key the audit-log hash chains. Choose once: they can't be rotated |
 
 ## Scripts
 
-| Script | What it does |
+| Command | What it does |
 | --- | --- |
-| `npm run dev` / `build` / `start` | Next.js |
-| `npm run typecheck` | `next typegen` then `tsc --noEmit`. Run it after your last edit, not before |
-| `npm run lint` | ESLint with the keyboard half of jsx-a11y turned on |
-| `npm test` / `test:watch` | Vitest |
-| `npm run db:generate` / `db:migrate` / `db:push` / `db:studio` | drizzle-kit. `db:push` is the sharp one |
-| `npm run db:seed-dev` | Fake data for the dev branch |
-| `npm run db:seed` / `db:seed-client` / `db:bootstrap` | Demo workspace, a client workspace, first admin |
-| `npm run db:rekey-chains` | Re-key the audit hash chains (see `lib/rekey-chain.ts` before running) |
+| `npm run dev` | Development server |
+| `npm run check` | Typecheck, lint, unit tests and production build, in that order. Exactly what CI runs |
+| `npm run typecheck` / `lint` / `test` / `build` | One step of `check` |
+| `npm run test:db` | Tests against real SQL. Refuses any database that isn't declared development |
+| `npm run db:generate` / `db:migrate` | Create a migration from `db/schema.ts` / apply migrations |
+| `npm run db:seed-dev` | Fake data for a development database |
+| `npm run db:local:up` / `down` / `reset` / `migrate` | Disposable Postgres in Docker |
+| `npm run db:seed` / `db:seed-client` / `db:bootstrap` | A demo workspace, a client workspace, the first admin |
 
-## Deploying
+[ENGINEERING.md](ENGINEERING.md) lists every command and when to use it.
 
-`DEPLOYMENT.md`. In short: push to `main`, CI runs typecheck, lint, tests and
-a build, Vercel deploys with migrations in the build command. Resend needs a
-verified sending domain, the inbound MX on the root domain, and two webhook
-endpoints (inbound mail, and delivery events). Clerk needs the production
-domain. Scheduled sweeps run from GitHub Actions and need `CRON_SECRET` in two
-places.
+## Project structure
 
-## Installing on a client's site
+```text
+app/
+  (dashboard)/     Signed-in screens: inbox, tickets, newsletters, subscribers, settings
+  (admin)/         The operator console
+  (legal)/         Privacy and terms
+  s/, u/           Subscribe and unsubscribe pages a business's customers see
+  api/             Route handlers. Each one authenticates itself
+components/        Shared UI: mail/, newsletter/, marketing/, skeletons/
+lib/               Domain logic, one concern per file
+db/                Drizzle schema, migrations, the database guard, seed scripts
+tests/             Vitest, including render harnesses for every screen
+scripts/           check.mjs, and the build script Vercel runs
+proxy.ts           Clerk route gating and the list of public routes
+```
 
-Settings → Install gives a client two ways to connect a contact form and one
-to add a newsletter signup. The recommended way is a prompt to hand to
-whatever AI assistant built their site: it can see the page, so it finds the
-real form and keeps the markup and styling as they are. The no-code way points
-an existing form's `action` at the endpoint, at the cost of the visitor
-landing on a Postbox confirmation page. Each named form has its own key, so
-one scraped page does not take down every form the business has.
+Imports point one way, `app/` → `components/` → `lib/` → `db/`, and a test
+enforces it.
+
+## How it works
+
+```text
+Website form ─────▶ POST /api/tickets/:key ──▶ ┐
+Forwarded email ──▶ POST /api/inbound ───────▶ ├─▶ tickets + ticket_messages
+                                               ┘          │
+                    Dashboard (signed in) ◀───────────────┘
+                    reply ─▶ Resend ─▶ customer ─▶ Reply-To: per-ticket address
+                                                    └─▶ POST /api/inbound threads it back
+
+Signup form ──▶ POST /api/subscribe/:key ──▶ subscribers ──▶ welcome email
+Composer ─────▶ campaign_recipients ──▶ hourly sweep or Send now ──▶ Resend
+```
+
+**Keeping businesses apart.** Every ticket, message, contact, subscriber and
+campaign row carries a `workspace_id`, and every SQL statement that touches
+them filters on it inside the statement. `tests/tenancy-invariants.test.ts`
+reads every raw SQL statement in the repo and fails if one doesn't. Public
+endpoints find the workspace by its key. Signed-in screens take it from the
+Clerk session, never from the request. Public write paths are rate-limited
+per key in Postgres, so the limits hold across serverless instances.
+
+**Operators.** Postbox staff can enter a business's workspace only by opening
+an audited session. Each session is written to a hash-chained log, and the
+business can see the visits in Settings → Access log.
+
+**Connecting a business's website.** Settings → Install offers a prompt the
+business can give to whatever AI assistant built their site, which finds the
+real form and connects it, or a no-code option that points an existing form's
+`action` at Postbox. Each form has its own key.
+
+## Testing
+
+```bash
+npm test
+```
+
+Unit and component tests run with Vitest, and need no database or
+`.env.local`. Some of them drive the machine's own Chrome, so Chrome must be
+installed. The real-SQL tests (`npm run test:db`) need a development
+database. Every signed-in screen can be rendered without a login through the
+`tests/*-views-render.test.tsx` harnesses. [AGENTS.md](AGENTS.md) explains
+them and the browser accessibility checks.
+
+## Deployment
+
+Postbox runs on Vercel. Only two branches deploy:
+
+| Branch | Deploys to |
+| --- | --- |
+| `main` | Production, https://postbox.help |
+| `staging` | A preview on a separate staging database with fake data |
+
+Changes go into `staging` through pull requests, then reach `main` in one
+release pull request, merged with a merge commit. Every deploy runs the
+database migrations before the build, so new code never serves against an
+old schema, and migrations must be additive. Vercel doesn't wait for CI, so
+check the Actions tab after a release. The scheduled jobs (newsletter sweep,
+auto-replies, health check) run from GitHub Actions.
+
+[DEPLOYMENT.md](DEPLOYMENT.md) covers the environments, the Resend and Clerk
+setup, and the scheduled jobs. [ENGINEERING.md](ENGINEERING.md) covers the
+pull request and release flow.
+
+## Further reading
+
+| Document | Read it when |
+| --- | --- |
+| [ENGINEERING.md](ENGINEERING.md) | Before any change: workflow, standards, definition of done |
+| [AGENTS.md](AGENTS.md) | Before any change: rules learned from past breakages |
+| [STYLE-GUIDE.md](STYLE-GUIDE.md) | Before touching a screen or a stylesheet |
+| [DEPLOYMENT.md](DEPLOYMENT.md) | Setting up or changing an environment |
+| [docs/DEV-DATABASE.md](docs/DEV-DATABASE.md) | Setting up a development database |
+| [docs/NEWSLETTER.md](docs/NEWSLETTER.md) | Working on newsletters |
+| [PROJECT_STATUS.md](PROJECT_STATUS.md) | Checking where things stand |
+
+## License
+
+There's no licence file yet, so the code is not licensed for reuse.
