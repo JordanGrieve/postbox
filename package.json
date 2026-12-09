@@ -28,7 +28,7 @@
     "icons": "node scripts/generate-icons.mjs"
   },
   "dependencies": {
-    "@clerk/nextjs": "^7.9.23",
+    "@clerk/nextjs": "^7.9.25",
     "@neondatabase/serverless": "^1.2.0",
     "@sentry/nextjs": "^11.16.0",
     "drizzle-orm": "^0.45.4",
@@ -54,7 +54,7 @@
     "sharp": "^0.35.5",
     "tsx": "^4.23.15",
     "typescript": "~6.0.3",
-    "vite": "^8.3.5",
+    "vite": "^8.3.6",
     "vitest": "^5.1.0"
   },
   "overrides": {
