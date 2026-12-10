@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { Button, ButtonLink } from "@/components/Button";
 import { useId, useRef, useState, type FormEvent } from "react";
 import {
   IMPORT_FIELDS,
@@ -238,12 +238,10 @@ export default function ImportFlow({
             </p>
           )}
           <div className="psb-imp-actions">
-            <Link prefetch={false} href="/newsletters?tab=people" className="stg-button">
-              See your people
-            </Link>
-            <button type="button" className="stg-button stg-button--secondary" onClick={reset}>
+            <ButtonLink href="/newsletters?tab=people">See your people</ButtonLink>
+            <Button variant="secondary" onClick={reset}>
               Import another file
-            </button>
+            </Button>
           </div>
         </section>
       </div>
@@ -294,9 +292,9 @@ export default function ImportFlow({
             </p>
           )}
         </div>
-        <button type="submit" className="stg-button" disabled={busy !== null}>
+        <Button type="submit" disabled={busy !== null}>
           {busy === "check" ? "Checking…" : preview ? "Check again" : "Check the file"}
-        </button>
+        </Button>
       </form>
 
       {errors.form && <p className="stg-identity-warn psb-imp-step">{errors.form}</p>}
@@ -467,17 +465,16 @@ export default function ImportFlow({
             )}
 
             <div className="psb-imp-actions">
-              <button
+              <Button
                 type="submit"
-                className="stg-button"
                 disabled={busy !== null || preview.refusal !== null}
                 aria-describedby={describe(preview.refusal && ids.refusal)}
               >
                 {busy === "import" ? "Importing…" : `Import ${people(preview.counts.new)}`}
-              </button>
-              <button type="button" className="stg-button stg-button--secondary" onClick={reset}>
+              </Button>
+              <Button variant="secondary" onClick={reset}>
                 Choose a different file
-              </button>
+              </Button>
             </div>
           </form>
         </section>

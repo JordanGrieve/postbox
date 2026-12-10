@@ -46,7 +46,7 @@
 /* The total line under the plan table. Same grid, so the money column lines
    up with the figures it totals rather than floating under the middle. */
 .pba-root .pba-row-plans-total {
-  font-weight: 800;
+  font-weight: var(--fw-heavy);
   color: var(--text);
   border-top: 1px solid var(--border);
 }
@@ -86,8 +86,8 @@
 
 /* The header row of a diagnostic table. Reads as a heading, not as data. */
 .pba-root .pba-row-head {
-  font-weight: 700;
-  font-size: 0.71875rem;
+  font-weight: var(--fw-bold);
+  font-size: var(--fs-xs);
   letter-spacing: 0.03em;
   text-transform: uppercase;
   color: var(--muted-2);
@@ -114,11 +114,11 @@
   making a claim about evidence somebody may one day rely on.
 */
 .pba-root .pba-chain {
-  margin: 0 18px 14px;
-  padding: 11px 14px;
-  border-radius: 12px;
-  font-size: 0.78125rem;
-  line-height: 1.6;
+  margin: 0 var(--space-18) var(--space-14);
+  padding: var(--space-11) var(--space-14);
+  border-radius: var(--radius-12);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-relaxed);
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text-3);
@@ -139,5 +139,5 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-8);
 }

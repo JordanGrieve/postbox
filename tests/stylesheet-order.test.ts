@@ -276,9 +276,9 @@ describe("no element's look depends on which stylesheet loaded last", () => {
     // Pairs the fixes left in view: each still meets on one element, with
     // one-class rules on both sides that now set different properties. The
     // tied properties moved to rules naming both classes, which this scan
-    // does not count. prc-cta sits in a ternary.
+    // does not count.
     expect(pairs.map((p) => `${p.a} ${p.b}`)).toEqual(
-      expect.arrayContaining(["stg-input psb-imp-file", "home-h2 prc-title", "home-h2 gd-title", "home-btn prc-cta"]),
+      expect.arrayContaining(["stg-input psb-imp-file", "home-h2 prc-title", "home-h2 gd-title"]),
     );
   });
 

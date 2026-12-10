@@ -149,24 +149,25 @@ describe("the card cannot go stale again", () => {
 
   it("takes people to billing rather than disabling the control", () => {
     expect(SHELL).toContain(
-      '<Link prefetch={false} className="pbm-pro-btn" href="/settings/billing">',
+      '<ButtonLink wide href="/settings/billing">',
     );
-    expect(SHELL).not.toMatch(/className="pbm-pro-btn"[^>]*disabled/);
   });
 });
 
 describe("the stylesheet does not still say 'dead'", () => {
   const CSS = readFileSync(join(process.cwd(), "app/mail.css"), "utf8");
-  const block = CSS.slice(CSS.indexOf(".pbm-pro-btn {"));
-  const rule = block.slice(0, block.indexOf("}"));
+  const at = CSS.indexOf(".pbm-pro .stg-button {");
+  const rule = CSS.slice(at, CSS.indexOf("}", at));
 
   it("no longer paints the button as disabled", () => {
+    expect(at, "no rule for the plan card's button").toBeGreaterThan(-1);
     // It kept `opacity: .6; cursor: not-allowed` from when it was one.
     expect(rule).not.toContain("not-allowed");
     expect(rule).not.toMatch(/opacity:\s*0?\.\d/);
   });
 
-  it("centres the label now that it is an anchor and not a button", () => {
-    expect(rule).toContain("justify-content: center");
+  it("inverts it, because the card behind it is the accent", () => {
+    expect(rule).toContain("background: var(--brand-panel-deep)");
+    expect(rule).toContain("color: var(--brand-panel-fg)");
   });
 });

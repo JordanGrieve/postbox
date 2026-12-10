@@ -141,7 +141,7 @@ async function alertDailyCap(input: {
       scope.setTag("workspace_id", String(input.workspaceId));
       scope.setContext("outbound", { ...input });
       Sentry.captureMessage(
-        `Trial workspace ${input.workspaceId} reached its ${input.cap}-a-day sending cap`,
+        `Trial or beta workspace ${input.workspaceId} reached its ${input.cap}-a-day sending cap`,
         "warning",
       );
     });

@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { resolveViewer } from "@/lib/viewer";
 import { EMAIL_FROM_ADDRESS } from "@/lib/config";
 import { timeAgo } from "@/lib/ticket-format";
+import { ButtonLink } from "@/components/Button";
 import CopyButton from "@/components/CopyButton";
 import { InfoRow, RowGroup, RowLink, SettingsHeader } from "../rows";
 import { lastArrivals } from "./queries";
@@ -100,7 +101,7 @@ export default async function WebsiteEmailPage() {
           action={
             <CopyButton
               value={w.inboundEmail}
-              className="stg-biz-action"
+              variant="tertiary"
               ariaLabel="Copy your forwarding address"
             />
           }
@@ -120,15 +121,14 @@ export default async function WebsiteEmailPage() {
           value="Every message, conversation and contact, as one file"
           note="Contains customer details, so keep it safe."
           action={
-            // A plain anchor: this is a file from an API route, not a page.
-            <a
+            <ButtonLink
               href="/api/workspace/export"
-              className="stg-biz-action"
+              variant="tertiary"
               aria-label="Download everything, as one file"
               download
             >
               Download
-            </a>
+            </ButtonLink>
           }
         />
       </RowGroup>

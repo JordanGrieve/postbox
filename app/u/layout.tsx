@@ -22,7 +22,7 @@ export default function UnsubscribeLayout({
   return (
     <div className="u-shell">
       <header className="u-header">
-        <PostboxLockup size={30} fontSize="1.125rem" color="var(--ink)" />
+        <PostboxLockup size={30} fontSize="var(--fs-3xl)" color="var(--ink)" />
       </header>
       <main className="u-main" id="main">{children}</main>
     </div>

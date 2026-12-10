@@ -1,27 +1,42 @@
 import SettingsRowsSkeleton from "@/components/skeletons/SettingsRowsSkeleton";
 
-/**
- * /settings/website — three groups, as the page draws them. Getting messages
- * in: contact form, sign-up, forms, forwarding address. Sending: the from
- * line. Your data: the download. Every row but one carries a note.
- */
+/** /settings/website — three groups, as the page draws them. */
 export default function WebsiteLoading() {
   return (
     <SettingsRowsSkeleton
       label="Loading website and email settings"
-      titleWidth={200}
+      title="Website & email"
+      sub="How messages get to you, and where your replies come from."
       groups={[
         {
-          heading: 190,
+          heading: "Getting messages in",
           rows: [
-            [110, 300],
-            [120, 300],
-            [200, 300],
-            [240, 320],
+            { label: "Contact form", value: "Connected", note: "Last message 2 hours ago.", action: "Setup steps" },
+            { label: "Newsletter sign-up", value: "Connected", note: "Last sign-up yesterday.", action: "Set up" },
+            { label: "Forms", value: "A separate form for each page", action: "Manage" },
+            {
+              label: "Forward your email here",
+              value: "your-business-k3f9@inbound.postbox.help",
+              note: "Optional. No email has arrived yet.",
+              action: "Copy",
+            },
           ],
         },
-        { heading: 80, rows: [[230, 300]] },
-        { heading: 90, rows: [[250, 280]] },
+        {
+          heading: "Sending",
+          rows: [{ label: "Your replies come from", value: "Your business <replies@postbox.help>" }],
+        },
+        {
+          heading: "Your data",
+          rows: [
+            {
+              label: "Download everything",
+              value: "Every message, conversation and contact, as one file",
+              note: "Contains customer details, so keep it safe.",
+              action: "Download",
+            },
+          ],
+        },
       ]}
     />
   );

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { ButtonLink } from "@/components/Button";
 
 /**
  * The parts of a redesigned settings page that are just markup: the page
@@ -97,12 +97,8 @@ export function RowLink({
   danger?: boolean;
 }) {
   return (
-    <Link prefetch={false}
-      href={href}
-      className={danger ? "stg-biz-action stg-biz-action--danger" : "stg-biz-action"}
-      aria-label={label}
-    >
+    <ButtonLink href={href} variant="tertiary" tone={danger ? "danger" : undefined} aria-label={label}>
       {children}
-    </Link>
+    </ButtonLink>
   );
 }

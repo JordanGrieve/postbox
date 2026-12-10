@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Button } from "@/components/Button";
 import { SearchIcon } from "./icons";
 
 /**
@@ -86,14 +87,9 @@ export default function SearchField({
         spellCheck={false}
         enterKeyHint="search"
       />
-      <button
-        type="submit"
-        className="pbm-search-go"
-        disabled={value.trim().length === 0}
-        aria-label="Search"
-      >
+      <Button type="submit" disabled={value.trim().length === 0} aria-label="Search">
         Search
-      </button>
+      </Button>
     </form>
   );
 }

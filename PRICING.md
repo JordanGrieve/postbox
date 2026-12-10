@@ -196,6 +196,33 @@ the reason to keep the caps tight regardless of what they cost.
 — a **500-email ceiling**, which is the one that actually stops abuse. That
 trial costs about 4p and cannot be turned into a sending platform.
 
+### Beta testers (10 December 2026)
+
+A beta tester is a workspace an operator has put on the `beta` plan state from
+the console. It is free, has no end date, and is never sold: it is not on the
+pricing page, in checkout or in Stripe. The limits are `BETA_LIMITS` in
+`lib/pricing.ts`.
+
+| | Trial | Beta tester |
+| --- | --- | --- |
+| Ends | after 30 days, or at 100 conversations | never |
+| People | 3 | 5 |
+| Subscribers | 100 | 250 |
+| Emails a month | 500 | 1,500 |
+| Emails a day, each of replies and automatic | 25 | 25 |
+| Newsletters a month | no cap | **4** |
+
+The newsletter cap counts what is sent or scheduled in a calendar month (UTC),
+and stops newsletters only: welcome emails, replies, auto-replies and receiving
+carry on. `lib/newsletter-cap.ts` says exactly what counts. One
+scheduled before the workspace became a beta tester goes back to a draft if its
+month is full, and is never sent later by itself.
+
+A beta tester who buys a plan is on that plan from then on. Cancelling it ends
+on the trial, usually an expired one, and not back on the beta: put them back
+by hand if that is what you want. (A subscription we could not match to a plan
+gave them nothing, so cancelling that leaves them a beta tester.)
+
 ---
 
 ## 6. Suggested plan limits

@@ -1,7 +1,7 @@
 import type { PlanState } from "@/db/schema";
 import { decodeCsvBytes, looksLikeZip, parseCsv, type CsvDelimiter, type CsvEncoding } from "./csv";
 import { looksLikeEmail, normaliseEmail } from "./newsletter";
-import { PLANS, TRIAL_LIMITS } from "./pricing";
+import { BETA_LIMITS, PLANS, TRIAL_LIMITS, isUnpaid } from "./pricing";
 import { formatDateTime } from "./utc-time";
 
 /**
@@ -828,7 +828,7 @@ export function importConsentEvidence(i: {
  * it read itself. The order is the order a person can act on: the plan, then
  * whether there is anything to do, then the plan's size, then the beta cap.
  *
- * On a trial the cap is where SENDING stops (lib/trial.ts blocks at the
+ * On a trial or the beta the cap is where SENDING stops (lib/trial.ts blocks at the
  * subscriber limit, not past it), so an import that reaches it is refused:
  * importing a list you then cannot mail is no use to anyone.
  */
@@ -850,7 +850,7 @@ export function importRefusal(i: {
   asOperator: boolean;
   contactEmail: string;
 }): string | null {
-  const plan = i.plan === "trial" ? null : PLANS.find((p) => p.id === i.plan) ?? null;
+  const plan = isUnpaid(i.plan) ? null : PLANS.find((p) => p.id === i.plan) ?? null;
   if (plan && plan.limits.subscribers === 0) {
     return "Newsletters are not part of your plan, so there is nowhere to import a list to. Upgrade to Growth to bring it across.";
   }
@@ -864,6 +864,9 @@ export function importRefusal(i: {
   const n = (x: number) => x.toLocaleString("en-GB");
   if (i.plan === "trial" && total >= TRIAL_LIMITS.subscribers) {
     return `This file would bring you to ${n(total)} subscribers, and the free trial stops sending newsletters at ${n(TRIAL_LIMITS.subscribers)}. Nobody has been imported. Choose a plan, or email ${i.contactEmail} about a longer trial.`;
+  }
+  if (i.plan === "beta" && total >= BETA_LIMITS.subscribers) {
+    return `This file would bring you to ${n(total)} subscribers, and beta testing stops sending newsletters at ${n(BETA_LIMITS.subscribers)}. Nobody has been imported. Choose a plan, or email ${i.contactEmail}.`;
   }
   if (plan && total > plan.limits.subscribers) {
     return `Your ${plan.name} plan covers up to ${n(plan.limits.subscribers)} subscribers, and this file would bring you to ${n(total)}. Nobody has been imported. Upgrade your plan, or email ${i.contactEmail}.`;

@@ -28,75 +28,33 @@
 
 .nl-rail {
   min-width: 0;
-  padding: 26px 16px 40px;
+  padding: var(--space-26) var(--space-16) var(--space-40);
   border-right: 1px solid var(--border-soft);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-14);
 }
 
 .nl-rail-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--space-10);
 }
 
 .nl-rail-title {
   margin: 0;
-  font-size: 1.125rem;
-  font-weight: 800;
+  font-size: var(--fs-3xl);
+  font-weight: var(--fw-heavy);
   letter-spacing: -0.01em;
   color: var(--text);
 }
 
-.nl-new {
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  background: var(--surface);
-  color: var(--text-3);
-  font-size: 0.78125rem;
-  font-weight: 700;
-  min-height: 44px;
-  padding: 0 14px;
-  cursor: pointer;
-  transition: border-color 0.14s ease, color 0.14s ease;
-}
-
-.nl-new:hover {
-  color: var(--text);
-  border-color: var(--border-strong);
-}
-
 .nl-rail-empty {
   margin: 0;
-  font-size: 0.78125rem;
-  line-height: 1.65;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-loose);
   color: var(--muted-2);
-}
-
-/* "Import past newsletters", at the foot of the rail: a quiet row, a 44px
-   target, the accent ink (STYLE-GUIDE §2, §4). */
-.nl-import-link {
-  display: flex;
-  align-items: center;
-  min-height: var(--tap-min, 44px);
-  padding: 0 12px;
-  border: 1px dashed var(--border-strong);
-  border-radius: 13px;
-  color: var(--accent-text);
-  font-size: 0.8125rem;
-  font-weight: 700;
-  text-decoration: none;
-}
-
-.nl-import-link:hover {
-  background: var(--surface-3);
-}
-
-.nl-import-link:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--accent));
-  outline-offset: 2px;
 }
 
 .nl-list {
@@ -105,21 +63,21 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-6);
 }
 
 .nl-item {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-4);
   text-align: left;
-  padding: 11px 12px;
+  padding: var(--space-11) var(--space-12);
   border: 1px solid transparent;
-  border-radius: 13px;
+  border-radius: var(--radius-13);
   background: none;
   cursor: pointer;
-  transition: background 0.14s ease, border-color 0.14s ease;
+  transition: background var(--dur-fast) ease, border-color var(--dur-fast) ease;
 }
 
 .nl-item:hover:not(:disabled) {
@@ -140,13 +98,13 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .nl-item-name {
   min-width: 0;
-  font-size: 0.8125rem;
-  font-weight: 700;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -161,12 +119,12 @@
 }
 
 .nl-item-sub {
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   color: var(--text-4);
 }
 
 .nl-item-meta {
-  font-size: 0.71875rem;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 
@@ -175,12 +133,12 @@
    revisited when one first appears. */
 .nl-status {
   flex: 0 0 auto;
-  font-size: 0.6875rem;
-  font-weight: 800;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-heavy);
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  border-radius: 999px;
-  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  padding: var(--space-3) var(--space-8);
   background: var(--surface-3);
   color: var(--muted-2);
 }
@@ -210,17 +168,17 @@
 
 .nl-main {
   min-width: 0;
-  padding: 28px 30px 56px;
+  padding: var(--space-28) var(--space-30) var(--space-56);
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-16);
 }
 
 .nl-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 20px;
+  gap: var(--space-20);
 }
 
 .nl-head-text {
@@ -228,9 +186,9 @@
 }
 
 .nl-title {
-  margin: 0 0 6px;
-  font-size: 1.3125rem;
-  font-weight: 800;
+  margin: 0 0 var(--space-6);
+  font-size: var(--fs-4xl);
+  font-weight: var(--fw-heavy);
   letter-spacing: -0.01em;
   color: var(--text);
 }
@@ -238,8 +196,8 @@
 .nl-sub {
   margin: 0;
   max-width: 46ch;
-  font-size: 0.8125rem;
-  line-height: 1.65;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-loose);
   color: var(--muted-2);
 }
 
@@ -247,80 +205,13 @@
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-10);
 }
 
 .nl-saved {
-  font-size: 0.75rem;
-  font-weight: 700;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
   color: var(--ok-fg);
-}
-
-.nl-save,
-.nl-queue {
-  border: 0;
-  border-radius: 12px;
-  background: var(--accent-grad);
-  color: var(--on-accent);
-  font-size: 0.8125rem;
-  font-weight: 700;
-  min-height: 44px;
-  padding: 0 16px;
-  cursor: pointer;
-  box-shadow: 0 4px 12px var(--glow);
-  transition: filter 0.14s ease;
-}
-
-.nl-save:hover:not(:disabled),
-.nl-queue:hover:not(:disabled) {
-  filter: brightness(1.06);
-}
-
-.nl-save:disabled,
-.nl-queue:disabled {
-  cursor: not-allowed;
-  background: var(--surface-3);
-  color: var(--muted);
-  box-shadow: none;
-}
-
-/*
-  "Remove queued recipients" — the way back out of queueing.
-
-  A real, live, secondary control, so it must NOT borrow .nl-test above: that
-  one is styled as a plainly dead button because nothing is behind it. This one
-  deletes rows. Bordered rather than filled because it sits beside the primary
-  "Queue recipients" action and destructive work should not be the loudest
-  thing in the row, and it carries a genuine :disabled state because it really
-  is unavailable while the campaign is scheduled or sending.
-*/
-.nl-unqueue {
-  border: 1px solid var(--border-strong);
-  border-radius: 12px;
-  background: var(--surface);
-  color: var(--text-3);
-  font-size: 0.78125rem;
-  font-weight: 700;
-  padding: 10px 14px;
-  cursor: pointer;
-  transition: color 0.14s ease, border-color 0.14s ease;
-}
-
-.nl-unqueue:hover:not(:disabled) {
-  color: var(--text);
-  border-color: var(--accent);
-}
-
-.nl-unqueue:disabled {
-  cursor: not-allowed;
-  color: var(--muted);
-  border-color: var(--border-soft);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .nl-unqueue {
-    transition: none;
-  }
 }
 
 /* ── two-up grid ────────────────────────────────────────────── */
@@ -328,7 +219,7 @@
 .nl-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 18px;
+  gap: var(--space-18);
   align-items: start;
 }
 
@@ -336,24 +227,24 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-16);
 }
 
 .nl-card {
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: var(--radius-18);
   background: var(--surface);
   box-shadow: 0 2px 10px var(--shadow);
-  padding: 18px;
+  padding: var(--space-18);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 .nl-card-title {
   margin: 0;
-  font-size: 0.875rem;
-  font-weight: 800;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-heavy);
   color: var(--text);
 }
 
@@ -362,20 +253,20 @@
 .nl-field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-6);
 }
 
 .nl-label {
-  font-size: 0.75rem;
-  font-weight: 700;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
   letter-spacing: 0.01em;
   color: var(--text-3);
 }
 
 .nl-optional {
-  margin-left: 6px;
-  font-size: 0.6875rem;
-  font-weight: 600;
+  margin-left: var(--space-6);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
   color: var(--muted);
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -386,21 +277,21 @@
 .nl-textarea {
   width: 100%;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-12);
   background: var(--surface);
   color: var(--text);
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
   font-family: inherit;
-  padding: 10px 12px;
+  padding: var(--space-10) var(--space-12);
 }
 
 .nl-input,
 .nl-select {
-  height: 44px;
+  height: var(--tap-min, 44px);
 }
 
 .nl-textarea {
-  line-height: 1.65;
+  line-height: var(--lh-loose);
   resize: vertical;
   min-height: 200px;
 }
@@ -409,14 +300,14 @@
 .nl-select:focus-visible,
 .nl-textarea:focus-visible {
   border-color: var(--accent-line);
-  border-radius: 12px;
+  border-radius: var(--radius-12);
 }
 
 /* globals.css gives a, button, input and textarea a focus ring but not
    select — restated here so the two dropdowns are not the only unringed
    controls on the page. */
 .nl-select:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--accent));
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -433,19 +324,19 @@
 .nl-help {
   max-width: 46ch;
   margin: 0;
-  font-size: 0.75rem;
-  line-height: 1.6;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-relaxed);
   color: var(--muted-2);
 }
 
 .nl-note {
   margin: 0;
-  padding: 10px 12px;
+  padding: var(--space-10) var(--space-12);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-12);
   background: var(--surface-2);
-  font-size: 0.78125rem;
-  line-height: 1.6;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-relaxed);
   color: var(--text-3);
 }
 
@@ -457,12 +348,12 @@
 
 .nl-error {
   margin: 0;
-  padding: 10px 12px;
+  padding: var(--space-10) var(--space-12);
   border: 1px solid var(--pdf-fg);
-  border-radius: 12px;
+  border-radius: var(--radius-12);
   background: var(--pdf-bg);
-  font-size: 0.78125rem;
-  line-height: 1.6;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-relaxed);
   color: var(--pdf-fg);
 }
 
@@ -481,20 +372,20 @@
 .nl-tokens {
   display: flex;
   flex-wrap: wrap;
-  gap: 7px;
+  gap: var(--space-7);
 }
 
 .nl-token {
   border: 1px solid var(--border);
   /* No round buttons in the product (Jordan, 17 Nov 2026); chip radius. */
-  border-radius: 10px;
+  border-radius: var(--radius-10);
   background: var(--surface);
   color: var(--text-3);
-  font-size: 0.75rem;
-  font-weight: 700;
-  padding: 6px 12px;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+  padding: var(--space-6) var(--space-12);
   cursor: pointer;
-  transition: border-color 0.14s ease, color 0.14s ease;
+  transition: border-color var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 
 .nl-token:hover:not(:disabled) {
@@ -514,13 +405,13 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 14px;
+  gap: var(--space-14);
   flex-wrap: wrap;
 }
 
 .nl-seg {
   display: flex;
-  gap: 6px;
+  gap: var(--space-6);
   flex: 0 0 auto;
 }
 
@@ -535,15 +426,15 @@
 
 .nl-seg-btn {
   min-height: 32px;
-  padding: 0 12px;
+  padding: 0 var(--space-12);
   border: 1px solid var(--border);
-  border-radius: 11px;
+  border-radius: var(--radius-11);
   background: var(--surface);
   color: var(--text-4);
-  font-size: 0.75rem;
-  font-weight: 700;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
   cursor: pointer;
-  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+  transition: border-color var(--dur-fast) ease, color var(--dur-fast) ease, background var(--dur-fast) ease;
 }
 
 .nl-seg-btn:hover {
@@ -559,26 +450,26 @@
 
 .nl-envelope {
   border: 1px solid var(--border-soft);
-  border-radius: 13px;
+  border-radius: var(--radius-13);
   background: var(--surface-2);
-  padding: 10px 12px;
+  padding: var(--space-10) var(--space-12);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-6);
 }
 
 .nl-env-row {
   margin: 0;
   display: flex;
-  gap: 10px;
-  font-size: 0.78125rem;
-  line-height: 1.55;
+  gap: var(--space-10);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-body);
 }
 
 .nl-env-key {
   flex: 0 0 96px;
   white-space: nowrap;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   color: var(--muted-2);
 }
 
@@ -596,9 +487,9 @@
 .nl-frame {
   display: flex;
   justify-content: center;
-  padding: 12px;
+  padding: var(--space-12);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-14);
   background: var(--surface-2);
 }
 
@@ -606,7 +497,7 @@
   width: 100%;
   height: 540px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-8);
   /* No background declared, deliberately: the rendered email sets its own on
      <body>, and overriding it here would show a shell the recipient won't get. */
 }
@@ -618,36 +509,36 @@
 
 .nl-details {
   border: 1px solid var(--border-soft);
-  border-radius: 12px;
+  border-radius: var(--radius-12);
   background: var(--surface-2);
-  padding: 8px 12px;
+  padding: var(--space-8) var(--space-12);
 }
 
 .nl-summary {
   cursor: pointer;
-  font-size: 0.75rem;
-  font-weight: 700;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
   color: var(--text-3);
   /* Padding rather than a min-height: `display: flex` on a <summary> drops the
      disclosure triangle in Chrome. Same reasoning as .pba-reads > summary. */
-  padding-block: 5px;
+  padding-block: var(--space-5);
 }
 
 .nl-summary:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--accent));
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
-  border-radius: 6px;
+  border-radius: var(--radius-6);
 }
 
 .nl-pre {
-  margin: 10px 0 2px;
+  margin: var(--space-10) 0 var(--space-2);
   max-height: 260px;
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-word;
   font-family: var(--font-mono);
-  font-size: 0.71875rem;
-  line-height: 1.6;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-relaxed);
   color: var(--text-3);
 }
 
@@ -656,22 +547,22 @@
 .nl-count {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px;
+  gap: var(--space-8);
+  padding: var(--space-12);
   border: 1px solid var(--accent-line);
-  border-radius: 13px;
+  border-radius: var(--radius-13);
   background: var(--accent-soft);
 }
 
 .nl-count-num {
   margin: 0;
-  font-size: 0.84375rem;
+  font-size: var(--fs-md);
   color: var(--text-2);
 }
 
 .nl-count-num b {
-  font-size: 1.1875rem;
-  font-weight: 800;
+  font-size: var(--fs-4xl);
+  font-weight: var(--fw-heavy);
   color: var(--accent-text);
 }
 
@@ -681,22 +572,22 @@
   padding: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-6);
 }
 
 .nl-skip {
   display: inline-flex;
   align-items: baseline;
-  gap: 6px;
+  gap: var(--space-6);
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface);
-  padding: 4px 10px;
-  font-size: 0.71875rem;
+  padding: var(--space-4) var(--space-10);
+  font-size: var(--fs-xs);
 }
 
 .nl-skip-n {
-  font-weight: 800;
+  font-weight: var(--fw-heavy);
   color: var(--text);
 }
 
@@ -712,14 +603,14 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .nl-fact {
   position: relative;
-  padding-left: 22px;
-  font-size: 0.78125rem;
-  line-height: 1.6;
+  padding-left: var(--space-22);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-relaxed);
   color: var(--text-3);
 }
 
@@ -727,7 +618,7 @@
   position: absolute;
   left: 0;
   top: 0;
-  font-weight: 800;
+  font-weight: var(--fw-heavy);
 }
 
 .nl-fact--yes::before {
@@ -744,7 +635,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-10);
 }
 
 /* ── responsive ─────────────────────────────────────────────── */
@@ -762,13 +653,13 @@
   .nl-rail {
     border-right: 0;
     border-bottom: 1px solid var(--border-soft);
-    padding: 20px 16px 18px;
+    padding: var(--space-20) var(--space-16) var(--space-18);
   }
 }
 
 @media (max-width: 768px) {
   .nl-main {
-    padding: 18px 14px 40px;
+    padding: var(--space-18) var(--space-14) var(--space-40);
   }
   .nl-head {
     flex-direction: column;
@@ -778,10 +669,10 @@
     justify-content: flex-end;
   }
   .nl-card {
-    padding: 15px;
+    padding: var(--space-15);
   }
   .nl-frame {
-    padding: 8px;
+    padding: var(--space-8);
   }
   .nl-iframe {
     height: 420px;
@@ -792,10 +683,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .nl-new,
   .nl-item,
-  .nl-save,
-  .nl-queue,
   .nl-token,
   .nl-seg-btn {
     transition: none;
@@ -810,101 +698,14 @@
    redefined together in all six themes.
 */
 .nl-warn {
-  margin: 0 0 12px;
-  padding: 10px 12px;
+  margin: 0 0 var(--space-12);
+  padding: var(--space-10) var(--space-12);
   border: 1px solid var(--warn-fg);
-  border-radius: 12px;
+  border-radius: var(--radius-12);
   background: var(--warn-bg);
-  font-size: 0.78125rem;
-  line-height: 1.6;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-relaxed);
   color: var(--warn-fg);
-}
-
-/* ── Test send ───────────────────────────────────────────────
-   Outlined rather than filled: it sits directly above the Schedule button and
-   two solid accent buttons stacked would read as a pair of equals. This one is
-   safe and repeatable, the one below it is a one-way door — the weights should
-   say so before the labels do.
-*/
-.nl-secondary {
-  border: 1px solid var(--border-strong);
-  border-radius: 12px;
-  background: var(--surface);
-  color: var(--accent-text);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  padding: 10px 16px;
-  cursor: pointer;
-  transition: background 0.14s ease, border-color 0.14s ease;
-}
-
-.nl-secondary:hover:not(:disabled) {
-  background: var(--surface-2);
-  border-color: var(--accent);
-}
-
-.nl-secondary:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-
-.nl-secondary:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--accent));
-  outline-offset: 2px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .nl-secondary {
-    transition: none;
-  }
-}
-
-/*
-  "Stop this campaign" — the sending → failed edge.
-
-  Deliberately NOT .nl-queue and deliberately NOT .nl-secondary. Both of those
-  belong to acts that can be undone: schedule, cancel a schedule, queue, unqueue,
-  send yourself a test. This one ends a campaign part way through a real
-  audience and cannot be undone, so it does not get to look like them. The
-  danger tokens are the same pair .nl-error uses, because this is the only
-  button on the page whose consequence is of that order.
-
-  Outlined rather than filled: a solid red block next to a solid accent block
-  reads as "the important one", which is the wrong instruction. The point is
-  that it should be recognisably apart from the others, not louder than them.
-*/
-.nl-danger {
-  border: 1px solid var(--pdf-fg);
-  border-radius: 12px;
-  background: var(--pdf-bg);
-  color: var(--pdf-fg);
-  font-size: 0.8125rem;
-  font-weight: 700;
-  padding: 10px 16px;
-  cursor: pointer;
-  transition: filter 0.14s ease;
-}
-
-.nl-danger:hover:not(:disabled) {
-  filter: brightness(0.96);
-}
-
-.nl-danger:disabled {
-  cursor: not-allowed;
-  border-color: var(--border);
-  background: var(--surface-3);
-  color: var(--muted);
-}
-
-.nl-danger:focus-visible {
-  outline: 2px solid var(--pdf-fg);
-  outline-offset: 2px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .nl-danger {
-    transition: none;
-  }
 }
 
 /* ── Inline confirmation, replacing window.confirm ───────────────
@@ -919,43 +720,40 @@
 .nl-confirm {
   border: 1px solid var(--warn-fg);
   background: var(--warn-bg);
-  border-radius: 12px;
-  padding: 13px 15px;
+  border-radius: var(--radius-12);
+  padding: var(--space-13) var(--space-15);
 }
 .nl-confirm-q {
-  margin: 0 0 11px;
+  margin: 0 0 var(--space-11);
   color: var(--warn-fg);
-  font-size: 0.8125rem;
-  line-height: 1.6;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-relaxed);
 }
 .nl-confirm-acts {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
 }
-/* The buttons are the shared .stg-button--secondary and .stg-button--danger
-   (globals.css) since 17 Nov 2026. */
-
 /* ── Schedule card: the readiness checklist ───────────────────
    Every condition the send waits on, ticked as it is met. An unmet step is
    a button that takes you to where it is fixed, so the disabled primary
    below explains itself. 44px rows for 2.5.5. */
 .nl-ready {
   list-style: none;
-  margin: 0 0 16px;
+  margin: 0 0 var(--space-16);
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
 }
 
 .nl-ready-item {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  font-size: 0.8125rem;
-  font-weight: 600;
+  gap: var(--space-10);
+  min-height: var(--tap-min, 44px);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
   color: var(--text-3);
 }
 
@@ -972,9 +770,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.75rem;
-  font-weight: 800;
-  color: var(--pbm-on-dark, #fff);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-heavy);
+  color: var(--on-accent);
 }
 
 .nl-ready-item[data-done] .nl-ready-tick {
@@ -985,10 +783,10 @@
 .nl-ready-fix {
   flex: 1;
   min-width: 0;
-  min-height: 44px;
+  min-height: var(--tap-min, 44px);
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   padding: 0;
   border: 0;
   background: none;
@@ -1004,9 +802,9 @@
 }
 
 .nl-ready-fix:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--accent));
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
-  border-radius: 8px;
+  border-radius: var(--radius-8);
 }
 
 .nl-ready-go {
@@ -1017,8 +815,8 @@
 .nl-when-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 10px;
-  margin-top: 10px;
+  gap: var(--space-10);
+  margin-top: var(--space-10);
 }
 
 .nl-field--tight {
@@ -1026,10 +824,10 @@
 }
 
 .nl-when-readout {
-  margin: 8px 0 0;
+  margin: var(--space-8) 0 0;
   min-height: 1.5em;
-  font-size: 0.78125rem;
-  line-height: 1.5;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
   color: var(--warn-fg);
 }
 
@@ -1042,51 +840,23 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 18px;
-  margin-top: 6px;
-}
-
-/* A link-styled button: the test send and the armed row's Cancel. 44px
-   tall so the target holds without a box being drawn. */
-.nl-linkbtn {
-  min-height: 44px;
-  padding: 0 4px;
-  border: 0;
-  background: none;
-  color: var(--accent-text);
-  font: inherit;
-  font-size: 0.8125rem;
-  font-weight: 700;
-  cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.nl-linkbtn:disabled {
-  color: var(--muted-2);
-  text-decoration: none;
-  cursor: default;
-}
-
-.nl-linkbtn:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--accent));
-  outline-offset: 2px;
-  border-radius: 6px;
+  gap: var(--space-6) var(--space-18);
+  margin-top: var(--space-6);
 }
 
 /* The armed state: one row. */
 .nl-status-row {
   display: flex;
   align-items: center;
-  gap: 10px 14px;
+  gap: var(--space-10) var(--space-14);
   flex-wrap: wrap;
-  min-height: 44px;
-  padding: 0 14px;
+  min-height: var(--tap-min, 44px);
+  padding: 0 var(--space-14);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-12);
   background: var(--surface-2);
-  font-size: 0.8125rem;
-  font-weight: 700;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
   color: var(--text);
 }
 
@@ -1123,7 +893,7 @@
 }
 
 /* ── Room for the impersonation pill ─────────────────────────
-   The pill is `position: fixed` at the top right with z-index 200, and the
+   The pill is `position: fixed` at the top right, over the page, and the
    composer is the one screen in the product that puts a control there too.
    Measured on the live site on 11 Sep 2026 with elementFromPoint: THREE
    controls were unreachable for an operator — Save draft, and both halves of
@@ -1164,43 +934,8 @@ body:has(.pbi-banner) .nl-main {
    arithmetic, with the banner's measured height under it. */
 @media (min-width: 981px) {
 body:has(.pbi-banner):has(.pbt-slot) .nl-main {
-  padding-top: calc(var(--pbt-h, 46px) + 8px + 54px + 20px);
+  padding-top: calc(var(--pbt-h, 46px) + var(--space-8) + 54px + var(--space-20));
 }
-}
-
-/* ── Delete a draft ──────────────────────────────────────────
-   Beside Save in the composer header, and only while a saved draft is open.
-   Destructive ink on its own pale ground (the pair the style guide names),
-   outlined rather than filled so it never competes with Save — the primary
-   action on this screen is keeping the work, not destroying it.
-
-   Two presses rather than a modal: the label becomes "Delete for good?" and
-   blur puts it back. See destroy() in Composer.tsx.
-*/
-.nl-delete {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--tap-min, 44px);
-  padding: 0 14px;
-  border: 1px solid var(--pdf-fg);
-  border-radius: 10px;
-  background: var(--pdf-bg);
-  color: var(--pdf-fg);
-  cursor: pointer;
-  font: inherit;
-  font-size: 0.8125rem;
-  font-weight: 700;
-}
-
-.nl-delete:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-
-.nl-delete:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--accent));
-  outline-offset: 2px;
 }
 
 /* ── The welcome newsletter's pinned row ────────────────────────
@@ -1214,10 +949,10 @@ body:has(.pbi-banner):has(.pbt-slot) .nl-main {
 .nl-item--welcome {
   display: flex;
   text-decoration: none;
-  margin-bottom: 6px;
-  padding-bottom: 12px;
+  margin-bottom: var(--space-6);
+  padding-bottom: var(--space-12);
   border-bottom: 1px solid var(--border-soft);
-  border-radius: 13px 13px 0 0;
+  border-radius: var(--radius-13) var(--radius-13) 0 0;
 }
 
 .nl-item--welcome:hover {
@@ -1225,7 +960,7 @@ body:has(.pbi-banner):has(.pbt-slot) .nl-main {
 }
 
 .nl-item--welcome:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--accent));
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 
@@ -1236,7 +971,7 @@ body:has(.pbi-banner):has(.pbt-slot) .nl-main {
   display: inline-block;
   width: 7px;
   height: 7px;
-  margin-right: 6px;
+  margin-right: var(--space-6);
   border-radius: 50%;
   background: var(--border-strong);
   vertical-align: middle;
@@ -1256,9 +991,9 @@ body:has(.pbi-banner):has(.pbt-slot) .nl-main {
    everything below it by two pixels the moment the ring appeared. */
 .nl-card[data-chasing],
 .nl-field[data-chasing] {
-  outline: 2px solid var(--focus-ring, var(--accent));
+  outline: 2px solid var(--focus-ring);
   outline-offset: 3px;
-  border-radius: 14px;
+  border-radius: var(--radius-14);
 }
 
 /* A quiet pulse to catch the eye on arrival, then still. Three seconds, not a
@@ -1267,48 +1002,13 @@ body:has(.pbi-banner):has(.pbt-slot) .nl-main {
    reduced-motion rule at the end of globals.css turns it off. */
 @keyframes nl-chasing-in {
   from {
-    outline-color: color-mix(in srgb, var(--focus-ring, var(--accent)) 25%, transparent);
+    outline-color: color-mix(in srgb, var(--focus-ring) 25%, transparent);
   }
 }
 
 .nl-card[data-chasing],
 .nl-field[data-chasing] {
   animation: nl-chasing-in 0.9s ease-out 2;
-}
-
-/* ── Duplicate ──────────────────────────────────────────────────
-   Quiet, beside a red Delete and a filled Save. It is the ordinary way out of
-   a locked campaign rather than a destructive act or the page's main verb, so
-   it takes the neutral shape: same geometry as .nl-delete, surface colours. */
-.nl-duplicate {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--tap-min, 44px);
-  padding: 0 14px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
-  color: var(--text-2);
-  cursor: pointer;
-  font: inherit;
-  font-size: 0.8125rem;
-  font-weight: 700;
-}
-
-.nl-duplicate:hover:not(:disabled) {
-  color: var(--text);
-  border-color: var(--border-strong);
-}
-
-.nl-duplicate:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-
-.nl-duplicate:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--accent));
-  outline-offset: 2px;
 }
 
 /* ── The overview, /newsletters ──────────────────────────────
@@ -1321,34 +1021,14 @@ body:has(.pbi-banner):has(.pbt-slot) .nl-main {
   grid-template-columns: minmax(0, 1fr);
 }
 
-.nl-back {
-  display: inline-flex;
-  align-items: center;
-  align-self: flex-start;
-  min-height: var(--tap-min, 44px);
-  margin: -10px 0 4px;
-  font-size: 0.8125rem;
-  font-weight: 700;
-  color: var(--accent-text);
-  text-decoration: none;
-}
-.nl-back:hover {
-  color: var(--text);
-}
-.nl-back:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--accent));
-  outline-offset: 2px;
-  border-radius: 6px;
-}
-
 .nl-overview {
   width: 100%;
   max-width: 880px;
   margin: 0 auto;
-  padding: 30px 32px 56px;
+  padding: var(--space-30) var(--space-32) var(--space-56);
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: var(--space-18);
   min-width: 0;
   color: var(--text);
 }
@@ -1357,7 +1037,7 @@ body:has(.pbi-banner):has(.pbt-slot) .nl-main {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--space-16);
 }
 .nl-ov-head > div {
   min-width: 0;
@@ -1369,47 +1049,47 @@ body:has(.pbi-banner):has(.pbt-slot) .nl-main {
 .nl-ov-head .nl-ov-head-acts {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
   flex: 0 0 auto;
 }
 
 .nl-ov-title {
-  margin: 0 0 6px;
-  font-size: 1.25rem;
-  font-weight: 800;
+  margin: 0 0 var(--space-6);
+  font-size: var(--fs-4xl);
+  font-weight: var(--fw-heavy);
   letter-spacing: -0.01em;
 }
 
 .nl-ov-sub {
   margin: 0;
   max-width: 46ch;
-  font-size: 0.84375rem;
-  line-height: 1.5;
+  font-size: var(--fs-md);
+  line-height: var(--lh-normal);
   color: var(--muted-2);
 }
 
 .nl-ov-tiles {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 .nl-ov-tile {
-  padding: 16px 18px;
-  border-radius: 16px;
+  padding: var(--space-16) var(--space-18);
+  border-radius: var(--radius-16);
   background: var(--surface-3);
   min-width: 0;
 }
 .nl-ov-tile-label {
-  margin: 0 0 6px;
-  font-size: 0.75rem;
-  font-weight: 700;
+  margin: 0 0 var(--space-6);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
   color: var(--muted);
 }
 .nl-ov-tile-value {
   margin: 0;
-  font-size: 1.5rem;
-  font-weight: 800;
+  font-size: var(--fs-6xl);
+  font-weight: var(--fw-heavy);
   letter-spacing: -0.01em;
   color: var(--text);
 }
@@ -1423,7 +1103,7 @@ body:has(.pbi-banner):has(.pbt-slot) .nl-main {
   margin: 0;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: 20px;
+  border-radius: var(--radius-20);
   background: var(--surface);
   overflow: hidden;
 }
@@ -1431,8 +1111,8 @@ body:has(.pbi-banner):has(.pbt-slot) .nl-main {
 .nl-ov-row {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 14px 18px;
+  gap: var(--space-12);
+  padding: var(--space-14) var(--space-18);
   min-width: 0;
 }
 .nl-ov-row + .nl-ov-row,
@@ -1445,16 +1125,16 @@ body:has(.pbi-banner):has(.pbt-slot) .nl-main {
   min-width: 0;
 }
 .nl-ov-row-name {
-  margin: 0 0 2px;
-  font-size: 0.84375rem;
-  font-weight: 700;
+  margin: 0 0 var(--space-2);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-bold);
   color: var(--text);
   overflow-wrap: anywhere;
 }
 .nl-ov-row-meta {
   margin: 0;
-  font-size: 0.75rem;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
   color: var(--muted);
 }
 
@@ -1467,33 +1147,47 @@ body:has(.pbi-banner):has(.pbt-slot) .nl-main {
 }
 
 .nl-ov-empty {
-  padding: 18px;
-  font-size: 0.84375rem;
-  line-height: 1.5;
+  padding: var(--space-18);
+  font-size: var(--fs-md);
+  line-height: var(--lh-normal);
   color: var(--muted);
 }
 
 .nl-people {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: var(--space-18);
   min-width: 0;
 }
 
 @media (max-width: 768px) {
   .nl-overview {
-    padding: 18px 18px 40px;
+    padding: var(--space-18) var(--space-18) var(--space-40);
   }
   .nl-ov-head {
     flex-direction: column;
     align-items: stretch;
+  }
+  /*
+    Import keeps its own width and Write fills the rest of the row, so its
+    right edge meets the cards' (Jordan, 10 Dec 2026). The grow factors do
+    that and the wrap: sharing a line, Write takes 99 parts in 100 of what
+    is left; alone on a line (320px, or larger text) each fills it.
+  */
+  .nl-ov-head .nl-ov-head-acts .stg-button {
+    flex: 1 1 auto;
+    /* 10px, not 18: what lets the two share a line at 360px. */
+    padding-inline: var(--space-10);
+  }
+  .nl-ov-head .nl-ov-head-acts .stg-button:last-child {
+    flex-grow: 99;
   }
   .nl-ov-tabs {
     max-width: none;
   }
   .nl-ov-row {
     flex-wrap: wrap;
-    padding: 14px 16px;
+    padding: var(--space-14) var(--space-16);
   }
   /* A row keeps its button beside the name while there is room for 140px of
      name, and only then does the button drop to a line of its own. */
@@ -1525,14 +1219,15 @@ body:has(.pbi-banner) .nl-overview {
 }
 
 .nw-head {
-  padding: 18px 28px 18px;
+  padding: var(--space-18) var(--space-28) var(--space-18);
   border-bottom: 1px solid var(--border-soft);
 }
 
-/* The standard secondary button (Jordan, 19 Nov 2026: "like a normal
-   button we have across the site"); this only spaces it from the title. */
-.nw-back {
-  margin-bottom: 14px;
+/* The way back, a secondary button (Jordan, 19 Nov 2026: "like a normal
+   button we have across the site"), spaced from the title under it. */
+.nw-head > .stg-button,
+.nl-head-text > .stg-button {
+  margin-bottom: var(--space-14);
 }
 
 .nw-head-row {
@@ -1540,22 +1235,22 @@ body:has(.pbi-banner) .nl-overview {
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12px 16px;
+  gap: var(--space-12) var(--space-16);
 }
 .nw-head-text {
   min-width: 0;
 }
 
 .nw-title {
-  margin: 0 0 4px;
-  font-size: 1.25rem;
-  font-weight: 800;
+  margin: 0 0 var(--space-4);
+  font-size: var(--fs-4xl);
+  font-weight: var(--fw-heavy);
   letter-spacing: -0.01em;
 }
 .nw-sub {
   margin: 0;
-  font-size: 0.84375rem;
-  line-height: 1.5;
+  font-size: var(--fs-md);
+  line-height: var(--lh-normal);
   color: var(--muted-2);
 }
 
@@ -1563,18 +1258,18 @@ body:has(.pbi-banner) .nl-overview {
 .nw-onoff {
   display: inline-flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-12);
   min-height: var(--tap-min, 44px);
-  padding: 6px 8px 6px 16px;
+  padding: var(--space-6) var(--space-8) var(--space-6) var(--space-16);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-12);
   background: var(--surface-3);
   color: var(--text-2);
   font: inherit;
-  font-size: 0.8125rem;
-  font-weight: 700;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
   cursor: pointer;
-  transition: background 160ms ease, color 160ms ease;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 .nw-onoff[data-on="true"] {
   border-color: transparent;
@@ -1599,7 +1294,7 @@ body:has(.pbi-banner) .nl-overview {
    already, still puts settings.css last.
    12px under the title row; the padding is the shared box's. */
 .nw-head .nw-warn {
-  margin: 12px 0 0;
+  margin: var(--space-12) 0 0;
 }
 
 .nw-body {
@@ -1612,15 +1307,15 @@ body:has(.pbi-banner) .nl-overview {
 .nw-form {
   display: flex;
   flex-direction: column;
-  gap: 22px;
-  padding: 22px 28px 32px;
+  gap: var(--space-22);
+  padding: var(--space-22) var(--space-28) var(--space-32);
   min-width: 0;
 }
 
 .nw-field {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-8);
   min-width: 0;
 }
 .nw-fieldset {
@@ -1631,18 +1326,18 @@ body:has(.pbi-banner) .nl-overview {
 
 .nw-label {
   padding: 0;
-  font-size: 0.8125rem;
-  font-weight: 700;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
   color: var(--text);
 }
 .nw-optional {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--muted);
 }
 .nw-sublabel {
-  margin-top: 6px;
-  font-size: 0.75rem;
-  font-weight: 700;
+  margin-top: var(--space-6);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
   color: var(--text-2);
 }
 
@@ -1650,11 +1345,11 @@ body:has(.pbi-banner) .nl-overview {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px 8px;
+  gap: var(--space-12) var(--space-8);
 }
 .nw-insert-label {
-  font-size: 0.75rem;
-  font-weight: 700;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
   color: var(--muted);
 }
 
@@ -1662,14 +1357,14 @@ body:has(.pbi-banner) .nl-overview {
 .nw-chip {
   position: relative;
   height: 32px;
-  padding: 0 12px;
+  padding: 0 var(--space-12);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-10);
   background: var(--surface-3);
   color: var(--text);
   font: inherit;
-  font-size: 0.75rem;
-  font-weight: 700;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
   cursor: pointer;
 }
 /* 44px hit area on a 32px chip. The pseudo is placed against the padding
@@ -1687,7 +1382,7 @@ body:has(.pbi-banner) .nl-overview {
 .nw-looks {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 /* Each look is a <label> around a radio (WelcomeEmailForm). The radio lies
@@ -1697,10 +1392,10 @@ body:has(.pbi-banner) .nl-overview {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 10px 10px 12px;
+  gap: var(--space-4);
+  padding: var(--space-10) var(--space-10) var(--space-12);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-14);
   background: var(--surface);
   color: var(--text);
   font: inherit;
@@ -1750,11 +1445,11 @@ body:has(.pbi-banner) .nl-overview {
   display: flex;
   flex-direction: column;
   align-self: stretch;
-  gap: 5px;
+  gap: var(--space-5);
   height: 144px;
-  margin-bottom: 6px;
+  margin-bottom: var(--space-6);
   border: 1px solid var(--border-soft);
-  border-radius: 8px;
+  border-radius: var(--radius-8);
   overflow: hidden;
   background: var(--look-ground);
 }
@@ -1775,15 +1470,15 @@ body:has(.pbi-banner) .nl-overview {
 .nw-look-text {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: var(--space-5);
   min-width: 0;
-  padding: 0 10px;
+  padding: 0 var(--space-10);
 }
 .nw-look-line {
   display: block;
   width: 100%;
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--radius-2);
   background: var(--look-line);
   flex: 0 0 auto;
 }
@@ -1795,7 +1490,7 @@ body:has(.pbi-banner) .nl-overview {
   width: 70%;
   height: 6px;
   margin: 1px 0;
-  border-radius: 2px;
+  border-radius: var(--radius-2);
   background: var(--look-ink);
   flex: 0 0 auto;
 }
@@ -1804,7 +1499,7 @@ body:has(.pbi-banner) .nl-overview {
   display: block;
   width: 34%;
   height: 3px;
-  border-radius: 2px;
+  border-radius: var(--radius-2);
   background: var(--look-line);
   flex: 0 0 auto;
 }
@@ -1820,16 +1515,16 @@ body:has(.pbi-banner) .nl-overview {
 .nw-look-card {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: var(--space-5);
   flex: 1 1 auto;
   min-height: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-4);
   background: var(--email-card);
 }
 .nw-look-row {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--space-7);
 }
 
 /* The products: two cards side by side after the words, which is where and
@@ -1843,25 +1538,25 @@ body:has(.pbi-banner) .nl-overview {
    product shots. */
 .nw-look-products {
   display: flex;
-  gap: 5px;
+  gap: var(--space-5);
   flex: 0 0 auto;
-  padding: 0 10px;
+  padding: 0 var(--space-10);
 }
 .nw-look-product {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
   flex: 1 1 0;
   min-width: 0;
-  padding: 2px 2px 3px;
+  padding: var(--space-2) var(--space-2) var(--space-3);
   border: 1px solid color-mix(in srgb, var(--email-ink) 12%, var(--email-card));
-  border-radius: 3px;
+  border-radius: var(--radius-3);
   background: var(--email-card);
 }
 .nw-look-product-photo {
   display: block;
   height: 28px;
-  border-radius: 2px;
+  border-radius: var(--radius-2);
   background: var(--email-card) center / contain no-repeat;
 }
 /* The plant is shot on a very light grey rather than white; this is its
@@ -1878,14 +1573,14 @@ body:has(.pbi-banner) .nl-overview {
   width: 62%;
   height: 3px;
   margin-top: 1px;
-  border-radius: 2px;
+  border-radius: var(--radius-2);
   background: var(--look-ink);
 }
 .nw-look-product-price {
   display: block;
   width: 34%;
   height: 3px;
-  border-radius: 2px;
+  border-radius: var(--radius-2);
   background: var(--look-line);
 }
 
@@ -1902,7 +1597,7 @@ body:has(.pbi-banner) .nl-overview {
 }
 .nw-look-pic[data-look="editorial"] .nw-look-text {
   align-items: center;
-  padding-top: 3px;
+  padding-top: var(--space-3);
 }
 .nw-look-pic[data-look="editorial"] .nw-look-headline {
   background: var(--brand-panel-fg);
@@ -1915,7 +1610,7 @@ body:has(.pbi-banner) .nl-overview {
   width: 50%;
 }
 .nw-look-pic[data-look="editorial"] .nw-look-products {
-  padding-top: 2px;
+  padding-top: var(--space-2);
 }
 .nw-look-pic[data-look="editorial"] .nw-look-product {
   border-color: color-mix(in srgb, var(--brand-panel-fg) 16%, var(--brand-panel));
@@ -1931,29 +1626,29 @@ body:has(.pbi-banner) .nl-overview {
 /* Journal: cream paper, the name above the photo. */
 .nw-look-pic[data-look="journal"] {
   --look-ground: var(--email-journal-paper);
-  padding-top: 7px;
+  padding-top: var(--space-7);
 }
 .nw-look-pic[data-look="journal"] .nw-look-masthead {
-  margin: 0 10px;
+  margin: 0 var(--space-10);
 }
 .nw-look-pic[data-look="journal"] .nw-look-headline {
   height: 7px;
   width: 78%;
-  margin-top: 2px;
+  margin-top: var(--space-2);
 }
 
 /* Spotlight: a white card on light grey, the photo beside the words. */
 .nw-look-pic[data-look="spotlight"] {
   --look-ground: var(--email-light-canvas);
-  padding: 7px;
+  padding: var(--space-7);
 }
 .nw-look-pic[data-look="spotlight"] .nw-look-card {
-  padding: 6px;
+  padding: var(--space-6);
 }
 .nw-look-pic[data-look="spotlight"] .nw-look-photo {
   width: 42%;
   height: 40px;
-  border-radius: 3px;
+  border-radius: var(--radius-3);
 }
 .nw-look-pic[data-look="spotlight"] .nw-look-row .nw-look-text {
   flex: 1 1 auto;
@@ -1964,7 +1659,7 @@ body:has(.pbi-banner) .nl-overview {
   background: var(--email-accent);
 }
 .nw-look-pic[data-look="spotlight"] .nw-look-card > .nw-look-text {
-  padding: 2px 0 0;
+  padding: var(--space-2) 0 0;
 }
 .nw-look-pic[data-look="spotlight"] .nw-look-products {
   padding: 0;
@@ -1978,9 +1673,9 @@ body:has(.pbi-banner) .nl-overview {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
+  gap: var(--space-5);
   flex: 0 0 auto;
-  padding: 8px 10px;
+  padding: var(--space-8) var(--space-10);
   background: var(--email-accent);
 }
 .nw-look-band .nw-look-masthead {
@@ -1996,48 +1691,48 @@ body:has(.pbi-banner) .nl-overview {
   height: 30px;
 }
 .nw-look-pic[data-look="poster"] > .nw-look-text {
-  padding-top: 7px;
+  padding-top: var(--space-7);
 }
 .nw-look-pic[data-look="poster"] .nw-look-products {
-  padding-top: 5px;
+  padding-top: var(--space-5);
 }
 
 /* Postcard: a white card on sand, the photo framed inside it. */
 .nw-look-pic[data-look="postcard"] {
   --look-ground: var(--email-postcard-canvas);
-  padding: 8px 16px;
+  padding: var(--space-8) var(--space-16);
 }
 .nw-look-pic[data-look="postcard"] .nw-look-card {
-  padding: 4px;
-  border-radius: 2px;
+  padding: var(--space-4);
+  border-radius: var(--radius-2);
 }
 .nw-look-pic[data-look="postcard"] .nw-look-photo {
-  height: 44px;
+  height: var(--tap-min, 44px);
 }
 .nw-look-pic[data-look="postcard"] .nw-look-text {
-  padding: 3px 4px 0;
+  padding: var(--space-3) var(--space-4) 0;
 }
 .nw-look-pic[data-look="postcard"] .nw-look-products {
-  padding: 0 4px;
+  padding: 0 var(--space-4);
 }
 
 .nw-look-name {
-  font-size: 0.8125rem;
-  font-weight: 700;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
 }
 .nw-look-desc {
-  font-size: 0.75rem;
-  line-height: 1.4;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-snug);
   color: var(--muted);
 }
 
 .nw-photo {
   display: flex;
   align-items: flex-start;
-  gap: 14px;
-  padding: 16px;
+  gap: var(--space-14);
+  padding: var(--space-16);
   border: 1px dashed var(--border-strong);
-  border-radius: 14px;
+  border-radius: var(--radius-14);
   background: var(--surface-2);
 }
 .nw-photo-icon {
@@ -2046,7 +1741,7 @@ body:has(.pbi-banner) .nl-overview {
   place-items: center;
   width: 40px;
   height: 40px;
-  border-radius: 10px;
+  border-radius: var(--radius-10);
   background: var(--surface);
   color: var(--text-3);
 }
@@ -2055,27 +1750,23 @@ body:has(.pbi-banner) .nl-overview {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-6);
 }
 .nw-photo-title {
   margin: 0;
-  font-size: 0.84375rem;
-  font-weight: 700;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-bold);
 }
 .nw-photo-help {
   max-width: 46ch;
-  margin: 0 0 4px;
-  font-size: 0.75rem;
-  line-height: 1.5;
+  margin: 0 0 var(--space-4);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-normal);
   color: var(--muted);
 }
 
-.nw-add {
-  align-self: flex-start;
-}
-
 .nw-preview {
-  padding: 22px 24px 32px;
+  padding: var(--space-22) var(--space-24) var(--space-32);
   border-left: 1px solid var(--border-soft);
   background: var(--surface-2);
   min-width: 0;
@@ -2086,13 +1777,13 @@ body:has(.pbi-banner) .nl-overview {
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px;
-  margin-bottom: 14px;
+  gap: var(--space-10);
+  margin-bottom: var(--space-14);
 }
 .nw-preview-title {
   margin: 0;
-  font-size: 0.75rem;
-  font-weight: 800;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-heavy);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-3);
@@ -2101,23 +1792,23 @@ body:has(.pbi-banner) .nl-overview {
 .nw-seg {
   display: inline-grid;
   grid-auto-flow: column;
-  gap: 3px;
-  padding: 3px;
-  border-radius: 12px;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-12);
   background: var(--surface-3);
 }
 /* 38px drawn, 44px hit: the pseudo reaches into the 3px of padding. */
 .nw-seg-btn {
   position: relative;
   height: 38px;
-  padding: 0 12px;
+  padding: 0 var(--space-12);
   border: 0;
-  border-radius: 9px;
+  border-radius: var(--radius-9);
   background: transparent;
   color: var(--text-3);
   font: inherit;
-  font-size: 0.75rem;
-  font-weight: 700;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
   cursor: pointer;
 }
 .nw-seg-btn::after {
@@ -2142,22 +1833,22 @@ body:has(.pbi-banner) .nl-overview {
 .nw-seg-btn:has(> .nw-seg-input:checked) {
   background: var(--surface);
   color: var(--text);
-  box-shadow: inset 0 0 0 1px var(--border);
+  box-shadow: var(--elev-inset);
 }
 
 .nw-mail {
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: var(--radius-16);
   background: var(--surface);
   overflow: hidden;
 }
 .nw-mail-head {
-  padding: 12px 16px;
+  padding: var(--space-12) var(--space-16);
   border-bottom: 1px solid var(--border-soft);
 }
 .nw-mail-from {
-  margin: 0 0 2px;
-  font-size: 0.75rem;
+  margin: 0 0 var(--space-2);
+  font-size: var(--fs-xs);
   color: var(--text-3);
   overflow-wrap: anywhere;
 }
@@ -2166,8 +1857,8 @@ body:has(.pbi-banner) .nl-overview {
 }
 .nw-mail-subject {
   margin: 0;
-  font-size: 0.8125rem;
-  font-weight: 700;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2181,9 +1872,9 @@ body:has(.pbi-banner) .nl-overview {
 .nw-mail-sample {
   max-width: 46ch;
   margin: 0;
-  padding: 10px 16px;
-  font-size: 0.75rem;
-  line-height: 1.5;
+  padding: var(--space-10) var(--space-16);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-normal);
   color: var(--text-3);
 }
 .nw-mail-sample + .nw-mail-frame {
@@ -2199,19 +1890,19 @@ body:has(.pbi-banner) .nl-overview {
   width: 100%;
   height: 640px;
   border: 0;
-  background: #ffffff;
+  background: var(--email-card);
 }
 
 .nw-bar {
   position: sticky;
   bottom: 0;
-  z-index: 2;
+  z-index: var(--z-sticky);
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px 16px;
-  padding: 12px 28px;
+  gap: var(--space-10) var(--space-16);
+  padding: var(--space-12) var(--space-28);
   border-top: 1px solid var(--border);
   background: var(--surface);
 }
@@ -2225,8 +1916,8 @@ body:has(.pbi-banner) .nl-overview {
 .nw-bar-status {
   margin: 0;
   min-width: 0;
-  font-size: 0.8125rem;
-  font-weight: 600;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
   color: var(--muted);
 }
 .nw-bar-status--bad {
@@ -2234,20 +1925,19 @@ body:has(.pbi-banner) .nl-overview {
 }
 /* A refusal takes focus (WelcomeEmailForm's refuse), so it draws the ring. */
 .nw-bar-status:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--accent));
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 .nw-bar-actions {
   display: flex;
-  gap: 10px;
+  gap: var(--space-10);
 }
 
-.nw-back:focus-visible,
 .nw-onoff:focus-visible,
 .nw-chip:focus-visible,
 .nw-look:has(> .nw-look-input:focus-visible),
 .nw-seg-btn:has(> .nw-seg-input:focus-visible) {
-  outline: 2px solid var(--focus-ring, var(--accent));
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 /* The radios carry focus; the ring is drawn on the card or segment you can
@@ -2277,11 +1967,11 @@ body:has(.pbi-banner) .nl-overview {
 @media (forced-colors: active) {
   .nw-look:has(> .nw-look-input:checked) {
     border: 3px solid Highlight;
-    padding: 8px 8px 10px;
+    padding: var(--space-8) var(--space-8) var(--space-10);
   }
   .nw-seg-btn:has(> .nw-seg-input:checked) {
     border: 2px solid CanvasText;
-    padding: 0 10px;
+    padding: 0 var(--space-10);
     background: Highlight;
     color: HighlightText;
   }
@@ -2304,11 +1994,11 @@ body:has(.pbi-banner) .nl-overview {
   .nw-head,
   .nw-form,
   .nw-preview {
-    padding-left: 18px;
-    padding-right: 18px;
+    padding-left: var(--space-18);
+    padding-right: var(--space-18);
   }
   .nw-bar {
-    padding: 10px 18px;
+    padding: var(--space-10) var(--space-18);
   }
   .nw-bar-actions {
     flex: 1;

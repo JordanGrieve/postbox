@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { auth } from "@clerk/nextjs/server";
 import AuthProvider from "@/components/AuthProvider";
+import { Button } from "@/components/Button";
 import "./no-access.css";
 
 /**
@@ -158,15 +159,15 @@ export default async function NoAccessPage({
                     className="pbx-input pbx-textarea"
                   />
                 </label>
-                <button type="submit" className="stg-button stg-button--wide">
+                <Button type="submit" wide>
                   Send request
-                </button>
+                </Button>
               </form>
             </>
           )}
 
           <div className="pbx-signout">
-            <AuditedSignOutButton className="stg-button stg-button--secondary">
+            <AuditedSignOutButton variant="secondary">
               Sign out
             </AuditedSignOutButton>
           </div>

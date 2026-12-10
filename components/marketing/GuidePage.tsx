@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ButtonLink } from "@/components/Button";
 import MarketingNav from "@/components/marketing/MarketingNav";
 import MarketingFooter from "@/components/marketing/MarketingFooter";
 import JsonLd from "@/components/marketing/JsonLd";
@@ -31,9 +32,7 @@ export default function GuidePage({ guide }: { guide: Guide }) {
           <p className="home-kicker">{guide.kicker}</p>
           <h1 className="home-h2 gd-title">{guide.h1}</h1>
           <p className="home-sub gd-answer">{guide.answer}</p>
-          <Link prefetch={false} className="home-btn home-btn--primary" href={TRIAL_HREF}>
-            {TRIAL_CTA}
-          </Link>
+          <ButtonLink href={TRIAL_HREF}>{TRIAL_CTA}</ButtonLink>
           <p className="gd-note">{TRIAL_NOTE}</p>
         </section>
 
@@ -140,9 +139,7 @@ export default function GuidePage({ guide }: { guide: Guide }) {
                 see <Link prefetch={false} href="/pricing">the plans</Link>.
               </p>
             </div>
-            <Link prefetch={false} className="home-btn home-btn--primary" href={TRIAL_HREF}>
-              {TRIAL_CTA}
-            </Link>
+            <ButtonLink href={TRIAL_HREF}>{TRIAL_CTA}</ButtonLink>
           </div>
         </section>
       </main>

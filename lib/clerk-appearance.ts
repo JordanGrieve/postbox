@@ -28,8 +28,15 @@ export const clerkAppearance = {
     colorMutedForeground: "var(--muted)",
     colorInput: "var(--surface-2)",
     colorInputForeground: "var(--text)",
-    colorBorder: "var(--border)",
-    colorPrimary: "var(--accent)",
+    /*
+      ── --auth-*, NEVER --accent OR --border (10 Dec 2026) ──
+      Clerk declares its own --accent and --border on each button, set to the
+      colours below. Given var(--accent) that is "--accent: var(--accent)",
+      a cycle, which CSS makes invalid: "Continue" had no fill and Google no
+      border. app/auth.css has the aliases and the rest of the story.
+    */
+    colorBorder: "var(--auth-border)",
+    colorPrimary: "var(--auth-accent)",
     /*
       The ink on the primary button. It was "#ffffff" until 28 Nov 2026,
       which is right in light (white on #174a33) and white on #8fd4ac in
@@ -38,7 +45,7 @@ export const clerkAppearance = {
       the token for exactly this; tests/contrast-tokens.test.ts now reads
       lib/*.ts for literal white on an accent fill.
     */
-    colorPrimaryForeground: "var(--on-accent)",
+    colorPrimaryForeground: "var(--auth-on-accent)",
     colorNeutral: "var(--text)",
     // Matches the radius used across the app's own cards and inputs.
     borderRadius: "12px",
@@ -69,9 +76,31 @@ export const clerkAppearance = {
       controls a new customer touches (mobile journey test, 22 Nov 2026).
       tests/clerk-appearance.test.ts pins all three.
     */
-    socialButtonsBlockButton: { minHeight: "var(--tap-min, 44px)" },
-    formFieldInput: { minHeight: "var(--tap-min, 44px)" },
-    formButtonPrimary: { minHeight: "var(--tap-min, 44px)" },
+    /*
+      The colours are said here as well as in `variables`. Clerk mixes the
+      border colour down to 7-11% before painting it, so no value of
+      colorBorder shows; and it lays a gradient on the primary button and
+      lightens it on hover, where ours is flat (STYLE-GUIDE.md §5). "&&&"
+      outranks Clerk's own [data-variant] rules, which are two classes deep.
+    */
+    socialButtonsBlockButton: {
+      minHeight: "var(--tap-min, 44px)",
+      color: "var(--text)",
+      "&&&": { border: "1px solid var(--auth-border-strong)" },
+    },
+    formFieldInput: {
+      minHeight: "var(--tap-min, 44px)",
+      "&&&": { border: "1px solid var(--auth-border-strong)" },
+    },
+    formButtonPrimary: {
+      minHeight: "var(--tap-min, 44px)",
+      "&&&": {
+        backgroundColor: "var(--auth-accent)",
+        color: "var(--auth-on-accent)",
+        boxShadow: "none",
+      },
+      "&::after": { display: "none" },
+    },
   },
   options: {
     // Google is the only provider configured, so a full-width block button

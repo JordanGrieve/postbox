@@ -35,6 +35,7 @@ const h = vi.hoisted(() => ({
   listTeam: vi.fn(),
   getWorkspaceEntitlement: vi.fn(),
   stripeConfigured: vi.fn(),
+  newsletterUsage: vi.fn(),
   getSubscriberDetail: vi.fn(),
   listImpersonationSessionsForWorkspace: vi.fn(),
   readsForSessions: vi.fn(),
@@ -141,6 +142,10 @@ vi.mock("@/lib/billing-query", () => ({
   getWorkspaceEntitlement: h.getWorkspaceEntitlement,
 }));
 
+vi.mock("@/lib/newsletter-cap-store", () => ({
+  newsletterUsage: h.newsletterUsage,
+}));
+
 vi.mock("@/lib/stripe", async () => ({
   ...(await vi.importActual<typeof import("@/lib/stripe")>("@/lib/stripe")),
   stripeConfigured: h.stripeConfigured,
@@ -193,6 +198,7 @@ import type { SubscriberDetail } from "../app/(dashboard)/subscribers/queries";
 import type { MailCountsDTO } from "../components/mail/types";
 import type { SearchResults } from "../lib/search";
 import type { operatorActionsForWorkspace } from "../lib/admin-audit";
+import type { NewsletterUsage } from "../lib/newsletter-cap-store";
 import type { Entitlement } from "../lib/trial";
 import type { Form } from "../db/schema";
 import type { countTicketsPerForm } from "../app/(dashboard)/settings/forms/queries";
@@ -247,10 +253,7 @@ const record = (name: string, html: string) => {
   at the document's full width with no navigation column, and every reflow and
   target reading would be taken against a page that does not ship.
 
-  The `.pbm` scope is not decoration either: it declares --pbm-on-dark,
-  --pbm-nav-line and --pbm-scrim. Without it those resolve to nothing, an
-  undefined var() invalidates the whole declaration, and the Send button once
-  measured as dark ink on purple because of exactly this.
+  The `.pbm` scope is not decoration either: many rules are written under it.
 */
 function page(title: string, body: string, sheets: string[]) {
   const links = sheets.map((s) => `<link rel="stylesheet" href="./${s}">`).join("\n");
@@ -698,6 +701,25 @@ describe("the signed-in screens that had no harness", () => {
     expect(html).toContain("Not set up yet");
     expect(html).toContain('href="/contact"');
     expect(html).toContain("Close workspace");
+  });
+
+  it("/settings/billing — a beta tester: free, capped, and able to buy", async () => {
+    h.stripeConfigured.mockReturnValue(true);
+    h.newsletterUsage.mockResolvedValue({ cap: 4, used: 2 } satisfies NewsletterUsage);
+    h.getWorkspaceEntitlement.mockResolvedValue({
+      plan: "beta",
+      onTrial: false,
+      comped: false,
+      mayReceive: true,
+      maySendCampaigns: true,
+      daysLeft: null,
+      blockedReason: null,
+    } satisfies Entitlement);
+    const html = record("billing-beta", renderToStaticMarkup(await BillingPage()));
+    expect(html).toContain("Beta tester");
+    expect(html).toContain("2 of 4");
+    expect(html).toContain("Choose a plan");
+    expect(html).not.toMatch(/trial|days left/i);
   });
 
   it("/settings/billing — paying by card, Stripe configured", async () => {

@@ -1,3 +1,4 @@
+import { Button } from "@/components/Button";
 import type { BugReport } from "@/db/schema";
 import { formatDateTime } from "@/lib/utc-time";
 import { markBugReportFixedAction, reopenBugReportAction } from "./actions";
@@ -50,13 +51,9 @@ export function BugReportsSection({
             {r.userAgent && <p className="pba-card-sub pba-bug-agent">{r.userAgent}</p>}
             <form action={markBugReportFixedAction} className="pba-request-decline">
               <input type="hidden" name="reportId" value={r.id} />
-              <button
-                type="submit"
-                className="pba-btn pba-btn-primary"
-                aria-label={`Mark the report from ${r.reporterEmail} fixed`}
-              >
+              <Button type="submit" aria-label={`Mark the report from ${r.reporterEmail} fixed`}>
                 Mark fixed
-              </button>
+              </Button>
             </form>
           </section>
         ))
@@ -77,13 +74,13 @@ export function BugReportsSection({
                 </span>
                 <form action={reopenBugReportAction}>
                   <input type="hidden" name="reportId" value={r.id} />
-                  <button
+                  <Button
                     type="submit"
-                    className="pba-btn"
+                    variant="secondary"
                     aria-label={`Reopen the report from ${r.reporterEmail}`}
                   >
                     Reopen
-                  </button>
+                  </Button>
                 </form>
               </li>
             ))}

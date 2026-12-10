@@ -1,3 +1,5 @@
+import { TEMPLATE_KEYS, TEMPLATE_LABELS } from "@/lib/newsletter";
+import { WELCOME_TOKENS } from "@/lib/welcome-tokens";
 import "../../../skeleton.css";
 import "../../../settings.css";
 import "../../../newsletter.css";
@@ -7,10 +9,8 @@ import "../../../newsletter.css";
  *
  * Wears the real .nw-* classes, so the header, the two columns, their padding
  * and the bar at the bottom are declared once, in app/newsletter.css, and
- * this cannot drift from the screen it stands in for. Only bar widths and
- * the heights of boxes with no fixed height (the message, the preview) are
- * inline. The products editor and the bar were missing until 21 Nov 2026,
- * although this comment already claimed the bar.
+ * this cannot drift from the screen it stands in for. The labels are the
+ * form's own words, painted over, so the look cards are as tall as theirs.
  */
 export default function WelcomeNewsletterLoading() {
   return (
@@ -19,92 +19,110 @@ export default function WelcomeNewsletterLoading() {
         <header className="nw-head">
           {/* The real button's classes, so it is the button's size and the
               header does not move when the form arrives. */}
-          <div className="stg-button stg-button--secondary nw-back pbk-fill" style={{ width: 113 }}>
-            &nbsp;
+          <div className="stg-button stg-button--secondary pbk-fill">
+            <span>←</span>
+            Newsletter
           </div>
           <div className="nw-head-row">
             <div className="nw-head-text">
-              <div className="nw-title pbk-text" style={{ width: 168 }}>
-                &nbsp;
-              </div>
-              <div className="nw-sub pbk-text" style={{ width: 300, maxWidth: "100%" }}>
-                &nbsp;
-              </div>
+              <div className="nw-title pbk-text pbk-words">Welcome email</div>
+              <div className="nw-sub pbk-text pbk-words">Goes out by itself the moment someone signs up.</div>
             </div>
-            <div className="pbk-fill" style={{ width: 236, height: 44, borderRadius: 12 }} />
+            <div className="nw-onoff pbk-fill">
+              <span>On — sending automatically</span>
+              <span className="st-switch" />
+            </div>
           </div>
         </header>
 
         <div className="nw-body">
           <div className="nw-form">
-            {/* Heights measured off the welcome harness at 1280px, 21 Nov 2026. */}
             <div className="nw-field">
-              <span className="nw-label pbk-text" style={{ width: 60 }}>
-                &nbsp;
-              </span>
-              <span className="pbk-fill" style={{ height: 44, borderRadius: 10 }} />
+              <span className="nw-label pbk-text pbk-words">Subject</span>
+              <span className="stg-input pbk-fill" style={{ height: 44 }} />
             </div>
             <div className="nw-field">
-              <span className="nw-label pbk-text" style={{ width: 72 }}>
-                &nbsp;
+              <span className="nw-label pbk-text pbk-words">Message</span>
+              {/* The textarea's ten rows, as ten lines of its own type. */}
+              <span className="stg-input stg-textarea pbk-fill" style={{ whiteSpace: "pre" }}>
+                {Array.from({ length: 10 }, () => " ").join("\n")}
               </span>
-              <span className="pbk-fill" style={{ height: 246, borderRadius: 10 }} />
-              {/* "Insert:" and its two merge-tag chips. */}
               <div className="nw-insert">
-                {[120, 128].map((w, i) => (
-                  <span key={i} className="pbk-fill" style={{ width: w, height: 32, borderRadius: 10 }} />
+                <span className="nw-insert-label pbk-text pbk-words">Insert:</span>
+                {WELCOME_TOKENS.map((t) => (
+                  <span key={t.stored} className="nw-chip pbk-fill">
+                    + {t.insertLabel}
+                  </span>
                 ))}
               </div>
             </div>
-            <div className="nw-field">
-              <span className="nw-label pbk-text" style={{ width: 40 }}>
-                &nbsp;
-              </span>
+            {/* A real fieldset and legend: a legend sits outside the
+                fieldset's gap, so a div here was 8px out. */}
+            <fieldset className="nw-field nw-fieldset">
+              <legend className="nw-label pbk-text pbk-words">Look</legend>
               <div className="nw-looks">
-                {/* One per look (TEMPLATE_KEYS), each as tall as the card with
-                    its 144px drawing. */}
-                {[0, 1, 2, 3, 4].map((i) => (
-                  <span key={i} className="pbk-fill" style={{ height: 216, borderRadius: 14 }} />
+                {TEMPLATE_KEYS.map((key) => (
+                  <div className="nw-look" key={key}>
+                    <span className="nw-look-pic pbk-fill" />
+                    <span className="nw-look-name pbk-text pbk-words">{TEMPLATE_LABELS[key].name}</span>
+                    <span className="nw-look-desc pbk-text pbk-words">{TEMPLATE_LABELS[key].description}</span>
+                  </div>
                 ))}
               </div>
-            </div>
-            {/* The picture box, then the products editor: label and add button. */}
+            </fieldset>
             <div className="nw-field">
-              <span className="nw-label pbk-text" style={{ width: 96 }}>
-                &nbsp;
-              </span>
-              <span className="pbk-fill" style={{ height: 132, borderRadius: 14 }} />
+              <span className="nw-label pbk-text pbk-words">Picture · optional</span>
+              <div className="nw-photo">
+                <span className="nw-photo-icon pbk-fill" />
+                <div className="nw-photo-text">
+                  <div className="nw-photo-title pbk-text pbk-words">Add a photo</div>
+                  <div className="nw-photo-help pbk-text pbk-words">
+                    Paste a link to one on your website. Your shop front or a fresh bake works well.
+                  </div>
+                  <span className="stg-input pbk-fill" style={{ height: 44 }} />
+                </div>
+              </div>
             </div>
+            {/* The products editor, with no products yet: label and button. */}
             <div className="nw-products">
-              <span className="pbk-text" style={{ width: 120, marginBottom: 8 }}>
-                &nbsp;
-              </span>
-              <span
-                className="stg-button stg-button--secondary pbk-fill"
-                style={{ display: "block", width: 120 }}
-              />
+              <div className="nl-field">
+                <span className="nl-label pbk-text pbk-words">Products OPTIONAL</span>
+                <span className="stg-button stg-button--secondary pbk-fill">Add a product</span>
+              </div>
             </div>
           </div>
 
           <div className="nw-preview">
             <div className="nw-preview-head">
-              <span className="nw-preview-title pbk-text" style={{ width: 120 }}>
-                &nbsp;
-              </span>
-              <span className="pbk-fill" style={{ width: 160, height: 44, borderRadius: 12 }} />
+              <span className="nw-preview-title pbk-text pbk-words">What they’ll get</span>
+              <div className="nw-seg pbk-fill">
+                <span className="nw-seg-btn">With a name</span>
+                <span className="nw-seg-btn">Without</span>
+              </div>
             </div>
-            <span className="pbk-fill" style={{ display: "block", height: 700, borderRadius: 16 }} />
+            <div className="nw-mail">
+              <div className="nw-mail-head">
+                <div className="nw-mail-from pbk-text pbk-words">Your business · replies@postbox.help</div>
+                <div className="nw-mail-subject pbk-text pbk-words">Thanks for joining us</div>
+              </div>
+              {/* Shown until the client adds a photo and products of their own. */}
+              <div className="nw-mail-sample">
+                <span className="pbk-text pbk-words">
+                  Sample photo and products. They show where yours go. Until you add your own under Picture and
+                  Products, the email goes without a picture or products.
+                </span>
+              </div>
+              <div className="nw-mail-frame pbk-fill" />
+            </div>
           </div>
         </div>
 
         {/* The sticky bar: a status line, then Send me a test and Save. */}
         <footer className="nw-bar">
-          <span className="nw-bar-status pbk-text" style={{ width: 180 }}>
-            &nbsp;
-          </span>
+          <span className="nw-bar-status pbk-text pbk-words">Everything is saved.</span>
           <div className="nw-bar-actions">
-            <span className="stg-button stg-button--secondary pbk-fill" style={{ width: 136 }} />
-            <span className="stg-button pbk-fill" style={{ width: 120 }} />
+            <span className="stg-button stg-button--secondary pbk-fill">Send me a test</span>
+            <span className="stg-button pbk-fill">Save changes</span>
           </div>
         </footer>
       </div>

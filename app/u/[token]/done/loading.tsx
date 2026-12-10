@@ -3,16 +3,19 @@ import CardSkeleton from "@/components/skeletons/CardSkeleton";
 /**
  * The “you are unsubscribed” page.
  *
- * Shape only — see components/skeletons/CardSkeleton.tsx for why these public
- * pages carry a skeleton at all when most of them render instantly on a first
- * load. The short version: this boundary is for client-side navigation, over
- * the visitor's connection rather than a developer's.
+ * Why these public pages carry a skeleton at all, when most of them render
+ * instantly on a first load: components/skeletons/CardSkeleton.tsx.
  */
 export default function Loading() {
   return (
     <CardSkeleton
       prefix="u"
-      lines={2}
+      title="You’re unsubscribed."
+      paragraphs={[
+        "We’ve recorded it. You won’t receive marketing email from this sender again, and re-importing your address won’t undo it.",
+        "Anything already handed to the mail provider may still arrive — that can take a little while to clear.",
+      ]}
+      fine="Replies to any support conversation you started are separate and are not affected."
       label="Loading"
     />
   );

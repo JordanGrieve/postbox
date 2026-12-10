@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, max, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   campaignRecipients,
@@ -13,6 +13,13 @@ import {
 } from "@/db/schema";
 import { generateUnsubscribeToken } from "./tokens";
 import { checkOutbound } from "./outbound-gate-store";
+import { newsletterCap } from "./newsletter-cap";
+import {
+  CAPPED_PLAN,
+  newsletterUsage,
+  takeNewsletterSlot,
+  type NewsletterUsage,
+} from "./newsletter-cap-store";
 import { budgetFor } from "./usage";
 import { recordUsage } from "./usage-store";
 import {
@@ -167,6 +174,35 @@ export async function listCampaigns(
     )
     .where(eq(campaigns.workspaceId, workspaceId))
     .orderBy(desc(campaigns.createdAt));
+}
+
+export type CampaignRow = Pick<
+  CampaignSummary,
+  "id" | "name" | "status" | "recipientCount" | "sentAt"
+>;
+
+/** The /newsletters list: only what a row there draws, newest first. */
+export async function listCampaignRows(workspaceId: number): Promise<CampaignRow[]> {
+  return db
+    .select({
+      id: campaigns.id,
+      name: campaigns.name,
+      status: campaigns.status,
+      recipientCount: campaigns.recipientCount,
+      sentAt: campaigns.sentAt,
+    })
+    .from(campaigns)
+    .where(eq(campaigns.workspaceId, workspaceId))
+    .orderBy(desc(campaigns.createdAt));
+}
+
+/** When this workspace's newest sent newsletter went out, or null for none. */
+export async function lastCampaignSentAt(workspaceId: number): Promise<Date | null> {
+  const [row] = await db
+    .select({ at: max(campaigns.sentAt) })
+    .from(campaigns)
+    .where(eq(campaigns.workspaceId, workspaceId));
+  return row?.at ?? null;
 }
 
 /** One campaign, or null when the id isn't this workspace's. */
@@ -445,7 +481,9 @@ export async function updateCampaign(
 
 export type ScheduleError =
   | "not_schedulable"
-  | "no_recipients";
+  | "no_recipients"
+  /** Lost the race for a place under the newsletter cap, every time. */
+  | "busy";
 
 /**
  * Arm a campaign: `draft | scheduled → scheduled`, with `scheduled_at` set.
@@ -487,35 +525,73 @@ export type ScheduleError =
  * When the UPDATE matches nothing, a second read decides WHICH refusal to
  * report. That read is diagnostic only — it never gates the write, which has
  * already happened or already not happened by then.
+ *
+ * ── A BETA TESTER'S NEWSLETTER CAP (10 Dec 2026) ──
+ * Enforced here, in the same statement, because this is the only way into
+ * `scheduled` and `scheduled` is the only way into `sending`. The `slot` CTE
+ * returns a row only when the month has room (takeNewsletterSlot in
+ * lib/newsletter-cap-store.ts), and a capped workspace arms nothing without
+ * one. Re-arming a scheduled campaign does not count it against itself.
+ *
+ * Losing a race for a place is not the same as being refused one: the count
+ * the statement saw has simply gone stale. So it asks again, and every round
+ * has a winner, which is what makes a handful of tries enough.
  */
 export async function scheduleCampaign(
   workspaceId: number,
   campaignId: number,
   when: Date,
-): Promise<Campaign | null | { error: ScheduleError }> {
-  const [updated] = await db
-    .update(campaigns)
-    .set({ status: "scheduled", scheduledAt: when, updatedAt: new Date() })
-    .where(
-      and(
-        eq(campaigns.id, campaignId),
-        eq(campaigns.workspaceId, workspaceId),
-        inArray(campaigns.status, ["draft", "scheduled"]),
-        sql`EXISTS (
+): Promise<
+  | Campaign
+  | null
+  | { error: ScheduleError }
+  | ({ error: "newsletter_cap" } & NewsletterUsage)
+> {
+  for (let attempt = 0; attempt < SLOT_ATTEMPTS; attempt += 1) {
+    const slot = db
+      .$with("slot", { taken: sql<number>`taken`.as("taken") })
+      .as(takeNewsletterSlot({ workspaceId, campaignId, when }));
+    const [updated] = await db
+      .with(slot)
+      .update(campaigns)
+      .set({ status: "scheduled", scheduledAt: when, updatedAt: new Date() })
+      .where(
+        and(
+          eq(campaigns.id, campaignId),
+          eq(campaigns.workspaceId, workspaceId),
+          inArray(campaigns.status, ["draft", "scheduled"]),
+          sql`EXISTS (
           SELECT 1 FROM campaign_recipients cr
           WHERE cr.campaign_id = ${campaigns.id} AND cr.status = 'queued'
         )`,
-      ),
-    )
-    .returning();
+          sql`(
+          EXISTS (SELECT 1 FROM slot)
+          OR NOT EXISTS (
+            SELECT 1 FROM workspaces w
+            WHERE w.id = ${workspaceId} AND w.plan = ${CAPPED_PLAN}
+          )
+        )`,
+        ),
+      )
+      .returning();
 
-  if (updated) return updated;
+    if (updated) return updated;
 
-  const existing = await getCampaign(workspaceId, campaignId);
-  if (!existing) return null;
-  if (!canSchedule(existing.status)) return { error: "not_schedulable" };
-  return { error: "no_recipients" };
+    const existing = await getCampaign(workspaceId, campaignId);
+    if (!existing) return null;
+    if (!canSchedule(existing.status)) return { error: "not_schedulable" };
+    const [usage, recipients] = await Promise.all([
+      newsletterUsage(workspaceId, when, { exceptId: campaignId }),
+      campaignRecipientBreakdown(workspaceId, campaignId),
+    ]);
+    if (usage && usage.used >= usage.cap) return { error: "newsletter_cap", ...usage };
+    if (!usage || recipients.queued === 0) return { error: "no_recipients" };
+  }
+  return { error: "busy" };
 }
+
+/** How many times arming asks for a place under the newsletter cap. */
+const SLOT_ATTEMPTS = 5;
 
 /**
  * Disarm a campaign: `scheduled → draft`, clearing `scheduled_at`.
@@ -1407,21 +1483,85 @@ export type DueCampaign = {
  * Concurrency: `status = 'scheduled'` in the WHERE is the latch, so two
  * overlapping ticks cannot both promote the same row. Even if they could, the
  * per-recipient claim in sendCampaignBatch is the guard that actually matters.
+ *
+ * ── A BETA TESTER'S NEWSLETTER CAP (10 Dec 2026) ──
+ * scheduleCampaign refuses to arm one past the cap, so this is the backstop
+ * for the ones it never saw: campaigns a workspace armed before an operator
+ * made it a beta tester. Each is ranked among the due ones of its month,
+ * after those already started, and one ranked past the cap goes back to a
+ * draft, as cancelCampaignSchedule would put it: no date, its recipients
+ * kept. Never held as `scheduled`, which would go out to the whole list by
+ * itself months later, the day the workspace changed plan. Nothing already
+ * `sending` is ever touched, so a started campaign resumes whatever the count
+ * says.
  */
-async function promoteDueScheduledCampaigns(): Promise<number> {
-  const res = await db.execute(sql`
+async function promoteDueScheduledCampaigns(): Promise<void> {
+  const res = await db.execute(promoteDueStatement());
+  for (const row of res.rows as { id: number; workspace_id: number }[]) {
+    // error, so Sentry hears: a send the client was promised is not happening.
+    console.error(
+      "[sweep] campaign %d (workspace %d) is over the newsletter cap; returned to draft",
+      row.id,
+      row.workspace_id,
+    );
+  }
+}
+
+/**
+ * Starts what is due, and returns what went back to draft. Both updates check
+ * the row again, so one rescheduled or cancelled a moment ago is left alone.
+ * Exported so tests can render it and read what it promises.
+ */
+export function promoteDueStatement() {
+  return sql`
+    WITH due AS (
+      SELECT c.id, w.plan,
+        row_number() OVER (
+          PARTITION BY c.workspace_id, date_trunc('month', c.scheduled_at AT TIME ZONE 'UTC')
+          ORDER BY c.scheduled_at, c.id
+        ) + (
+          SELECT count(*) FROM campaigns u
+          WHERE u.workspace_id = c.workspace_id
+            AND u.import_source IS NULL
+            AND date_trunc('month', COALESCE(u.scheduled_at, u.sent_at) AT TIME ZONE 'UTC')
+              = date_trunc('month', c.scheduled_at AT TIME ZONE 'UTC')
+            AND (
+              u.status IN ('sending', 'sent')
+              OR (u.status = 'failed' AND EXISTS (
+                SELECT 1 FROM campaign_recipients ur
+                WHERE ur.campaign_id = u.id
+                  AND ur.status IN ('sent', 'delivered', 'bounced', 'complained')
+              ))
+            )
+        ) AS place
+      FROM campaigns c
+      JOIN workspaces w ON w.id = c.workspace_id
+      WHERE c.status = 'scheduled'
+        AND c.scheduled_at IS NOT NULL
+        AND c.scheduled_at <= now()
+        AND EXISTS (
+          SELECT 1 FROM campaign_recipients cr
+          WHERE cr.campaign_id = c.id AND cr.status = 'queued'
+        )
+    ),
+    judged AS (
+      SELECT id, plan = ${CAPPED_PLAN} AND place > ${newsletterCap(CAPPED_PLAN)}::int AS over_cap
+      FROM due
+    ),
+    started AS (
+      UPDATE campaigns c
+      SET status = 'sending', updated_at = now()
+      FROM judged j
+      WHERE c.id = j.id AND NOT j.over_cap
+        AND c.status = 'scheduled' AND c.scheduled_at <= now()
+    )
     UPDATE campaigns c
-    SET status = 'sending', updated_at = now()
-    WHERE c.status = 'scheduled'
-      AND c.scheduled_at IS NOT NULL
-      AND c.scheduled_at <= now()
-      AND EXISTS (
-        SELECT 1 FROM campaign_recipients cr
-        WHERE cr.campaign_id = c.id AND cr.status = 'queued'
-      )
-    RETURNING c.id
-  `);
-  return res.rows.length;
+    SET status = 'draft', scheduled_at = NULL, updated_at = now()
+    FROM judged j
+    WHERE c.id = j.id AND j.over_cap
+      AND c.status = 'scheduled' AND c.scheduled_at <= now()
+    RETURNING c.id, c.workspace_id
+  `;
 }
 
 /**

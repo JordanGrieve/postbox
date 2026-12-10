@@ -39,6 +39,7 @@ function input(over: Partial<CampaignHealthInput> = {}): CampaignHealthInput {
     recipients: { ...NOBODY, queued: 10 },
     postalAddress: "1 Example Street, Anytown",
     emailAllowance: { remaining: 5_000, allowance: 15_000 },
+    newsletterCap: null,
     env: HEALTHY_ENV,
     ...over,
   };

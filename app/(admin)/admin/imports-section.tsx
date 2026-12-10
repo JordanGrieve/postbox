@@ -19,7 +19,7 @@ export function SubscriberImportsCard({ imports }: { imports: SubscriberImportRo
         <h2 className="pba-card-title">Imported lists</h2>
       </div>
       {imports.length === 0 ? (
-        <p className="pba-card-sub" style={{ padding: "0 18px 18px" }}>
+        <p className="pba-card-sub" style={{ padding: "0 var(--space-18) var(--space-18)" }}>
           No lists imported yet.
         </p>
       ) : (

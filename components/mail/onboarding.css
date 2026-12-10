@@ -11,7 +11,7 @@
 .pbo-card {
   margin: auto;
   width: min(560px, 100%);
-  padding: 28px 26px;
+  padding: var(--space-28) var(--space-26);
   box-sizing: border-box;
 
   /*
@@ -25,27 +25,27 @@
 }
 
 .pbo-head {
-  margin-bottom: 22px;
+  margin-bottom: var(--space-22);
 }
 
 .pbo-title {
-  font-size: 1.25rem;
-  font-weight: 800;
+  font-size: var(--fs-4xl);
+  font-weight: var(--fw-heavy);
   letter-spacing: -0.02em;
-  margin: 0 0 5px;
+  margin: 0 0 var(--space-5);
   color: var(--text);
 }
 
 .pbo-sub {
-  font-size: 0.84375rem;
-  line-height: 1.5;
+  font-size: var(--fs-md);
+  line-height: var(--lh-normal);
   color: var(--text-4);
-  margin: 0 0 16px;
+  margin: 0 0 var(--space-16);
 }
 
 .pbo-bar {
   height: 5px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--border-soft);
   overflow: hidden;
 }
@@ -53,9 +53,9 @@
 .pbo-bar-fill {
   display: block;
   height: 100%;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--accent-grad);
-  transition: width 240ms ease;
+  transition: width var(--dur-base) ease;
 }
 
 /* ── steps ───────────────────────────────────────────────────── */
@@ -66,19 +66,19 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
 }
 
 .pbo-step {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
-  padding: 12px 12px 12px 10px;
-  border-radius: 12px;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-12) var(--space-12) var(--space-10);
+  border-radius: var(--radius-12);
 }
 
 .pbo-step[data-done="false"]:hover {
-  background: var(--surface-2, var(--border-soft));
+  background: var(--surface-2);
 }
 
 .pbo-check {
@@ -104,14 +104,14 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: var(--space-3);
 }
 
 .pbo-step-title {
-  font-size: 0.90625rem;
-  font-weight: 600;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
   color: var(--text);
-  line-height: 1.35;
+  line-height: var(--lh-heading);
 }
 
 /* A finished step steps back: it is no longer the thing to read. Not struck
@@ -119,66 +119,29 @@
    and a step can come back if the setting is turned off again. */
 .pbo-step[data-done="true"] .pbo-step-title {
   color: var(--muted-2);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 
 .pbo-optional {
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   color: var(--muted-2);
 }
 
 .pbo-detail {
-  font-size: 0.8rem;
-  line-height: 1.55;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-body);
   color: var(--text-4);
 }
 
-/*
-  ── WHITE INK DOES NOT GO ON --accent ──
-  This was the only primary button in the product painted with flat
-  `var(--accent)`; .pbm-send and .pba-btn-primary both use --accent-grad. The
-  difference mattered: white on --accent measures 3.20:1 in forest and 3.01:1
-  in slate, both under AA, on the "Do it" button of the onboarding checklist —
-  the first thing a new client is asked to press.
-
-  --accent-grad is not a decoration here, it is the surface the palette
-  actually tuned for white ink: its stops measure 4.51, 4.53, 4.51 and 4.54
-  against white in the four themes that define one. --accent is a lighter
-  sibling meant for borders and rings, where 3:1 is the bar.
-*/
-.pbo-go {
+/* Where a step's "Do it" sits (components/Button.tsx draws it). */
+.pbo-do {
   flex: none;
   align-self: center;
-  padding: 6px 13px;
-  border-radius: 9px;
-  font-size: 0.78125rem;
-  font-weight: 700;
-  background: var(--accent-grad);
-  color: var(--on-accent);
-  white-space: nowrap;
-  position: relative;
-}
-
-/*
-  The 44px target (2.5.5), grown rather than drawn: the button is 31px tall
-  and a 44px block would tower over the step's two lines of text. Each step
-  is far taller than 44px, so neighbouring hit areas never meet. Journey test,
-  22 Nov 2026. Same for .pbo-dismiss below.
-*/
-.pbo-go::after,
-.pbo-dismiss::after {
-  content: "";
-  position: absolute;
-  inset: -7px 0;
-}
-
-.pbo-go:hover {
-  background: var(--accent-strong);
 }
 
 @media (max-width: 560px) {
   .pbo-card {
-    padding: 20px 16px;
+    padding: var(--space-20) var(--space-16);
   }
 
   .pbo-step {
@@ -188,37 +151,21 @@
   /* Full width under the text rather than squeezed beside it — the width
      less the 32px indent that lines it up with the text, or the button runs
      that far past the card and its right edge is cut off on a phone. */
-  .pbo-go {
+  .pbo-do {
     width: calc(100% - 32px);
-    text-align: center;
-    margin-left: 32px;
+    margin-left: var(--space-32);
   }
 }
 
 /*
  * "Don't show this again".
  *
- * A quiet text button under the card rather than a cross on it: this is a
+ * A tertiary button under the card rather than a cross on it: this is a
  * considered decision somebody makes once, not a swat at something in the way,
- * and a corner × invites the second. Muted until hovered so it never competes
- * with the "Do it" buttons, which are the things worth pressing.
+ * and a corner × invites the second.
  */
-.pbo-dismiss {
-  display: block;
-  margin: 14px auto 0;
-  padding: 6px 10px;
-  border: none;
-  background: none;
-  font: inherit;
-  font-size: 0.78125rem;
-  color: var(--muted);
-  cursor: pointer;
-  border-radius: 8px;
-  position: relative;
-}
-/* Hover darkens the ink; no underline on a button (17 Nov 2026). */
-.pbo-dismiss:hover {
-  color: var(--text-2);
+.pbo-dont-show {
+  margin: var(--space-14) auto 0;
 }
 
 /*
@@ -232,8 +179,8 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 8px;
+  gap: var(--space-8);
+  margin-top: var(--space-8);
 }
 
 .pbo-address-value {
@@ -242,22 +189,16 @@
   min-height: var(--tap-min, 44px);
   display: flex;
   align-items: center;
-  padding: 6px 12px;
+  padding: var(--space-6) var(--space-12);
   box-sizing: border-box;
-  border-radius: 10px;
+  border-radius: var(--radius-10);
   border: 1px solid var(--border);
   background: var(--surface-3);
   color: var(--text);
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 0.78125rem;
-  line-height: 1.4;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-snug);
   overflow-wrap: anywhere;
-}
-
-/* The pill keeps its look (.pb-copy); this only makes it a 44px target. */
-.pbo-copy {
-  height: auto;
-  min-height: var(--tap-min, 44px);
 }
 
 /*
@@ -273,7 +214,7 @@
   .pbo-phone {
     display: block;
     flex: none;
-    margin: 4px 0 10px;
+    margin: var(--space-4) 0 var(--space-10);
   }
 }
 
@@ -287,26 +228,26 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 6px;
+  gap: var(--space-8);
+  margin-bottom: var(--space-6);
 }
 
 .pbo-next-title {
   margin: 0;
-  font-size: 0.84375rem;
-  font-weight: 800;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-heavy);
   color: var(--text);
 }
 
 .pbo-next-count {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--text-4);
 }
 
 .pbo-next-arrows {
   flex: none;
   display: flex;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 /* Paints its own ground on the list's --surface-2, so it sets its own ink. */
@@ -317,7 +258,7 @@
   align-items: center;
   justify-content: center;
   padding: 0;
-  border-radius: 12px;
+  border-radius: var(--radius-12);
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
@@ -331,7 +272,7 @@
 /* The global ring sets a 6px radius on every button; keep this one's own,
    as app/mail.css does for the mail controls. */
 .pbo-arrow:focus-visible {
-  border-radius: 12px;
+  border-radius: var(--radius-12);
 }
 
 /* At an end of the strip. Inactive, so 1.4.3 does not apply to it. */
@@ -356,12 +297,12 @@
 .pbo-slides {
   list-style: none;
   margin: 0 -16px;
-  padding: 4px 16px 6px;
+  padding: var(--space-4) var(--space-16) var(--space-6);
   display: flex;
-  gap: 12px;
+  gap: var(--space-12);
   overflow-x: auto;
   scroll-snap-type: x mandatory;
-  scroll-padding-inline: 16px;
+  scroll-padding-inline: var(--space-16);
   scroll-behavior: smooth;
   scrollbar-width: none;
   overscroll-behavior-x: contain;
@@ -381,8 +322,8 @@
   scroll-snap-align: start;
   display: flex;
   flex-direction: column;
-  padding: 16px;
-  border-radius: 20px;
+  padding: var(--space-16);
+  border-radius: var(--radius-20);
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
@@ -394,10 +335,10 @@
 }
 
 .pbo-next-step {
-  margin: 0 0 3px;
-  font-size: 0.90625rem;
-  font-weight: 700;
-  line-height: 1.35;
+  margin: 0 0 var(--space-3);
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-bold);
+  line-height: var(--lh-heading);
   color: var(--text);
 }
 
@@ -411,43 +352,23 @@
   flex: 1;
 }
 
-/* Inside the card the button is a real 44px box, not a grown hit area. */
-.pbo-next .pbo-go {
+/* Under the words, at the card's own edge, on every card. */
+.pbo-next .pbo-do {
   align-self: flex-start;
   width: auto;
-  margin: 12px 0 0;
-  min-height: var(--tap-min, 44px);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 18px;
+  margin: var(--space-12) 0 0;
 }
 
-.pbo-next .pbo-all {
-  margin-top: 4px;
+/* Under the phone card, "Don't show this again" sits at the left edge with
+   the card. Clear of "See every step" above it: a tap on that one's bottom
+   row once hid the checklist for good (review of PR 44). */
+.pbo-phone .pbo-dont-show {
+  margin: var(--space-8) 0 0 -12px;
 }
 
-.pbo-all {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--tap-min, 44px);
-  padding: 0 6px;
-  font-size: 0.78125rem;
-  font-weight: 700;
-  color: var(--text-2);
-  border-radius: 9px;
-}
-
-.pbo-all:hover {
-  color: var(--text);
-}
-
-/* Under the phone card, the dismiss sits at the left edge with the card.
-   8px, not less: its grown hit area reaches 7px above it, and "See every
-   step" ends right where this margin starts. At 6px a tap on that link's
-   bottom row hid the checklist for good (review of PR 44). */
-.pbo-phone .pbo-dismiss {
-  margin: 8px 0 0;
+/* Both tertiary labels line up with the heading; the 12px is their padding. */
+.pbo-next > .stg-button--tertiary {
+  margin: var(--space-4) 0 0 -12px;
 }
 
 /*
@@ -456,22 +377,22 @@
  * page only gives it the gutter every settings-shaped page has.
  */
 .pbo-page {
-  padding: 20px;
+  padding: var(--space-20);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 @media (max-width: 768px) {
   .pbo-page {
     /* .pbm-page already clears the fixed top bar; 18px is the phone gutter. */
-    padding: 12px 18px 32px;
+    padding: var(--space-12) var(--space-18) var(--space-32);
   }
 }
 
 .pbo-restored {
   margin: 0;
-  font-size: 0.84375rem;
+  font-size: var(--fs-md);
   color: var(--text-2);
 }

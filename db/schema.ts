@@ -195,11 +195,14 @@ export const workspaces = pgTable("workspaces", {
  * What a workspace is entitled to.
  *
  * 'trial' is the starting state; the three paid ids mirror lib/pricing.ts.
+ * 'beta' (10 Dec 2026) is a beta tester: free, with no end date and a cap on
+ * newsletters (BETA_LIMITS in lib/pricing.ts). Only an operator sets it, from
+ * the console, and it is never sold.
  * Deliberately a text column with a TypeScript union rather than a pg enum:
  * adding a plan should not require a migration that locks the table, and the
  * ids here have to stay in step with PLANS, which is checked by a test.
  */
-export type PlanState = "trial" | "starter" | "growth" | "business";
+export type PlanState = "trial" | "beta" | "starter" | "growth" | "business";
 
 export const tickets = pgTable(
   "tickets",
@@ -552,7 +555,9 @@ export const admins = pgTable("admins", {
   id: serial("id").primaryKey(),
   // Always stored lower-cased; compared against the Clerk primary email.
   email: text("email").notNull().unique(),
-  // Filled in the first time this admin signs in (audit only).
+  // Grants access on its own: resolveViewer (lib/viewer.ts) looks the operator
+  // up by this first, and by email only when nothing matches. Linked from the
+  // verified email at the first sign-in, and again if their id changes.
   clerkUserId: text("clerk_user_id"),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
@@ -2263,7 +2268,12 @@ export const usageCounters = pgTable(
     workspaceId: integer("workspace_id")
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
-    /** "emails_sent" | "tickets_opened" — see lib/usage.ts UsageMetric. */
+    /**
+     * "emails_sent" | "tickets_opened" — see lib/usage.ts UsageMetric. Two
+     * other writers borrow the table: the trial notices
+     * (lib/trial-reminder-store.ts) and "newsletter_slot"
+     * (lib/newsletter-cap-store.ts), whose count is a fence, not a total.
+     */
     metric: text("metric").notNull(),
     /** Calendar month, "YYYY-MM". */
     period: text("period").notNull(),

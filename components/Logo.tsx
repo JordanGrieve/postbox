@@ -21,9 +21,7 @@ export type MarkColors = {
 };
 
 export const TOKEN_COLORS: MarkColors = {
-  // Its own token since the palette went monochrome: --accent-strong and
-  // --accent are the same near-black now, and the two messages would merge
-  // into one shape.
+  // Its own token: in the accent the two messages would merge into one shape.
   rear: "var(--mark-rear)",
   front: "var(--accent)",
   knockout: "var(--app-bg)",
@@ -37,8 +35,8 @@ export const TOKEN_COLORS: MarkColors = {
  *
  * These are the THIRD place the palette is written down, after globals.css and
  * app/icon.svg, and they were missed in the pivot — the error page shipped in
- * terracotta against a purple app for a day. Keep them in step with --accent,
- * --accent-strong and --surface-2 by hand; nothing enforces it.
+ * terracotta against a purple app for a day. Keep them in step with --mark-rear,
+ * --text and --surface-2 by hand; nothing enforces it.
  */
 export const LITERAL_COLORS: MarkColors = {
   // The dark palette's values: these paint on ErrorShell's near-black page.
@@ -81,7 +79,7 @@ export function PostboxMark({
 
 export function PostboxLockup({
   size = 34,
-  fontSize = "1.25rem",
+  fontSize = "var(--fs-4xl, 1.25rem)",
   colors = TOKEN_COLORS,
   color,
   className,
@@ -92,6 +90,8 @@ export function PostboxLockup({
     setting. `size` above stays a number: it is the SVG mark's width and
     height, an icon rather than text, and it is paired with a viewBox that
     would distort if the two axes scaled independently.
+
+    The fallbacks are for app/global-error.tsx, which has no stylesheet.
   */
   fontSize?: string;
   colors?: MarkColors;
@@ -101,11 +101,11 @@ export function PostboxLockup({
 }) {
   return (
     <span
-      style={{ display: "inline-flex", alignItems: "center", gap: 10 }}
+      style={{ display: "inline-flex", alignItems: "center", gap: "var(--space-10, 10px)" }}
       className={className}
     >
       <PostboxMark size={size} colors={colors} />
-      <span style={{ fontSize, fontWeight: 700, letterSpacing: "-0.01em", color }}>
+      <span style={{ fontSize, fontWeight: "var(--fw-bold, 700)", letterSpacing: "-0.01em", color }}>
         Postbox
       </span>
     </span>

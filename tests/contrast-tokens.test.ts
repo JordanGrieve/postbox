@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { readCss } from "./css-source";
 import { parseHex, contrastRatio, MIN_CONTRAST } from "../lib/email-colour";
 
 /**
@@ -438,8 +439,7 @@ describe("muted text clears AA in every theme", () => {
     Both are "the accent", and that is the trap: --accent is the lighter
     sibling for borders and focus rings, where 1.4.11 asks for 3:1. Painting a
     button with it and putting white on top measured 3.20:1 in forest and
-    3.01:1 in slate — which is what .pbo-go, the onboarding checklist's "Do
-    it", did until 6 Sep while every other primary button used the gradient.
+    3.01:1 in slate — which is what the onboarding checklist's "Do it" did until 6 Sep while every other primary button used the gradient.
 
     The gradient stops are already tuned for this: 4.51 to 4.55 against white
     in all four palettes that define one. That is a deliberate margin and this
@@ -470,7 +470,7 @@ describe("muted text clears AA in every theme", () => {
   /*
     ── NO LITERAL WHITE ON THE ACCENT, FROM 11 NOV 2026 ──
     The dark palette's accent is near-white. A rule that writes #fff on
-    --accent-grad, --accent-strong or --pro-grad is white on white there,
+    --accent-grad or --pro-grad is white on white there,
     and every token involved is fine on its own, so only reading the
     stylesheets can see it. Thirteen rules did exactly that on the day the
     palette inverted. They read var(--on-accent) now, or a local alias of it.
@@ -482,19 +482,20 @@ describe("muted text clears AA in every theme", () => {
     const offenders: string[] = [];
     let accentBlocks = 0;
     for (const file of files) {
-      const css = readFileSync(join(process.cwd(), file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+      const css = readCss(file).replace(/\/\*[\s\S]*?\*\//g, "");
       for (const block of css.split("}")) {
         const body = block.slice(block.indexOf("{") + 1);
-        if (!/background(?:-color|-image)?:\s*var\(--(accent-grad|accent-strong|pro-grad)\)/.test(body)) continue;
+        if (!/background(?:-color|-image)?:\s*var\(--(accent-grad|pro-grad)\)/.test(body)) continue;
         accentBlocks++;
         if (/(?:^|[;{\s])color:\s*(#fff\b|#ffffff\b|white\b)/i.test(body)) {
           offenders.push(`${file}: ${block.slice(0, 60).replace(/\s+/g, " ").trim()}`);
         }
       }
     }
-    // The canary: dozens of rules paint the accent; finding none means the
-    // pattern stopped matching, not that the product is clean.
-    expect(accentBlocks, "no accent-background rules were found to check").toBeGreaterThan(20);
+    // The canary: many rules paint the accent (18 since every button became
+    // one, 10 Dec 2026); finding few means the pattern stopped matching, not
+    // that the product is clean.
+    expect(accentBlocks, "no accent-background rules were found to check").toBeGreaterThan(12);
     expect(offenders, "literal white on the accent — use var(--on-accent)").toEqual([]);
   });
 
@@ -502,13 +503,12 @@ describe("muted text clears AA in every theme", () => {
     ── AND NOTHING MAY PAINT WHITE ON FLAT --accent ──
     The block above proves the gradient's stops keep their margin. It does not
     stop the mistake that was actually found, because that mistake was not in
-    the tokens: .pbo-go set `background: var(--accent)` with `color: #fff`, and
+    the tokens: the checklist's button set `background: var(--accent)` with `color: #fff`, and
     every token involved was fine on its own.
 
     So this reads the stylesheets. --accent is the LIGHT sibling, for borders
     and focus rings where 1.4.11 asks 3:1; it measures 3.20:1 and 3.01:1
-    against white in forest and slate. White ink belongs on --accent-grad or
-    --accent-strong.
+    against white in forest and slate. White ink belongs on --accent-grad.
   */
   /*
     Every stylesheet under app/ and components/, FOUND rather than listed.
@@ -593,14 +593,14 @@ describe("muted text clears AA in every theme", () => {
     let blocksScanned = 0;
 
     for (const file of files) {
-      const css = readFileSync(join(process.cwd(), file), "utf8");
+      const css = readCss(file);
 
       for (const block of css.split("}")) {
         const body = block.slice(block.indexOf("{") + 1);
         if (!body.trim()) continue;
         blocksScanned++;
         // var(--accent) exactly: the ) has to follow, or --accent-grad,
-        // --accent-strong, --accent-soft and --accent-chip all match too.
+        // --accent-soft and --accent-chip all match too.
         const flatAccentBg = /background(?:-color)?:\s*var\(--accent\)/.test(body);
         if (!flatAccentBg) continue;
         const whiteInk = /color:\s*(#fff\b|#ffffff\b|white\b|var\(--on-accent\))/i.test(body);
@@ -699,7 +699,7 @@ describe("muted text clears AA in every theme", () => {
     expect(sources.filter((s) => s.startsWith("lib/")).length, "no lib/ sources found").toBeGreaterThan(50);
     expect(sources, "lib/clerk-appearance.ts was not discovered").toContain("lib/clerk-appearance.ts");
 
-    const FILL = /\b(?:background|backgroundColor|backgroundImage|colorPrimary)\s*:\s*["'`]var\(--(?:accent|accent-grad|accent-strong|pro-grad)\)["'`]/;
+    const FILL = /\b(?:background|backgroundColor|backgroundImage|colorPrimary)\s*:\s*["'`]var\(--(?:auth-accent|accent|accent-grad|pro-grad)\)["'`]/;
     const WHITE = /\b(?:color|colorPrimaryForeground)\s*:\s*["'`](?:#fff|#ffffff|white)["'`]/i;
 
     const offenders: string[] = [];

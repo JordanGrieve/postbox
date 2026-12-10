@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import postcss from "postcss";
+import { SCALES, filesUnder, readSource, resolveScales, stylesheets } from "./css-source";
 
 /**
  * Text must be sized in rem, everywhere.
@@ -98,5 +100,114 @@ describe("text is sized in rem so a reader can enlarge it", () => {
     }
 
     expect(offenders, "inline fontSize in px — React appends px to a number").toEqual([]);
+  });
+});
+
+/*
+  ── NOTHING UNDER 12px (10 Dec 2026) ──
+  Jordan: "ensure no text below 12px on both desktop and mobile". Fifty-two
+  rules were 11 or 11.5px. __minText() in tests/audit-probes.js measures the
+  same thing on a rendered page; this one also sees screens no harness draws.
+*/
+const FLOOR_PX = 12;
+
+/**
+ * The smallest a CSS font-size can come out at, in px at the default root
+ * size. null when it only inherits; NaN when it cannot be told.
+ */
+function smallest(value: string): number | null {
+  const v = resolveScales(value).replace(/!important/, "").trim();
+  if (/^(inherit|initial|unset|revert|1em|100%)$/.test(v)) return null;
+  const one = /^(\d*\.?\d+)(rem|px)$/.exec(v);
+  if (one) return Number(one[1]) * (one[2] === "rem" ? 16 : 1);
+  // Never smaller than its first term (clamp) or than its largest fixed one (max).
+  const fn = /^(clamp|max)\((.*)\)$/.exec(v);
+  if (fn) {
+    const terms = fn[2]!.split(",").map((x) => smallest(x.trim()));
+    const fixed = terms.filter((x): x is number => x !== null && !Number.isNaN(x));
+    if (fn[1] === "clamp") return terms[0] ?? NaN;
+    return fixed.length > 0 ? Math.max(...fixed) : NaN;
+  }
+  // em and % depend on the parent, so they must be wrapped in max(var(--fs-xs), …).
+  return NaN;
+}
+
+const under = (value: string) => {
+  const px = smallest(value);
+  return px !== null && !(px >= FLOOR_PX);
+};
+
+describe(`no text is under ${FLOOR_PX}px`, () => {
+  it("the check itself can tell", () => {
+    for (const bad of ["0.6875rem", "11px", "0.9em", "80%", "clamp(0.7rem, 2vw, 1rem)", "max(0.5rem, 0.6em)", "nonsense"]) {
+      expect(under(bad), bad).toBe(true);
+    }
+    for (const ok of ["0.75rem", "12px", "inherit", "var(--fs-xs)", "var(--fs-hero)", "max(var(--fs-xs), 80%)", "1rem !important"]) {
+      expect(under(ok), ok).toBe(false);
+    }
+  });
+
+  it("in the type scale", () => {
+    const sizes = [...SCALES].filter(([name]) => name.startsWith("--fs-"));
+    expect(sizes.length).toBeGreaterThan(10);
+    expect(sizes.filter(([, value]) => under(value))).toEqual([]);
+  });
+
+  it("in a stylesheet", () => {
+    let seen = 0;
+    const offenders: string[] = [];
+    for (const file of stylesheets()) {
+      postcss.parse(readSource(file)).walkDecls(/^(font-size|font)$/, (d) => {
+        // The shorthand: only `font: inherit` is used here, and only it is allowed.
+        if (d.prop === "font") {
+          if (d.value !== "inherit") offenders.push(`${file}:${d.source?.start?.line}  font: ${d.value}`);
+          return;
+        }
+        seen++;
+        if (under(d.value)) offenders.push(`${file}:${d.source?.start?.line}  ${d.value}`);
+      });
+    }
+    expect(seen, "no font sizes were found").toBeGreaterThan(300);
+    expect(offenders).toEqual([]);
+  });
+
+  it("in a component: inline styles, SVG text, and the size props", () => {
+    const files = filesUnder(["app", "components"], [".tsx"]).filter((f) => !SKIP_FILES.has(f));
+    expect(files.length).toBeGreaterThan(50);
+    let seen = 0;
+    const offenders: string[] = [];
+    for (const file of files) {
+      // Quoted, a bare number (which React makes px), or CSS in a <style>.
+      const written = /fontSize\s*[:=]\s*\{?(?:"([^"]*)"|(\d[\d.]*)\b)|font-size:\s*([^;"`]+)/g;
+      for (const m of readSource(file).matchAll(written)) {
+        const value = m[1] ?? (m[2] ? `${m[2]}px` : m[3]!);
+        seen++;
+        if (under(value)) offenders.push(`${file}  ${m[0]}`);
+      }
+    }
+    expect(seen, "no inline font sizes were found").toBeGreaterThan(5);
+    expect(offenders).toEqual([]);
+  });
+
+  it("in the HTML lib/ writes: emails and the form's response pages", () => {
+    // px is right in an email, and font-size:0 is how a spacer cell is closed up.
+    const files = filesUnder(["lib"], [".ts"]);
+    let seen = 0;
+    const offenders: string[] = [];
+    for (const file of files) {
+      const src = readSource(file);
+      for (const m of src.matchAll(/font(?:-size)?:([^;"`]*?)(\d*\.?\d+)(px|rem|em|%)/g)) {
+        seen++;
+        const px = Number(m[2]) * (m[3] === "rem" ? 16 : m[3] === "px" ? 1 : NaN);
+        if (!(px >= FLOOR_PX)) offenders.push(`${file}  ${m[0]}`);
+      }
+      // The body fonts are constants dropped into `font:${…}`.
+      for (const m of src.matchAll(/(?:SERIF|SANS)_BODY\s*=\s*["'`][^"'`]*?(\d+(?:\.\d+)?)px/g)) {
+        seen++;
+        if (Number(m[1]) < FLOOR_PX) offenders.push(`${file}  ${m[0]}`);
+      }
+    }
+    expect(seen, "no email font sizes were found").toBeGreaterThan(15);
+    expect(offenders).toEqual([]);
   });
 });

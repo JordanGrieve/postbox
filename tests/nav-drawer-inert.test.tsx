@@ -1,8 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, cleanup, fireEvent, act } from "@testing-library/react";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readCss } from "./css-source";
 import postcss from "postcss";
 import type { MailCountsDTO } from "../components/mail/types";
 
@@ -129,7 +128,7 @@ function press(key: string) {
 
 describe("the closed drawer, in the stylesheet", () => {
   const root = postcss.parse(
-    readFileSync(join(process.cwd(), "app", "globals.css"), "utf8"),
+    readCss("app/globals.css"),
   );
 
   /** Declarations for `selector`, merged in source order; inside the phone query or outside every query. */
@@ -157,8 +156,8 @@ describe("the closed drawer, in the stylesheet", () => {
 
   it("hides only after the slide-out has finished, so closing still animates", () => {
     const transition = decls(".pb-sidebar", true).get("transition") ?? "";
-    const slide = /transform (\d*\.?\d+)s/.exec(transition);
-    const hide = /visibility 0s \w+ (\d*\.?\d+)s/.exec(transition);
+    const slide = /transform (\d+)ms/.exec(transition);
+    const hide = /visibility 0s \w+ (\d+)ms/.exec(transition);
     expect(slide, `no transform transition in "${transition}"`).not.toBeNull();
     expect(hide, `no delayed visibility transition in "${transition}"`).not.toBeNull();
     expect(Number(hide![1])).toBe(Number(slide![1]));

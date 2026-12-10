@@ -98,6 +98,8 @@ export default function ContactRail({
     let startY = 0;
     let mode: SheetTouch = "wait";
     let travelled = 0;
+    // The pinned heading does not scroll, so a pull on it is the sheet's.
+    let onHead = false;
 
     const onStart = (e: TouchEvent) => {
       const t = e.touches[0];
@@ -106,6 +108,7 @@ export default function ContactRail({
         mode = "scroll";
         return;
       }
+      onHead = e.target instanceof Element && e.target.closest(".pbm-rail-top") !== null;
       startX = t.clientX;
       startY = t.clientY;
       mode = "wait";
@@ -116,7 +119,7 @@ export default function ContactRail({
       if (!t || mode === "scroll") return;
       const dx = t.clientX - startX;
       const dy = t.clientY - startY;
-      if (mode === "wait") mode = decideSheetTouch(el.scrollTop, dx, dy);
+      if (mode === "wait") mode = decideSheetTouch(onHead ? 0 : el.scrollTop, dx, dy);
       if (mode !== "drag") return;
       if (e.cancelable) e.preventDefault();
       travelled = sheetOffset(dy);
@@ -228,7 +231,6 @@ export default function ContactRail({
           ? { role: "dialog", "aria-modal": true, "aria-labelledby": titleId, tabIndex: -1 }
           : { role: "complementary", "aria-label": "Contact details" })}
       >
-        <SheetGrip onClose={onClose} onOffset={setDragY} />
         {/*
           ── ABOUT THE PERSON, AND NOTHING ELSE ──
           Jordan, 18 Nov 2026, from a mockup: "About Lesley", when they first
@@ -236,17 +238,22 @@ export default function ContactRail({
           placeholder, the email row (it is in the header), the "status isn't
           tracked" line, shared links and the "soon" rows are gone.
         */}
-        <div className="pbm-rail-head">
-          <h2 className="pbm-rail-title" id={titleId}>About {firstName(contact.name)}</h2>
-          <button
-            ref={closeRef}
-            type="button"
-            className="pbm-rail-close"
-            onClick={onClose}
-            aria-label="Hide details"
-          >
-            <Icon name="close" size={16} strokeWidth={2.4} />
-          </button>
+        {/* Pinned to the top of the sheet on a phone; on a wider screen the
+            wrapper draws no box (mail.css). */}
+        <div className="pbm-rail-top">
+          <SheetGrip onClose={onClose} onOffset={setDragY} />
+          <div className="pbm-rail-head">
+            <h2 className="pbm-rail-title" id={titleId}>About {firstName(contact.name)}</h2>
+            <button
+              ref={closeRef}
+              type="button"
+              className="pbm-rail-close"
+              onClick={onClose}
+              aria-label="Hide details"
+            >
+              <Icon name="close" size={16} strokeWidth={2.4} />
+            </button>
+          </div>
         </div>
 
         <div className="pbm-rail-card">

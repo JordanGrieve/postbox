@@ -13,47 +13,47 @@
    before home.css, so the build put home.css second and these sizes never
    showed (tests/stylesheet-order.test.ts, 4 Dec 2026). */
 .home-h2.gd-title {
-  font-size: clamp(1.875rem, 4.4vw, 2.75rem);
+  font-size: var(--fs-title);
   line-height: 1.12;
 }
 
 .home-sub.gd-answer {
-  font-size: 1.0625rem;
+  font-size: var(--fs-2xl);
   color: var(--text-2);
 }
 
 .gd-note {
-  margin: 12px 0 0;
-  font-size: 0.875rem;
-  line-height: 1.5;
+  margin: var(--space-12) 0 0;
+  font-size: var(--fs-md);
+  line-height: var(--lh-normal);
   color: var(--muted-2);
   max-width: 46ch;
 }
 
 .gd-section .home-h2 {
-  font-size: clamp(1.375rem, 2.8vw, 1.75rem);
+  font-size: var(--fs-section-xs);
 }
 
 .gd-text {
-  font-size: 1rem;
-  line-height: 1.7;
+  font-size: var(--fs-xl);
+  line-height: var(--lh-prose);
   color: var(--text-3);
-  margin: 0 0 16px;
+  margin: 0 0 var(--space-16);
   max-width: 46ch;
 }
 
 .gd-points {
-  margin: 4px 0 0;
+  margin: var(--space-4) 0 0;
   padding-left: 1.25em;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-10);
   max-width: 46ch;
 }
 
 .gd-points li {
-  font-size: 1rem;
-  line-height: 1.6;
+  font-size: var(--fs-xl);
+  line-height: var(--lh-relaxed);
   color: var(--text-3);
 }
 
@@ -69,17 +69,17 @@
   table-layout: fixed;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: var(--radius-18);
   overflow: hidden;
-  font-size: 0.9375rem;
-  line-height: 1.55;
+  font-size: var(--fs-lg);
+  line-height: var(--lh-body);
 }
 
 .gd-table th,
 .gd-table td {
   text-align: left;
   vertical-align: top;
-  padding: 14px 18px;
+  padding: var(--space-14) var(--space-18);
   border-bottom: 1px solid var(--border-soft);
   overflow-wrap: anywhere;
 }
@@ -90,12 +90,12 @@
 }
 
 .gd-table thead th {
-  font-weight: 800;
+  font-weight: var(--fw-heavy);
   color: var(--text);
 }
 
 .gd-table tbody th {
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   color: var(--text);
   width: 30%;
 }
@@ -105,9 +105,9 @@
 }
 
 .gd-source {
-  margin: 14px 0 0;
-  font-size: 0.875rem;
-  line-height: 1.55;
+  margin: var(--space-14) 0 0;
+  font-size: var(--fs-md);
+  line-height: var(--lh-body);
   color: var(--muted-2);
   max-width: 46ch;
 }
@@ -143,7 +143,7 @@
   }
 
   .gd-table tr {
-    padding: 14px 18px;
+    padding: var(--space-14) var(--space-18);
     border-bottom: 1px solid var(--border-soft);
   }
 
@@ -159,18 +159,18 @@
 
   .gd-table tbody th {
     width: auto;
-    margin-bottom: 8px;
+    margin-bottom: var(--space-8);
   }
 
   .gd-table td + td {
-    margin-top: 8px;
+    margin-top: var(--space-8);
   }
 
   .gd-table td::before {
     content: attr(data-col);
     display: block;
-    font-size: 0.75rem;
-    font-weight: 800;
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-heavy);
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--accent-text);
@@ -186,16 +186,16 @@
 }
 
 .gd-faq-item {
-  padding: 20px 0 6px;
+  padding: var(--space-20) 0 var(--space-6);
   border-bottom: 1px solid var(--border-soft);
 }
 
 .gd-faq-q {
-  font-size: 1.0625rem;
-  font-weight: 700;
-  line-height: 1.4;
+  font-size: var(--fs-2xl);
+  font-weight: var(--fw-bold);
+  line-height: var(--lh-snug);
   color: var(--text);
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-8);
   max-width: 46ch;
 }
 
@@ -210,7 +210,7 @@
   /* Every box as tall as the tallest, so a two-line title does not leave
      its row ragged (Jordan, 23 Nov 2026: "make these the same size"). */
   grid-auto-rows: 1fr;
-  gap: 10px;
+  gap: var(--space-10);
 }
 
 .gd-more li {
@@ -222,13 +222,13 @@
   display: flex;
   align-items: center;
   min-height: var(--tap-min, 44px);
-  padding: 10px 16px;
+  padding: var(--space-10) var(--space-16);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-14);
   background: var(--surface);
   color: var(--text);
-  font-size: 0.9375rem;
-  font-weight: 700;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-bold);
   text-decoration: none;
 }
 
@@ -237,7 +237,7 @@
 }
 
 .gd-more a:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--accent));
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -258,7 +258,7 @@
   .gd-faq {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 56px;
+    column-gap: var(--space-56);
     align-items: start;
   }
 
@@ -269,7 +269,7 @@
   .gd-grid > .gd-section:last-child:nth-child(odd) .gd-points {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-    gap: 12px;
+    gap: var(--space-12);
     max-width: none;
     padding-left: 0;
     list-style: none;
@@ -278,7 +278,7 @@
   .gd-grid > .gd-section:last-child:nth-child(odd) .gd-points li {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 16px 18px;
+    border-radius: var(--radius-14);
+    padding: var(--space-16) var(--space-18);
   }
 }

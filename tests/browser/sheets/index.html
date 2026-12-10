@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sheets</title>
+    <script>
+      // Before the first paint, as ThemeApplier does.
+      var theme = new URLSearchParams(location.search).get("theme");
+      if (theme) document.documentElement.setAttribute("data-theme", theme);
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

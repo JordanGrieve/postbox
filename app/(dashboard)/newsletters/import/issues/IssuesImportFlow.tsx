@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { Button, ButtonLink } from "@/components/Button";
 import { useId, useRef, useState } from "react";
 import LiveRegion from "@/components/LiveRegion";
 import { listZip, type ZipEntry } from "@/lib/zip";
@@ -233,9 +233,7 @@ export default function IssuesImportFlow({ initial }: { initial?: Run } = {}) {
           {run.totals.sent > 0 && <p className="psb-imp-meta">{describeIssueImport(run.totals)}</p>}
           {run.kind === "done" && run.totals.imported > 0 && (
             <div className="psb-imp-actions">
-              <Link prefetch={false} href="/newsletters" className="stg-button">
-                See your newsletters
-              </Link>
+              <ButtonLink href="/newsletters">See your newsletters</ButtonLink>
             </div>
           )}
         </section>
@@ -267,9 +265,9 @@ export default function IssuesImportFlow({ initial }: { initial?: Run } = {}) {
             onChange={(e) => setZip(e.target.files?.[0] ?? null)}
           />
         </div>
-        <button type="button" className="stg-button" aria-disabled={busy} onClick={() => !busy && void importSubstack()}>
+        <Button aria-disabled={busy} onClick={() => !busy && void importSubstack()}>
           Import from Substack
-        </button>
+        </Button>
       </section>
 
       <section className="psb-imp-step" aria-labelledby={`${ids.apiKey}-h`}>
@@ -297,9 +295,9 @@ export default function IssuesImportFlow({ initial }: { initial?: Run } = {}) {
             onChange={(e) => setApiKey(e.target.value)}
           />
         </div>
-        <button type="button" className="stg-button" aria-disabled={busy} onClick={() => !busy && void importMailchimp()}>
+        <Button aria-disabled={busy} onClick={() => !busy && void importMailchimp()}>
           Import from Mailchimp
-        </button>
+        </Button>
       </section>
 
       <section className="psb-imp-step" aria-labelledby={`${ids.html}-h`}>
@@ -326,9 +324,9 @@ export default function IssuesImportFlow({ initial }: { initial?: Run } = {}) {
             onChange={(e) => setHtmlFiles(Array.from(e.target.files ?? []))}
           />
         </div>
-        <button type="button" className="stg-button" aria-disabled={busy} onClick={() => !busy && void importHtml()}>
+        <Button aria-disabled={busy} onClick={() => !busy && void importHtml()}>
           {htmlFiles.length > 0 ? `Import ${n(htmlFiles.length)} ${htmlFiles.length === 1 ? "file" : "files"}` : "Import HTML files"}
-        </button>
+        </Button>
       </section>
     </div>
   );

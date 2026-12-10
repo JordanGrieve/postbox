@@ -811,6 +811,52 @@ window.__flexSentences = function () {
   return out;
 };
 
+/**
+ * No text under 12px (Jordan, 10 Dec 2026: "ensure no text below 12px on both
+ * desktop and mobile").
+ *
+ * Reports every element holding its own words, a field's value or
+ * placeholder, and ::before/::after words, drawn under `min` px. An ancestor's
+ * transform is multiplied in, since a 14px line scaled to 0.5 is read at 7.
+ * Text nobody can see (zero box, visibility hidden, the 1px hidden idiom) is
+ * left out.
+ */
+window.__minText = function (min) {
+  const floor = min || 12;
+  const out = [];
+  document.querySelectorAll("body, body *").forEach((el) => {
+    if (inSkeleton(el) || /^(SCRIPT|STYLE|NOSCRIPT)$/.test(el.tagName)) return;
+    const box = el.getBoundingClientRect();
+    if (box.width <= 1 || box.height <= 1) return;
+    if (getComputedStyle(el).visibility === "hidden") return;
+    // offsetHeight is rounded, so a difference under a pixel is not a transform.
+    const scale = el.offsetHeight && Math.abs(box.height - el.offsetHeight) >= 1 ? box.height / el.offsetHeight : 1;
+    const report = (pseudo, text) => {
+      const px = parseFloat(getComputedStyle(el, pseudo || null).fontSize) * Math.min(1, scale);
+      // A hair under, for a transform's rounding.
+      if (px < floor - 0.01) {
+        out.push({
+          cls: (el.getAttribute("class") || el.tagName).slice(0, 38) + (pseudo || ""),
+          text: text.replace(/\s+/g, " ").trim().slice(0, 40),
+          px: Math.round(px * 100) / 100,
+        });
+      }
+    };
+    const own = [...el.childNodes].filter((n) => n.nodeType === 3 && n.textContent.trim());
+    if (own.length) report("", own.map((n) => n.textContent).join(" "));
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && (el.value || el.placeholder)) {
+      report("", el.value || el.placeholder);
+      if (el.placeholder) report("::placeholder", el.placeholder);
+    }
+    for (const pseudo of ["::before", "::after"]) {
+      const content = getComputedStyle(el, pseudo).content;
+      const words = /^"(.*[^\s].*)"$/.exec(content);
+      if (words) report(pseudo, words[1]);
+    }
+  });
+  return out;
+};
+
 /** Injects a broken element and confirms each probe reports it. */
 window.__selftest = function () {
   const host = document.querySelector(".pba-content") || document.body;
@@ -918,6 +964,26 @@ window.__selftest = function () {
   host.appendChild(stuck);
   const sawUnscaled = window.__textZoom().unscaled.length > 0;
   stuck.remove();
+
+  /*
+    The 12px floor, four ways: plain small text, a big font scaled down, words
+    in a ::before, and a small placeholder. The fifth is 12px exactly, which
+    must not be reported.
+  */
+  const tiny = document.createElement("div");
+  tiny.innerHTML =
+    '<style>.selftest-tiny-pseudo::before{content:"small words";font-size:10px;display:block}</style>' +
+    '<p class="selftest-tiny" style="font-size:11.5px;width:200px">eleven and a half</p>' +
+    '<p class="selftest-tiny-scaled" style="font-size:16px;transform:scale(0.5);width:200px">shrunk to eight</p>' +
+    '<p class="selftest-tiny-pseudo" style="font-size:16px;width:200px"></p>' +
+    '<input class="selftest-tiny-field" placeholder="ten" style="font-size:10px !important">' +
+    '<p class="selftest-tiny-ok" style="font-size:12px;width:200px">twelve is allowed</p>';
+  host.appendChild(tiny);
+  const small = window.__minText().map((x) => x.cls);
+  tiny.remove();
+  const sawTinyText =
+    ["selftest-tiny", "selftest-tiny-scaled", "selftest-tiny-pseudo::before", "selftest-tiny-field"].every((c) => small.includes(c));
+  const ignoredTwelve = !small.includes("selftest-tiny-ok");
 
   /*
     Focusable inside aria-hidden, both ways. A plain button in an aria-hidden
@@ -1174,6 +1240,8 @@ window.__selftest = function () {
     sawTarget,
     sawFlexSentence,
     sawUnscaled,
+    sawTinyText,
+    ignoredTwelve,
   };
 };
 
@@ -1802,6 +1870,7 @@ window.__audit = async function () {
     lang: s.lang,
     title: s.title,
     focusVisible: window.__focusVisible(),
+    minText: window.__minText(),
     textSpacing: window.__textSpacing(),
   };
 };

@@ -8,6 +8,7 @@ import { usePathname } from "next/navigation";
 // Not Clerk's <SignOutButton>: an operator signing out from inside a client
 // workspace has an open audit row to close first. See the component's header.
 import AuditedSignOutButton from "@/components/AuditedSignOutButton";
+import { ButtonLink } from "@/components/Button";
 import ReportBugModal, { ReportBugItem } from "./ReportBug";
 // Not "@/lib/tickets": that reaches lib/config, which is server-only. See the
 // header of lib/ticket-format.ts.
@@ -433,9 +434,9 @@ export default function MailNavShell({
             {/* A link, not a button. The old one was a disabled <button> with
                 nowhere to go; this is the same destination the trial banner
                 sends people to, so the two cannot disagree. */}
-            <Link prefetch={false} className="pbm-pro-btn" href="/settings/billing">
+            <ButtonLink wide href="/settings/billing">
               {billing.cta}
-            </Link>
+            </ButtonLink>
           </aside>
         )}
       </nav>

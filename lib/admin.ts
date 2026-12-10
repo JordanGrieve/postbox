@@ -71,7 +71,11 @@ export async function removeAdmin(id: number): Promise<void> {
   await db.delete(admins).where(eq(admins.id, id));
 }
 
-/** Record the Clerk user id the first time an admin signs in (audit only). */
+/**
+ * Let this Clerk user in as this admin from now on, without the email being
+ * checked again (findAdminByClerkId), replacing any id linked before. So the
+ * caller must have matched their verified email.
+ */
 export async function linkAdminClerkId(
   id: number,
   clerkUserId: string,

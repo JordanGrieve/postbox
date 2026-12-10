@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ButtonLink } from "@/components/Button";
 import MarketingNav from "@/components/marketing/MarketingNav";
 import MarketingFooter from "@/components/marketing/MarketingFooter";
 import JsonLd from "@/components/marketing/JsonLd";
@@ -75,12 +76,10 @@ export default function LandingPage() {
             </p>
 
             <div className="home-cta-row">
-              <Link prefetch={false} className="home-btn home-btn--primary" href={TRIAL_HREF}>
-                {TRIAL_CTA}
-              </Link>
-              <Link prefetch={false} className="home-btn home-btn--ghost" href="/pricing">
+              <ButtonLink href={TRIAL_HREF}>{TRIAL_CTA}</ButtonLink>
+              <ButtonLink variant="secondary" href="/pricing">
                 See pricing
-              </Link>
+              </ButtonLink>
             </div>
 
             <p className="home-cta-note">{TRIAL_NOTE}</p>
@@ -312,9 +311,7 @@ export default function LandingPage() {
                 see real enquiries arrive.
               </p>
             </div>
-            <Link prefetch={false} className="home-btn home-btn--primary" href={TRIAL_HREF}>
-              {TRIAL_CTA}
-            </Link>
+            <ButtonLink href={TRIAL_HREF}>{TRIAL_CTA}</ButtonLink>
           </div>
         </section>
       </main>

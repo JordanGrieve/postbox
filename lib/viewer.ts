@@ -113,15 +113,17 @@ async function selectedAdminWorkspace(adminId: number): Promise<{
   const id = raw ? Number(raw) : NaN;
   if (!Number.isInteger(id)) return none;
 
-  const workspace = await getWorkspaceById(id);
-  if (!workspace) return none;
-
   const rawSession = store.get(ADMIN_IMP_COOKIE)?.value;
   const sessionId = rawSession ? Number(rawSession) : NaN;
   if (!Number.isInteger(sessionId)) return none;
 
-  const session = await getOpenSession(sessionId);
+  // Together: each is its own HTTP round trip, on every operator request.
+  const [workspace, session] = await Promise.all([
+    getWorkspaceById(id),
+    getOpenSession(sessionId),
+  ]);
   if (
+    !workspace ||
     !session ||
     session.adminId !== adminId ||
     session.workspaceId !== workspace.id
@@ -179,8 +181,29 @@ async function _resolveViewer(): Promise<Viewer> {
 
   const admin = email ? await findAdminByEmail(email) : null;
   if (admin) {
-    if (!admin.clerkUserId) {
+    /*
+      ── AN ID THAT IS NOT THIS ONE IS RELINKED (10 Dec 2026) ──
+      This linked only a null id. An operator whose row held an older Clerk
+      id (addAdmin copies one from an agent row, and an account can be made
+      again) therefore missed fast path 1 for good: every render and every
+      authed API call asked Clerk for their email, 187ms of a 245ms page in
+      production. It also broke the sign-out route, which finds the operator
+      by this id alone and so never closed their audit row.
+
+      It is wider than matching by email on every request, which is all an
+      unlinked id got before. From here the new id gets in on its own (fast
+      path 1 never reads the email again), so one verified match is
+      permanent, and the old id stops working as the operator's. So replacing
+      one is logged, and reaches Sentry: expected once per changed account,
+      and worth a look otherwise. By row id only, with no address.
+    */
+    if (admin.clerkUserId !== userId) {
       await linkAdminClerkId(admin.id, userId);
+      if (admin.clerkUserId) {
+        console.error(`[admin] the Clerk id on admin row ${admin.id} was replaced at sign-in`);
+      }
+    }
+    if (!admin.clerkUserId) {
       // An admin can own a workspace (lib/workspace.ts, ownerClerkId). One
       // created before this admin ever signed in carries an INVITE_
       // placeholder, and nothing else would claim it: admins never reach

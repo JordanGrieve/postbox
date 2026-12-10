@@ -65,13 +65,13 @@ function fullWidthWithSideMargin(css: string, from = "inline.css"): string[] {
 describe("width: 100% never comes with a side margin", () => {
   it("the detector flags the onboarding bug and clears its fix", () => {
     expect(
-      fullWidthWithSideMargin(".pbo-go { width: 100%; margin-left: 32px; }"),
+      fullWidthWithSideMargin(".pbo-do { width: 100%; margin-left: 32px; }"),
     ).toHaveLength(1);
     expect(
       fullWidthWithSideMargin(".x { width: 100%; margin: 0 16px; }"),
     ).toHaveLength(1);
     expect(
-      fullWidthWithSideMargin(".pbo-go { width: calc(100% - 32px); margin-left: 32px; }"),
+      fullWidthWithSideMargin(".pbo-do { width: calc(100% - 32px); margin-left: 32px; }"),
     ).toHaveLength(0);
     expect(fullWidthWithSideMargin(".x { width: 100%; margin: 12px 0; }")).toHaveLength(0);
     expect(fullWidthWithSideMargin(".x { width: 100%; margin: 0 auto; }")).toHaveLength(0);

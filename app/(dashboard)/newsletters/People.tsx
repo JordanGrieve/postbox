@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ButtonLink } from "@/components/Button";
 import { initials, relativeTime } from "@/lib/ticket-format";
 import {
   SUBSCRIBERS_PAGE_SIZE,
@@ -27,24 +28,23 @@ import "../../subscribers.css";
  * subscribers" downloads everyone, blocked addresses included, as CSV
  * (/api/subscribers/export), so nobody is locked in.
  */
-export default function People({
+export default async function People({
   workspaceName,
   counts,
-  rows,
-  hasMore,
+  data,
   status,
   page,
 }: {
   workspaceName: string;
   /** Read once by the page, which also shows the total on the tab. */
   counts: StatusCounts;
-  /** This page of people, read by the page with the counts: every query on
-   *  the route stays in one place, and this renders synchronously. */
-  rows: SubscriberRow[];
-  hasMore: boolean;
+  /** This page of people. Started by the page beside the counts and awaited
+   *  here, so the rows stream in under tiles that are already drawn. */
+  data: Promise<{ rows: SubscriberRow[]; hasMore: boolean }>;
   status: SubscriberStatus | null;
   page: number;
 }) {
+  const { rows, hasMore } = await data;
   const now = new Date();
   const shown = status === null ? counts.all : counts[status];
   const filterHref = (s: string | null) =>
@@ -55,15 +55,13 @@ export default function People({
   return (
     <section className="nl-people" aria-label="People">
       <div className="psb-tools">
-        <Link prefetch={false} href="/newsletters/import" className="stg-button stg-button--secondary">
+        <ButtonLink variant="secondary" href="/newsletters/import">
           Import subscribers
-        </Link>
+        </ButtonLink>
         {counts.all > 0 && (
-          // A plain anchor: it is a file download from an API route, not a
-          // page, and client navigation would try to render it as one.
-          <a href="/api/subscribers/export" download className="stg-button stg-button--secondary">
+          <ButtonLink variant="secondary" href="/api/subscribers/export" download>
             Export subscribers
-          </a>
+          </ButtonLink>
         )}
       </div>
 

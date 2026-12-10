@@ -18,8 +18,10 @@ import type { PlanId } from "./pricing";
  *  • comp: only while there is NO Stripe subscription. lib/trial.ts defines
  *    comped as a paid plan with no subscription, and comping over a live one
  *    would leave the customer charged for one plan and entitled to another.
- *  • return to trial: only a comped workspace (a paid plan, no subscription).
- *    A paying customer leaves through Stripe, which the webhook follows.
+ *    Also how a workspace becomes a beta tester (10 Dec 2026), and why one
+ *    that is paying cannot.
+ *  • return to trial: only a comped workspace (a paid plan, no subscription)
+ *    or a beta tester with none. A paying customer leaves through Stripe, which the webhook follows.
  *
  * Each returns the row as it now is, or null when the condition did not hold;
  * the caller re-reads to say which.
@@ -46,9 +48,10 @@ export async function setTrialStart(
   return row ?? null;
 }
 
+/** What an operator can give away: a plan, or the beta tester's allowances. */
 export async function compPlan(
   workspaceId: number,
-  plan: PlanId,
+  plan: PlanId | "beta",
 ): Promise<Changed | null> {
   const [row] = await db
     .update(workspaces)

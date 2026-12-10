@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { ButtonLink } from "@/components/Button";
 import { notFound, redirect } from "next/navigation";
 import { resolveViewer } from "@/lib/viewer";
 import { parseId } from "@/lib/ids";
@@ -72,9 +72,9 @@ export default async function SubscriberDetailPage({
       <div className="psb-wrap">
         <div className="psb-col">
           {/* Back to the People tab, where the list lives since 19 Nov 2026. */}
-          <Link prefetch={false} href="/newsletters?tab=people" className="psb-back">
+          <ButtonLink href="/newsletters?tab=people" variant="secondary" className="psb-to-people">
             ← People
-          </Link>
+          </ButtonLink>
 
           <header className="psb-identity">
             <span className="psb-avatar" aria-hidden>

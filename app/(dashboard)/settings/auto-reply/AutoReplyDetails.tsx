@@ -21,6 +21,7 @@ import {
 // Not "@/lib/tickets": that reaches lib/config, which is server-only.
 import { previewText } from "@/lib/ticket-format";
 import { EditorActions, SettingRow, escapeCloses, useFieldError, useSave, type Done } from "../SettingRow";
+import { Button } from "@/components/Button";
 import LiveRegion from "@/components/LiveRegion";
 
 /**
@@ -170,14 +171,12 @@ export default function AutoReplyDetails({
             {toggle.error}
           </LiveRegion>
         </div>
-        <button
-          type="button"
-          className="stg-button"
+        <Button
           disabled={toggle.saving}
           onClick={() => void toggle.save({ enabled: !config.enabled })}
         >
           {toggle.saving ? "Saving…" : config.enabled ? "Turn off" : "Turn on"}
-        </button>
+        </Button>
       </section>
 
       {/* ── When it sends ───────────────────────────────────────── */}
@@ -277,15 +276,15 @@ export default function AutoReplyDetails({
             )}
           />
         </dl>
-        <button
-          type="button"
-          className="stg-biz-more"
+        <Button
+          variant="tertiary"
+          className="stg-biz-flush"
           aria-expanded={previewOpen}
           aria-controls={previewId}
           onClick={() => setPreviewOpen((v) => !v)}
         >
           {previewOpen ? "Hide the preview" : "Preview what customers get"}
-        </button>
+        </Button>
         {previewOpen && (
           <div id={previewId}>
             <Preview config={config} workspaceName={workspaceName} />
@@ -651,13 +650,13 @@ function ClosedEditor({
         Sent instead of your main message when someone writes while you’re closed.
       </span>
       {!b.trim() && (
-        <button
-          type="button"
-          className="stg-biz-more"
+        <Button
+          variant="tertiary"
+          className="stg-biz-flush"
           onClick={() => setB(DEFAULT_OUT_OF_HOURS_BODY)}
         >
           Use a suggested message
-        </button>
+        </Button>
       )}
       <EditorActions saving={saving} onCancel={() => done(false)} error={error} errorId={errorId} />
     </form>
@@ -730,15 +729,14 @@ function NeverSentTo({ done }: { done: Done }) {
         <li>The same address more than once in ten minutes, or three times an hour.</li>
       </ul>
       <div className="stg-biz-actions">
-        <button
-          type="button"
-          className="stg-button stg-button--secondary"
+        <Button
+          variant="secondary"
           autoFocus
           onKeyDown={escapeCloses(done)}
           onClick={() => done(false)}
         >
           Hide the list
-        </button>
+        </Button>
       </div>
     </div>
   );

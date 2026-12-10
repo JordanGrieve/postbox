@@ -1,7 +1,8 @@
 "use client";
 
-import { useRef, type CSSProperties, type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { useClerk } from "@clerk/nextjs";
+import { Button, type ButtonLook } from "@/components/Button";
 import { clearLocalDrafts } from "@/lib/use-local-draft";
 
 /**
@@ -27,19 +28,17 @@ import { clearLocalDrafts } from "@/lib/use-local-draft";
  * because an audit write failed would be a far worse bug than a stale audit
  * row, especially on a shared machine.
  *
- * Presentation is entirely the caller's: this renders a bare <button> and
- * passes className/style straight through, because the three call sites look
- * nothing alike (a menu item in the mail nav, a sidebar button in admin, a
- * primary button on /no-access) and none of their styling belongs here.
+ * With a `variant` it is one of the product's buttons (the console's sidebar,
+ * /no-access). Without one it is a bare <button> that takes the caller's
+ * class, for the mail nav, where it is a row of a menu.
  */
 export default function AuditedSignOutButton({
+  variant,
+  wide,
   className,
-  style,
   role,
   children,
-}: {
-  className?: string;
-  style?: CSSProperties;
+}: Pick<ButtonLook, "variant" | "wide" | "className"> & {
   /** e.g. "menuitem" when the button sits inside a role="menu" container. */
   role?: string;
   children: ReactNode;
@@ -77,8 +76,15 @@ export default function AuditedSignOutButton({
     await clearLocalDrafts(() => signOut({ redirectUrl: "/" }));
   }
 
+  if (variant) {
+    return (
+      <Button variant={variant} wide={wide} className={className} role={role} onClick={handleSignOut}>
+        {children}
+      </Button>
+    );
+  }
   return (
-    <button type="button" className={className} style={style} role={role} onClick={handleSignOut}>
+    <button type="button" className={className} role={role} onClick={handleSignOut}>
       {children}
     </button>
   );

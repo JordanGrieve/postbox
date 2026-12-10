@@ -405,7 +405,7 @@ export function DeliverabilitySection({
           <h2 className="pba-card-title">Rejected submissions</h2>
         </div>
         {rejections.length === 0 ? (
-          <p className="pba-card-sub" style={{ padding: "0 18px 18px" }}>Nothing rejected.</p>
+          <p className="pba-card-sub" style={{ padding: "0 var(--space-18) var(--space-18)" }}>Nothing rejected.</p>
         ) : (
           <div className="pba-table">
             <div className="pba-scroll">
@@ -451,7 +451,7 @@ export function DeliverabilitySection({
           <h2 className="pba-card-title">Bounces we couldn&rsquo;t attribute</h2>
         </div>
         {drops.length === 0 ? (
-          <p className="pba-card-sub" style={{ padding: "0 18px 18px" }}>Nothing dropped.</p>
+          <p className="pba-card-sub" style={{ padding: "0 var(--space-18) var(--space-18)" }}>Nothing dropped.</p>
         ) : (
           <div className="pba-table">
             <div className="pba-scroll">

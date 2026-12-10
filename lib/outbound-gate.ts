@@ -1,3 +1,4 @@
+import { isUnpaid } from "./pricing";
 import { describeBlock, type BlockedReason, type Entitlement } from "./trial";
 import { checkAllowance, emailAllowance } from "./usage";
 
@@ -127,8 +128,9 @@ export const OUTBOUND_POLICY = {
  * tests/outbound-gate.test.ts fails if both lanes together ever exceed half
  * the provider's ceiling.
  *
- * Paid and comped workspaces are counted in the same buckets and never
- * refused by them.
+ * A beta tester has the same cap (10 Dec 2026): no card has been taken for
+ * that account either. Paid and comped workspaces are counted in the same
+ * buckets and never refused by them.
  */
 export const TRIAL_DAILY_OUTBOUND_CAP = 25;
 
@@ -137,7 +139,7 @@ export function dailyCapFor(entitlement: Entitlement | null): number | null {
   // Null entitlement means the row could not be found, which
   // getWorkspaceEntitlement documents as "do not block".
   if (!entitlement) return null;
-  return entitlement.plan === "trial" ? TRIAL_DAILY_OUTBOUND_CAP : null;
+  return isUnpaid(entitlement.plan) ? TRIAL_DAILY_OUTBOUND_CAP : null;
 }
 
 /**
@@ -246,7 +248,7 @@ export function describeOutboundRefusal(
     case "allowance_spent":
       return `This workspace has sent this month's ${refusal.allowance.toLocaleString("en-GB")} emails, so nothing more can go out until the 1st. Choose a plan with a bigger allowance to send more sooner.`;
     case "daily_cap":
-      return `A workspace on a free trial can send ${refusal.cap} emails a day, and today's have been used, so this one was not sent. It resets at midnight UTC, or choose a plan to lift the limit. Your inbox is still receiving messages.`;
+      return `A workspace on a free trial or beta testing can send ${refusal.cap} emails a day, and today's have been used, so this one was not sent. It resets at midnight UTC, or choose a plan to lift the limit. Your inbox is still receiving messages.`;
     case "unavailable":
       return "Postbox could not check whether this workspace may send right now, so nothing was sent. Try again in a minute.";
   }
@@ -282,7 +284,7 @@ export function welcomeHeldNote(refusal: OutboundRefusal): string {
       case "allowance_spent":
         return "this month's emails are used up";
       case "daily_cap":
-        return "today's sending limit for a free trial is reached";
+        return "today's free sending limit is reached";
       case "unavailable":
         return "Postbox could not check whether it can send";
     }
@@ -294,6 +296,7 @@ const BILLING_SHORT: Record<BlockedReason, string> = {
   trial_expired: "your free trial has ended",
   trial_ticket_limit: "your trial's conversation limit is reached",
   trial_subscriber_limit: "your trial's subscriber limit is reached",
+  beta_subscriber_limit: "your subscriber limit as a beta tester is reached",
   subscription_lapsed: "your last payment did not go through",
   subscription_paused: "your subscription is paused",
   subscription_unmapped: "your subscription's plan needs checking",

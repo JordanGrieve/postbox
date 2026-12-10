@@ -59,7 +59,7 @@ import {
   type RequeueState,
   type ScheduleState,
 } from "./composer-model";
-import Link from "next/link";
+import { Button, ButtonLink } from "@/components/Button";
 import { useRouter } from "next/navigation";
 import CampaignList, { type PendingNav } from "./CampaignList";
 import AudienceReadout from "./AudienceReadout";
@@ -1626,9 +1626,9 @@ export default function Composer({
         <header className="nl-head">
           <div className="nl-head-text">
             {!showRail && (
-              <Link prefetch={false} href="/newsletters" className="nl-back">
+              <ButtonLink href="/newsletters" variant="secondary">
                 ← Newsletters
-              </Link>
+              </ButtonLink>
             )}
             {/* h1: the page had none (journey test, 22 Nov 2026). */}
             <h1 className="nl-title">
@@ -1647,9 +1647,9 @@ export default function Composer({
               delete one — a button that always fails is worse than no button.
             */}
             {draft.id !== null && draft.status === "draft" && (
-              <button
-                type="button"
-                className="nl-delete"
+              <Button
+                variant="secondary"
+                tone="danger"
                 onClick={destroy}
                 onBlur={() => setConfirmingDelete(false)}
                 disabled={deleting}
@@ -1664,7 +1664,7 @@ export default function Composer({
                   : confirmingDelete
                     ? "Delete for good?"
                     : "Delete"}
-              </button>
+              </Button>
             )}
             {/*
               The way FORWARD from the lock.
@@ -1681,29 +1681,23 @@ export default function Composer({
               arriving earlier.
             */}
             {draft.id !== null && (
-              <button
+              <Button
                 ref={duplicateRef}
-                type="button"
-                className="nl-duplicate"
+                variant="secondary"
                 onClick={duplicate}
                 disabled={duplicating}
                 aria-label={`Duplicate ${draft.name || "this campaign"} as a new draft`}
               >
                 {duplicating ? "Duplicating…" : "Duplicate"}
-              </button>
+              </Button>
             )}
-            <button
-              type="button"
-              className="nl-save"
-              onClick={save}
-              disabled={!canSave}
-            >
+            <Button onClick={save} disabled={!canSave}>
               {saving
                 ? "Saving…"
                 : draft.id === null
                   ? "Create draft"
                   : "Save draft"}
-            </button>
+            </Button>
           </div>
         </header>
 

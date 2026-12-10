@@ -1,10 +1,10 @@
-import Link from "next/link";
+import { Button, ButtonLink } from "@/components/Button";
 import type { WorkspaceSummary } from "@/lib/data";
 import type { ImpersonationSessionRow as ImpersonationSession } from "@/lib/impersonation";
 import type { ImpersonationReadRow } from "@/lib/impersonation-reads";
 import { sessionState, type SessionState } from "@/lib/impersonation-view";
 import { TRIAL_EXTENSIONS, trialEndsAt, type TrialExtension } from "@/lib/trial";
-import { PLANS } from "@/lib/pricing";
+import { GRANTABLE } from "@/lib/pricing";
 import { billingState, describePlan } from "./billing-rollup";
 import type { WorkspaceUsage } from "./queries";
 import {
@@ -79,12 +79,12 @@ export function DeletePanel({ target }: { target: WorkspaceSummary }) {
           placeholder={`Type "${target.name}" to confirm`}
           className="pba-input pba-input-grow"
         />
-        <button type="submit" className="pba-btn pba-btn-danger">
+        <Button type="submit" tone="danger">
           Permanently delete
-        </button>
-        <Link prefetch={false} href="/admin" className="pba-btn">
+        </Button>
+        <ButtonLink href="/admin" variant="secondary">
           Cancel
-        </Link>
+        </ButtonLink>
       </form>
     </div>
   );
@@ -127,12 +127,12 @@ export function RotateKeyPanel({ target }: { target: WorkspaceSummary }) {
           placeholder={`Type "${target.name}" to confirm`}
           className="pba-input pba-input-grow"
         />
-        <button type="submit" className="pba-btn pba-btn-danger">
+        <Button type="submit" tone="danger">
           Replace the key
-        </button>
-        <Link prefetch={false} href="/admin" className="pba-btn">
+        </Button>
+        <ButtonLink href="/admin" variant="secondary">
           Cancel
-        </Link>
+        </ButtonLink>
       </form>
     </div>
   );
@@ -180,12 +180,9 @@ export function SendingPanel({ account }: { account: WorkspaceSummary }) {
           autoComplete="off"
           className="pba-input pba-input-lg"
         />
-        <button
-          type="submit"
-          className={`pba-btn pba-btn-block${paused ? "" : " pba-btn-danger"}`}
-        >
+        <Button type="submit" variant="secondary" tone={paused ? undefined : "danger"} wide>
           {paused ? "Resume sending" : "Pause all sending"}
-        </button>
+        </Button>
       </form>
     </div>
   );
@@ -218,7 +215,9 @@ export function TrialPlanPanel({
   const compField = `pba-comp-${account.id}`;
   // A comped workspace can move between paid plans; offering the one it is
   // already on would be a button that refuses.
-  const compable = PLANS.filter((p) => p.id !== account.plan);
+  const compable = GRANTABLE.filter((p) => p.id !== account.plan);
+  // Free already, as a comped workspace or a beta tester.
+  const free = state === "comped" || state === "beta";
 
   return (
     <div className="pba-card">
@@ -250,15 +249,15 @@ export function TrialPlanPanel({
                   </option>
                 ))}
               </select>
-              <button type="submit" className="pba-btn pba-btn-block">
+              <Button type="submit" variant="secondary" wide>
                 Extend trial
-              </button>
+              </Button>
             </form>
           )}
           <form action={compPlanAction} className="pba-impersonate">
             <input type="hidden" name="workspaceId" value={account.id} />
             <label htmlFor={compField} className="pba-field-label">
-              {state === "comped" ? "Change the free plan" : "Give free access"}{" "}
+              {free ? "Change the free plan" : "Give free access"}{" "}
               <span className="pba-field-hint">No Stripe subscription, nothing to pay</span>
             </label>
             <select id={compField} name="plan" className="pba-input pba-input-lg">
@@ -268,16 +267,16 @@ export function TrialPlanPanel({
                 </option>
               ))}
             </select>
-            <button type="submit" className="pba-btn pba-btn-block">
-              {state === "comped" ? "Change plan" : "Comp this plan"}
-            </button>
+            <Button type="submit" variant="secondary" wide>
+              {free ? "Change plan" : "Comp this plan"}
+            </Button>
           </form>
-          {state === "comped" && (
+          {free && (
             <form action={returnToTrialAction}>
               <input type="hidden" name="workspaceId" value={account.id} />
-              <button type="submit" className="pba-btn pba-btn-block">
+              <Button type="submit" variant="secondary" wide>
                 Return to trial
-              </button>
+              </Button>
             </form>
           )}
         </div>
@@ -333,9 +332,9 @@ export function AccountDetails({
     <>
       <form action={selectWorkspaceAction} className="pba-modal-open">
         <input type="hidden" name="workspaceId" value={account.id} />
-        <button type="submit" className="pba-linkbtn">
+        <Button type="submit" variant="tertiary">
           Open workspace →
-        </button>
+        </Button>
       </form>
 
       <div className="pba-card">
@@ -506,16 +505,16 @@ export function AccountDetails({
             placeholder="e.g. A form submission didn't arrive"
             className="pba-input pba-input-lg"
           />
-          <button type="submit" className="pba-btn pba-btn-block">
+          <Button type="submit" variant="secondary" wide>
             Impersonate
-          </button>
+          </Button>
         </form>
         {account.pending && (
           <form action={resendInviteAction}>
             <input type="hidden" name="workspaceId" value={account.id} />
-            <button type="submit" className="pba-btn pba-btn-block">
+            <Button type="submit" variant="secondary" wide>
               Resend invite
-            </button>
+            </Button>
           </form>
         )}
         {/*
@@ -530,28 +529,31 @@ export function AccountDetails({
             name="required"
             value={account.requireSignupConfirmation ? "0" : "1"}
           />
-          <button type="submit" className="pba-btn pba-btn-block">
+          <Button type="submit" variant="secondary" wide>
             {account.requireSignupConfirmation
               ? "Switch to subscribe immediately"
               : "Require a confirmation link"}
-          </button>
+          </Button>
         </form>
 
         {/* Not styled as danger. It is genuinely less severe than the delete
             below it, and a column of red buttons is a column nobody reads. The
             panel it opens does the warning. */}
-        <Link prefetch={false}
+        <ButtonLink
           href={`${hrefFor(query, { account: account.id })}&rotate=${account.id}`}
-          className="pba-btn pba-btn-block"
+          variant="secondary"
+          wide
         >
           Replace ingestion key…
-        </Link>
-        <Link prefetch={false}
+        </ButtonLink>
+        <ButtonLink
           href={`${hrefFor(query, { account: account.id })}&delete=${account.id}`}
-          className="pba-btn pba-btn-danger pba-btn-block"
+          variant="secondary"
+          tone="danger"
+          wide
         >
           Delete workspace…
-        </Link>
+        </ButtonLink>
       </div>
     </>
   );

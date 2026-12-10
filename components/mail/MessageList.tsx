@@ -2,7 +2,11 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { Button, ButtonLink } from "@/components/Button";
+import LiveRegion from "@/components/LiveRegion";
+import MailCardsSkeleton from "@/components/skeletons/MailCardsSkeleton";
 import { useInboxLive } from "@/lib/use-inbox-live";
+import { useTabNav } from "@/lib/use-tab-nav";
 import { SOURCE_META } from "@/lib/theme";
 import { Icon, SearchIcon } from "./icons";
 import type { MailRow } from "./types";
@@ -52,6 +56,8 @@ export default function MessageList({
   hideOnMobile?: boolean;
 }) {
   const [search, setSearch] = useState("");
+  // The tapped tab at once, and cards loading under it until it lands.
+  const { shown, switching, go } = useTabNav(view);
 
   // Keep the list live: new tickets used to appear only on manual reload.
   // Re-renders only when something changed (lib/use-inbox-live.ts). Skipped
@@ -105,9 +111,10 @@ export default function MessageList({
             <Link prefetch={false}
               key={t.key}
               href={t.href}
+              onNavigate={go(t.key, t.href)}
               className="pbm-tab"
-              data-on={view === t.key || undefined}
-              aria-current={view === t.key ? "page" : undefined}
+              data-on={shown === t.key || undefined}
+              aria-current={shown === t.key ? "page" : undefined}
             >
               {t.label}
               {/* "To reply, 0", not "To reply0" (NVDA, 2 Dec 2026). The
@@ -119,6 +126,7 @@ export default function MessageList({
             </Link>
           ))}
         </nav>
+        <LiveRegion className="pbm-sr">{switching && "Loading messages…"}</LiveRegion>
 
         <div className="pbm-search">
           <span className="pbm-search-icon" aria-hidden>
@@ -136,16 +144,21 @@ export default function MessageList({
           />
         </div>
 
-        {refined && (
+        {refined && !switching && (
           <p className="pbm-list-meta">
             {visible.length} of {rows.length} on this page
           </p>
         )}
       </div>
 
-      <div className="pbm-list-scroll pb-scroll">
+      <div
+        className={`pbm-list-scroll pb-scroll${switching ? " pbk" : ""}`}
+        aria-busy={switching || undefined}
+      >
         {intro}
-        {visible.length === 0 ? (
+        {switching ? (
+          <MailCardsSkeleton />
+        ) : visible.length === 0 ? (
           <EmptyList
             view={view}
             search={search}
@@ -164,7 +177,7 @@ export default function MessageList({
           ))
         )}
 
-        {pageCount > 1 && (
+        {pageCount > 1 && !switching && (
           <nav className="pbm-pager" aria-label="Message pages">
             {page > 1 ? (
               <Link prefetch={false} href={`/inbox?${viewQuery}page=${page - 1}`}>← Newer</Link>
@@ -261,25 +274,25 @@ function EmptyList({
       <p className="pbm-empty-body">{body}</p>
       {refined ? (
         <div className="pbm-empty-actions">
-          <button type="button" className="pbm-btn" onClick={onClear}>
+          <Button variant="secondary" onClick={onClear}>
             Clear
-          </button>
+          </Button>
           {/* The box filters THIS PAGE only; /search reads every message in
               the workspace. Offered at the point the page runs out. */}
           {search.trim() && (
-            <Link prefetch={false}
-              className="pbm-btn pbm-btn--quiet"
+            <ButtonLink
+              variant="secondary"
               href={`/search?q=${encodeURIComponent(search.trim())}`}
             >
               Search everything
-            </Link>
+            </ButtonLink>
           )}
         </div>
       ) : (
         !hasAny && (
-          <Link prefetch={false} className="pbm-btn" href="/settings/install">
-            Connect your form
-          </Link>
+          <div className="pbm-empty-actions">
+            <ButtonLink href="/settings/install">Connect your form</ButtonLink>
+          </div>
         )
       )}
     </div>

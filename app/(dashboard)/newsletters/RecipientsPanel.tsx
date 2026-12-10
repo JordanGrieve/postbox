@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Button } from "@/components/Button";
 import type { CampaignStatus } from "@/db/schema";
 import { canDiscardRecipients } from "@/lib/campaign-schedule";
 import LiveRegion from "@/components/LiveRegion";
@@ -49,9 +50,7 @@ export default function RecipientsPanel({
       <h2 className="nl-card-title" id="nl-recipients">Who gets it</h2>
 
       <div className="nl-queue-row">
-        <button
-          type="button"
-          className="nl-queue"
+        <Button
           onClick={onQueue}
           disabled={
             savedId === null ||
@@ -61,7 +60,7 @@ export default function RecipientsPanel({
           }
         >
           {queue.kind === "working" ? "Working…" : "Add your subscribers"}
-        </button>
+        </Button>
 
         {/*
           The other half of the one-way door. Rendered whenever the
@@ -91,17 +90,11 @@ export default function RecipientsPanel({
               {/* Cancel first and focused: the button that was under
                   the pointer has just unmounted, so focus has to land
                   somewhere and the safe choice changes nothing. */}
-              <button
-                type="button"
-                className="stg-button stg-button--secondary"
-                autoFocus
-                onClick={() => setConfirmingUnqueue(false)}
-              >
+              <Button variant="secondary" autoFocus onClick={() => setConfirmingUnqueue(false)}>
                 Keep them
-              </button>
-              <button
-                type="button"
-                className="stg-button stg-button--danger"
+              </Button>
+              <Button
+                tone="danger"
                 onClick={() => {
                   if (savedId === null || queue.kind === "working") return;
                   setConfirmingUnqueue(false);
@@ -109,13 +102,13 @@ export default function RecipientsPanel({
                 }}
               >
                 Remove
-              </button>
+              </Button>
             </div>
           </div>
         ) : (
-          <button
-            type="button"
-            className="nl-unqueue"
+          <Button
+            variant="secondary"
+            tone="danger"
             onClick={() => setConfirmingUnqueue(true)}
             disabled={
               savedId === null ||
@@ -125,7 +118,7 @@ export default function RecipientsPanel({
             }
           >
             Remove everyone added
-          </button>
+          </Button>
         )}
       </div>
 

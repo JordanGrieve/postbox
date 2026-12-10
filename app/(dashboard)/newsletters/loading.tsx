@@ -25,11 +25,18 @@ export default function NewslettersLoading() {
             <div className="nl-ov-title pbk-text" style={{ width: 140 }}>
               &nbsp;
             </div>
-            <div className="nl-ov-sub pbk-text" style={{ width: 320, maxWidth: "100%" }}>
-              &nbsp;
+            {/* The page's own words, painted over, so the bar wraps to two
+                lines exactly where the sentence does. The buttons too. */}
+            <div className="nl-ov-sub pbk-text">
+              Send news and offers to people who signed up on your website.
             </div>
           </div>
-          <div className="pbk-fill" style={{ width: 168, height: 44, borderRadius: 10 }} />
+          <div className="nl-ov-head-acts">
+            <span className="stg-button stg-button--secondary pbk-fill">
+              Import past newsletters
+            </span>
+            <span className="stg-button pbk-fill">Write a newsletter</span>
+          </div>
         </header>
 
         <div className="nl-ov-tiles" aria-hidden>
