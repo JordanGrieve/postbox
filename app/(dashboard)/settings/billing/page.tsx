@@ -2,7 +2,9 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { resolveViewer } from "@/lib/viewer";
 import { getWorkspaceEntitlement } from "@/lib/billing-query";
-import { PLANS, TRIAL_DAYS, formatPrice, planById } from "@/lib/pricing";
+import { BETA_LIMITS, PLANS, TRIAL_DAYS, formatPrice, planById } from "@/lib/pricing";
+import { capResets } from "@/lib/newsletter-cap";
+import { newsletterUsage } from "@/lib/newsletter-cap-store";
 import { describeBlock } from "@/lib/trial";
 import { OPERATOR_BILLING_REFUSAL, stripeConfigured } from "@/lib/stripe";
 import { InfoRow, RowGroup, RowLink, SettingsHeader } from "../rows";
@@ -32,7 +34,9 @@ export default async function BillingSettingsPage() {
   const e = await getWorkspaceEntitlement(w.id);
   if (!e) redirect("/no-access");
 
-  const plan = e.plan === "trial" ? null : planById(e.plan);
+  const beta = e.plan === "beta";
+  const plan = e.plan === "trial" || e.plan === "beta" ? null : planById(e.plan);
+  const newsletters = beta ? await newsletterUsage(w.id, new Date()) : null;
   const stripe = stripeConfigured();
   const paying = !e.comped && plan !== null;
   // On the 'trial' plan while its subscription is paused (lib/trial.ts). It
@@ -63,6 +67,9 @@ export default async function BillingSettingsPage() {
   } else if (unmapped) {
     planValue = "Subscription needs checking";
     planNote = null;
+  } else if (beta) {
+    planValue = "Beta tester";
+    planNote = `Free, with no end date. Up to ${BETA_LIMITS.seats} people and ${BETA_LIMITS.subscribers} subscribers, and each month ${BETA_LIMITS.newslettersPerMonth} newsletters and ${BETA_LIMITS.emails.toLocaleString("en-GB")} emails.`;
   } else if (plan) {
     planValue = `${plan.name} — ${formatPrice(plan.price)} a month`;
     planNote = plan.tagline;
@@ -83,6 +90,13 @@ export default async function BillingSettingsPage() {
 
       <RowGroup title="Your plan">
         <InfoRow label="Plan" value={planValue} note={planNote} />
+        {newsletters && (
+          <InfoRow
+            label="Newsletters this month"
+            value={`${newsletters.used} of ${newsletters.cap}`}
+            note={`Sent or scheduled. Starts again on ${capResets(new Date())}.`}
+          />
+        )}
         {/*
           What is blocked, stated plainly — and describeBlock always goes on to
           say what still works, because somebody reading this is worried about
@@ -105,7 +119,7 @@ export default async function BillingSettingsPage() {
             value={
               paying
                 ? "Paid monthly by card"
-                : e.comped
+                : e.comped || (beta && !holdsSubscription)
                   ? "Nothing to pay"
                   : holdsSubscription
                     ? paused

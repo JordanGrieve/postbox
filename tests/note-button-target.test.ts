@@ -9,9 +9,12 @@ import { join } from "node:path";
 */
 describe("the Save note button", () => {
   it("is at least --tap-min tall", () => {
-    const css = readFileSync(join(process.cwd(), "app/mail.css"), "utf8");
-    const rule = /\.pbn-add\s*\{([^}]*)\}/.exec(css);
-    expect(rule, "no .pbn-add rule in app/mail.css").not.toBeNull();
+    // It is the shared button since 10 Dec 2026, so the height is there.
+    const notes = readFileSync(join(process.cwd(), "components/mail/ContactNotes.tsx"), "utf8");
+    expect(notes).toContain('<Button className="pbn-save" type="submit"');
+    const css = readFileSync(join(process.cwd(), "app/globals.css"), "utf8");
+    const rule = /\n\.stg-button\s*\{([^}]*)\}/.exec(css);
+    expect(rule, "no .stg-button rule in app/globals.css").not.toBeNull();
     expect(rule?.[1]).toMatch(/min-height:\s*var\(--tap-min,\s*44px\)/);
   });
 });

@@ -27,7 +27,7 @@
   width: 100%;
   max-width: 1080px;
   margin: 0 auto;
-  padding: 0 24px;
+  padding: 0 var(--space-24);
 }
 
 /* ── nav ─────────────────────────────────────────────────────── */
@@ -40,16 +40,15 @@
    * feels.
    *
    * The blur and the translucent ground are what stop content sliding under it
-   * as a jumble. --glass is a theme token, so the bar tints with the palette
-   * rather than being a fixed dark slab on a light theme.
+   * as a jumble. The bar tints with the palette rather than being a fixed
+   * dark slab on a light theme.
    */
   position: sticky;
   top: 0;
-  z-index: 30;
+  z-index: var(--z-header);
   /*
-    The page's own ground, slightly see-through, not --glass. --glass is a
-    surface a step lighter than the page in dark, so the bar read as a slab
-    in a box of its own (Jordan, 21 Nov 2026: "the background colour should
+    The page's own ground, slightly see-through. A surface a step lighter
+    than the page read as a slab in a box of its own (Jordan, 21 Nov 2026: "the background colour should
     almost blend in"). The blur still stops content sliding under it as a
     jumble.
   */
@@ -58,8 +57,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 20px 24px;
+  gap: var(--space-16);
+  padding: var(--space-20) var(--space-24);
   max-width: 1080px;
   width: 100%;
   margin: 0 auto;
@@ -68,7 +67,7 @@
 .home-nav-links {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-10);
 }
 
 /*
@@ -87,11 +86,7 @@
 .home-nav-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-
-.home-nav-actions .home-btn {
-  height: var(--tap-min, 44px);
+  gap: var(--space-10);
 }
 
 /* ── the phone menu (components/marketing/MarketingMenu.tsx) ─────── */
@@ -126,12 +121,12 @@
 .home-menu {
   position: fixed;
   inset: 0;
-  z-index: 29;
+  z-index: var(--z-site-menu);
   width: 100vw;
   height: 100dvh;
   box-sizing: border-box;
   /* Clears the bar: 44px burger plus its 20px padding above and below. */
-  padding: 84px 16px 24px;
+  padding: 84px var(--space-16) var(--space-24);
   background: var(--app-bg);
   display: flex;
   flex-direction: column;
@@ -141,9 +136,9 @@
   visibility: hidden;
   /* Closing: fade and lift, THEN hide (the 220ms visibility delay). */
   transition:
-    opacity 220ms ease,
-    transform 220ms ease,
-    visibility 0s linear 220ms;
+    opacity var(--dur-base) ease,
+    transform var(--dur-base) ease,
+    visibility 0s linear var(--dur-base);
 }
 
 .home-menu[data-open="true"] {
@@ -152,8 +147,8 @@
   visibility: visible;
   /* Opening: visible at once, then fade and settle. */
   transition:
-    opacity 220ms ease,
-    transform 220ms ease,
+    opacity var(--dur-base) ease,
+    transform var(--dur-base) ease,
     visibility 0s;
 }
 
@@ -175,12 +170,12 @@
   left: 0;
   width: 100%;
   height: 2px;
-  border-radius: 2px;
+  border-radius: var(--radius-2);
   background: currentColor;
   transition:
-    transform 220ms ease,
-    opacity 160ms ease,
-    top 220ms ease;
+    transform var(--dur-base) ease,
+    opacity var(--dur-fast) ease,
+    top var(--dur-base) ease;
 }
 
 .home-burger-bar:nth-child(1) {
@@ -188,15 +183,15 @@
 }
 
 .home-burger-bar:nth-child(2) {
-  top: 6px;
+  top: var(--space-6);
 }
 
 .home-burger-bar:nth-child(3) {
-  top: 12px;
+  top: var(--space-12);
 }
 
 .home-burger[aria-expanded="true"] .home-burger-bar:nth-child(1) {
-  top: 6px;
+  top: var(--space-6);
   transform: rotate(45deg);
 }
 
@@ -205,7 +200,7 @@
 }
 
 .home-burger[aria-expanded="true"] .home-burger-bar:nth-child(3) {
-  top: 6px;
+  top: var(--space-6);
   transform: rotate(-45deg);
 }
 
@@ -219,11 +214,11 @@
   display: flex;
   align-items: center;
   min-height: 56px;
-  padding: 0 4px;
+  padding: 0 var(--space-4);
   border-bottom: 1px solid var(--border-soft);
   color: var(--text);
-  font-size: 1.125rem;
-  font-weight: 700;
+  font-size: var(--fs-3xl);
+  font-weight: var(--fw-bold);
 }
 
 .home-menu-link[aria-current="page"] {
@@ -232,14 +227,9 @@
 
 .home-menu-actions {
   margin-top: auto;
-  padding-top: 24px;
+  padding-top: var(--space-24);
   display: grid;
-  gap: 10px;
-}
-
-.home-menu-actions .home-btn {
-  width: 100%;
-  height: 48px;
+  gap: var(--space-10);
 }
 
 @media (max-width: 720px) {
@@ -249,7 +239,7 @@
     justify-content: center;
     width: var(--tap-min, 44px);
     height: var(--tap-min, 44px);
-    border-radius: 12px;
+    border-radius: var(--radius-12);
     /* The app's own burger (.pbm-burger in mail.css): a filled surface with
        a hairline edge, so the two phone navigations look like one product. */
     border: 1px solid var(--border);
@@ -281,10 +271,10 @@
   align-items: center;
   min-height: var(--tap-min, 44px);
   color: var(--text-4);
-  font-size: 0.875rem;
-  font-weight: 600;
-  padding: 8px 12px;
-  border-radius: 9px;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-9);
 }
 
 .home-nav-home {
@@ -300,56 +290,12 @@
 
 /* ── buttons ─────────────────────────────────────────────────── */
 
-.home-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  height: 46px;
-  padding: 0 24px;
-  border-radius: 12px;
-  font-size: 0.9375rem;
-  font-weight: 700;
-  border: 1px solid transparent;
+/* components/Button.tsx, the app's own. Here, only that they keep to one line
+   and never shrink beside the words. */
+.home-band > .stg-button,
+.home-nav-actions > .stg-button {
+  flex: none;
   white-space: nowrap;
-}
-
-.home-btn--primary {
-  background: var(--accent-grad);
-  color: var(--on-accent);
-}
-
-.home-btn--primary:hover {
-  filter: brightness(1.06);
-}
-
-/* (The hero and closing band used to invert this button — white on their
-   always-dark panel. Both take the theme's own ground since 21 Nov 2026, so
-   their primary is the ordinary accent button, the same green as the nav's.) */
-
-/* The hero's second button, on the theme's own ground: the quiet button's
-   look, with a stronger edge so it reads as a button beside the primary. */
-.home-btn--ghost {
-  background: var(--surface);
-  border-color: var(--border-strong);
-  color: var(--text);
-}
-
-.home-btn--ghost:hover {
-  border-color: var(--text-3);
-}
-
-.home-btn--sm {
-  height: 38px;
-  padding: 0 16px;
-  font-size: 0.84375rem;
-  border-radius: 10px;
-}
-
-.home-btn--quiet {
-  background: var(--surface);
-  border-color: var(--border);
-  color: var(--text);
 }
 
 /* ── hero ────────────────────────────────────────────────────── */
@@ -371,7 +317,7 @@
   overflow: hidden;
   background: color-mix(in srgb, var(--surface) 30%, var(--app-bg));
   border: 1px solid var(--border-soft);
-  border-radius: 28px;
+  border-radius: var(--radius-28);
   /*
    * The same 1080px column as everything else on the page.
    *
@@ -386,25 +332,25 @@
    */
   width: calc(100% - 48px);
   max-width: 1080px;
-  margin: 8px auto 0;
-  padding: 76px 40px 80px;
+  margin: var(--space-8) auto 0;
+  padding: 76px var(--space-40) 80px;
 }
 
 
 .home-hero-inner {
   position: relative;
-  z-index: 1;
+  z-index: var(--z-raised);
   max-width: 720px;
 }
 
 
 .home-h1 {
-  font-size: clamp(2.375rem, 6.4vw, 4rem);
+  font-size: var(--fs-hero);
   line-height: 1.04;
   letter-spacing: -0.03em;
-  font-weight: 800;
+  font-weight: var(--fw-heavy);
   color: var(--text);
-  margin: 0 0 20px;
+  margin: 0 0 var(--space-20);
 }
 
 /* The emphasised words in the headline. They were gradient-clipped purple
@@ -419,23 +365,23 @@
 }
 
 .home-lede {
-  font-size: 1.09375rem;
-  line-height: 1.65;
+  font-size: var(--fs-2xl);
+  line-height: var(--lh-loose);
   color: var(--text-2);
-  margin: 0 0 32px;
+  margin: 0 0 var(--space-32);
   max-width: 560px;
 }
 
 .home-cta-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--space-12);
   align-items: center;
 }
 
 .home-cta-note {
-  margin: 18px 0 0;
-  font-size: 0.84375rem;
+  margin: var(--space-18) 0 0;
+  font-size: var(--fs-md);
   color: var(--text-2);
   /* 107 characters before this — the widest block of text in the product.
      46ch is the house reading width; see .ct-unset and STYLE-GUIDE.md. */
@@ -468,28 +414,28 @@
 }
 
 .home-kicker {
-  font-size: 0.8125rem;
-  font-weight: 800;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-heavy);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--accent-text);
-  margin: 0 0 10px;
+  margin: 0 0 var(--space-10);
 }
 
 .home-h2 {
-  font-size: clamp(1.625rem, 3.4vw, 2.125rem);
+  font-size: var(--fs-section);
   line-height: 1.18;
   letter-spacing: -0.02em;
-  font-weight: 800;
-  margin: 0 0 12px;
+  font-weight: var(--fw-heavy);
+  margin: 0 0 var(--space-12);
   color: var(--text);
 }
 
 .home-sub {
-  font-size: 1rem;
-  line-height: 1.7;
+  font-size: var(--fs-xl);
+  line-height: var(--lh-prose);
   color: var(--text-4);
-  margin: 0 0 32px;
+  margin: 0 0 var(--space-32);
   /* 46ch, the house reading width. 620px measured 82 characters a line
      (desktop journey test, 22 Nov 2026). */
   max-width: 46ch;
@@ -500,26 +446,26 @@
 .home-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-  gap: 16px;
+  gap: var(--space-16);
 }
 
 .home-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 18px;
-  padding: 26px 24px;
+  border-radius: var(--radius-18);
+  padding: var(--space-26) var(--space-24);
 }
 
 .home-card-title {
-  font-size: 1.03125rem;
-  font-weight: 700;
-  margin: 0 0 8px;
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-bold);
+  margin: 0 0 var(--space-8);
   color: var(--text);
 }
 
 .home-card-body {
-  font-size: 0.90625rem;
-  line-height: 1.65;
+  font-size: var(--fs-lg);
+  line-height: var(--lh-loose);
   color: var(--text-4);
   margin: 0;
 }
@@ -531,26 +477,26 @@
 .home-band {
   background: color-mix(in srgb, var(--surface) 30%, var(--app-bg));
   border: 1px solid var(--border-soft);
-  border-radius: 24px;
-  padding: 48px 40px;
+  border-radius: var(--radius-24);
+  padding: var(--space-48) var(--space-40);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 28px;
+  gap: var(--space-28);
   flex-wrap: wrap;
 }
 
 .home-band-title {
-  font-size: clamp(1.375rem, 3vw, 1.875rem);
-  font-weight: 800;
+  font-size: var(--fs-section-sm);
+  font-weight: var(--fw-heavy);
   letter-spacing: -0.02em;
   color: var(--text);
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-8);
 }
 
 .home-band-sub {
-  font-size: 0.9375rem;
-  line-height: 1.6;
+  font-size: var(--fs-lg);
+  line-height: var(--lh-relaxed);
   color: var(--text-2);
   margin: 0;
   max-width: 440px;
@@ -592,23 +538,23 @@
      * everything else for no reason anybody recorded.
      */
     width: calc(100% - 32px);
-    margin: 8px auto 0;
-    padding: 52px 24px 56px;
-    border-radius: 22px;
+    margin: var(--space-8) auto 0;
+    padding: 52px var(--space-24) var(--space-56);
+    border-radius: var(--radius-22);
   }
 
   .home-wrap,
   .home-nav {
-    padding-left: 16px;
-    padding-right: 16px;
+    padding-left: var(--space-16);
+    padding-right: var(--space-16);
   }
 
   .home-section {
-    padding-top: 56px;
+    padding-top: var(--space-56);
   }
 
   .home-band {
-    padding: 34px 24px;
+    padding: 34px var(--space-24);
   }
 
   /* The nav links crowd the sign-in button on a narrow screen, and the
@@ -617,7 +563,8 @@
     display: none;
   }
 
-  .home-btn {
+  .home-band > .stg-button,
+  .home-section > .stg-button {
     width: 100%;
   }
 
@@ -639,8 +586,8 @@
 .home-shot {
   width: 100%;
   max-width: 1000px;
-  margin: 56px auto -110px;
-  padding: 0 24px;
+  margin: var(--space-56) auto -110px;
+  padding: 0 var(--space-24);
   /*
    * Bleeds off the BOTTOM of the hero and into the section below, which is
    * what makes it read as "there is more product than fits" rather than as a
@@ -648,12 +595,12 @@
    * the following section so nothing is actually covered.
    */
   position: relative;
-  z-index: 1;
+  z-index: var(--z-raised);
 }
 
 @media (max-width: 860px) {
   .home-shot {
-    margin: 40px auto -70px;
+    margin: var(--space-40) auto -70px;
     /*
      * No horizontal padding of its own: .home-hero already contributes 24px a
      * side, and adding 16px more on top left the hero shot 68px narrower than
@@ -681,7 +628,7 @@
   display: flex;
   flex-direction: column;
   gap: 96px;
-  padding: 96px 24px;
+  padding: 96px var(--space-24);
 }
 
 .home-show {
@@ -689,7 +636,7 @@
   /* Copy narrower than the image: the text is there to be read in a glance
      and the product is the thing doing the persuading. */
   grid-template-columns: 5fr 7fr;
-  gap: 56px;
+  gap: var(--space-56);
   align-items: center;
 }
 /* Alternating sides. Only the ORDER changes — the copy column stays narrower
@@ -702,16 +649,16 @@
 }
 
 .home-show-title {
-  margin: 10px 0 14px;
-  font-size: clamp(1.5rem, 3vw, 1.9375rem);
+  margin: var(--space-10) 0 var(--space-14);
+  font-size: var(--fs-section-sm);
   line-height: 1.18;
   letter-spacing: -0.02em;
   color: var(--text);
 }
 .home-show-body {
-  margin: 0 0 12px;
-  font-size: 1rem;
-  line-height: 1.65;
+  margin: 0 0 var(--space-12);
+  font-size: var(--fs-xl);
+  line-height: var(--lh-loose);
   color: var(--text-2);
   max-width: 46ch;
 }
@@ -723,22 +670,22 @@
  * section or trigger a horizontal scrollbar.
  */
 .home-show-shot {
-  padding: 0 22px;
+  padding: 0 var(--space-22);
   min-width: 0;
 }
 
 @media (max-width: 900px) {
   .home-showcase {
-    gap: 64px;
+    gap: var(--space-64);
     /* 24px, matching .home-wrap. It was 20px, which put the showcase eyebrow
        4px left of every other section on the page — invisible on its own and
        exactly the kind of drift that makes a column look untidy without
        anybody being able to say why. */
-    padding: 64px 24px;
+    padding: var(--space-64) var(--space-24);
   }
   .home-show {
     grid-template-columns: 1fr;
-    gap: 28px;
+    gap: var(--space-28);
   }
   /* Stacked, the copy always leads. A flipped image-first block reads as a
      mistake once there is only one column. */

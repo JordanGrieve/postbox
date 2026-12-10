@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { readCss } from "./css-source";
 import { pageMetadata } from "../lib/page-metadata";
 import { PUBLIC_CONTACT_EMAIL, OPERATOR_TRADING_AS } from "../lib/config";
 
@@ -12,7 +13,7 @@ import { PUBLIC_CONTACT_EMAIL, OPERATOR_TRADING_AS } from "../lib/config";
  * render, this proves they say and link what they should.
  */
 
-const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
+const read = (p: string) => (p.endsWith(".css") ? readCss(p) : readFileSync(join(process.cwd(), p), "utf8"));
 
 const PAGES = {
   home: read("app/page.tsx"),

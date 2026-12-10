@@ -347,7 +347,7 @@ export default async function AdminHomePage({
             the content.
           */}
           <div className="pba-side-foot">
-            <AuditedSignOutButton className="pba-btn pba-logout">
+            <AuditedSignOutButton variant="secondary" wide>
               Log out of admin
             </AuditedSignOutButton>
           </div>

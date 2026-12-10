@@ -45,8 +45,8 @@ describe("one set of buttons", () => {
       "app/(dashboard)/newsletters/RecipientsPanel.tsx",
     ]) {
       const src = read(f);
-      expect(src, `${f} has no danger button`).toContain('className="stg-button stg-button--danger"');
-      expect(src, `${f} has no secondary button`).toContain('className="stg-button stg-button--secondary"');
+      expect(src, `${f} has no danger button`).toMatch(/<Button\s+tone="danger"/);
+      expect(src, `${f} has no secondary button`).toMatch(/<Button\s+variant="secondary"/);
     }
     for (const f of ["app/mail.css", "app/newsletter.css"]) {
       expect(read(f), `${f} still styles a one-off confirm button`).not.toMatch(/\.(pbm|nl)-confirm-btn/);

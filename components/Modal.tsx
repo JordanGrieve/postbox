@@ -41,10 +41,10 @@ export const SHEET_QUERY = "(max-width: 640px)";
  * ── ON A PHONE, A BOTTOM SHEET ──
  * At SHEET_QUERY it is full width, pinned to the bottom, rounded on top, slides
  * up on open and has the grab bar (SheetGrip). It drags down to close from the
- * bar, and from the body when the body is scrolled to its top and the finger
+ * bar, the heading, and the body when it is scrolled to its top and the finger
  * moves down; past 110px a release closes, and a system cancel never does. The
- * rules are lib/sheet-drag.ts, shared with the inbox's contact sheet. The body
- * listens with raw non-passive touch listeners because touch-action cannot
+ * rules are lib/sheet-drag.ts, shared with the inbox's contact sheet. The
+ * dialog listens with raw non-passive touch listeners because touch-action cannot
  * express a conditional claim.
  *
  * ── CHILDREN STAY MOUNTED ──
@@ -89,6 +89,8 @@ export default function Modal({
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const innerRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const crossRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const [dragY, setDragY] = useState(0);
   const sheet = useMediaQuery(SHEET_QUERY);
@@ -101,24 +103,45 @@ export default function Modal({
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
+    if (open && !dialog.open) {
+      const byKeyboard = document.activeElement?.matches(":focus-visible") ?? false;
+      dialog.showModal();
+      /*
+        ── WHERE FOCUS STARTS ON A SHEET (10 Dec 2026) ──
+        showModal() gives it to the first control, which on a phone is the
+        grab bar: a screen reader opened on "Drag down to close", and iOS
+        drew the focus ring on a sheet nobody had touched a key for. From a
+        keyboard it is the cross, as on a desktop; otherwise the heading,
+        which says what opened and draws no ring.
+      */
+      if (window.matchMedia(SHEET_QUERY).matches) {
+        (byKeyboard ? crossRef : headingRef).current?.focus({ preventScroll: true });
+      }
+    }
     if (!open && dialog.open) dialog.close();
   }, [open]);
 
   useEffect(() => {
-    const el = innerRef.current;
+    const el = dialogRef.current;
     if (!el || !open || !sheet) return;
     let startX = 0;
     let startY = 0;
     let mode: SheetTouch = "wait";
     let travelled = 0;
+    // The heading does not scroll, so a pull on it is always the sheet's.
+    let onHead = false;
 
     const onStart = (e: TouchEvent) => {
       const t = e.touches[0];
-      if (e.touches.length !== 1 || !t) {
+      // The backdrop (the dialog itself) is not the sheet, and the grip
+      // handles its own drag.
+      const onSheet =
+        e.target instanceof Element && e.target !== el && !e.target.closest(".pb-sheet-grip");
+      if (e.touches.length !== 1 || !t || !onSheet) {
         mode = "scroll";
         return;
       }
+      onHead = e.target instanceof Element && e.target.closest(".pb-modal-head") !== null;
       startX = t.clientX;
       startY = t.clientY;
       mode = "wait";
@@ -129,7 +152,7 @@ export default function Modal({
       if (!t || mode === "scroll") return;
       const dx = t.clientX - startX;
       const dy = t.clientY - startY;
-      if (mode === "wait") mode = decideSheetTouch(el.scrollTop, dx, dy);
+      if (mode === "wait") mode = decideSheetTouch(onHead ? 0 : (innerRef.current?.scrollTop ?? 0), dx, dy);
       if (mode !== "drag") return;
       if (e.cancelable) e.preventDefault();
       travelled = sheetOffset(dy);
@@ -259,26 +282,28 @@ export default function Modal({
           className="pb-sheet-grip"
         />
       )}
+      {/* The heading and cross only while open: a closed modal announces
+          nothing and holds no focusable control. Outside the scrolling box,
+          so the way out never scrolls away. */}
+      {open && (
+        <div className="pb-modal-head">
+          <h2 id={titleId} className="pb-modal-title" ref={headingRef} tabIndex={-1}>
+            {title}
+          </h2>
+          <button
+            ref={crossRef}
+            type="button"
+            className="pb-modal-close"
+            onClick={close}
+            aria-label={closeLabel}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M6 6l12 12M18 6 6 18" />
+            </svg>
+          </button>
+        </div>
+      )}
       <div className="pb-modal-inner" ref={innerRef}>
-        {/* The heading and cross only while open: a closed modal announces
-            nothing and holds no focusable control. */}
-        {open && (
-          <div className="pb-modal-head">
-            <h2 id={titleId} className="pb-modal-title">
-              {title}
-            </h2>
-            <button
-              type="button"
-              className="pb-modal-close"
-              onClick={close}
-              aria-label={closeLabel}
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                <path d="M6 6l12 12M18 6 6 18" />
-              </svg>
-            </button>
-          </div>
-        )}
         {children}
       </div>
     </dialog>

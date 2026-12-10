@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ButtonLink } from "@/components/Button";
 import { PostboxLockup } from "@/components/Logo";
 import { TRIAL_CTA, TRIAL_HREF } from "@/lib/marketing-copy";
 import MarketingMenu from "./MarketingMenu";
@@ -66,15 +67,13 @@ export default function MarketingNav({
             in is not a smaller afterthought beside the trial (home.css,
             .home-nav-actions). */}
         <div className="home-nav-actions">
-          <Link prefetch={false} className="home-btn home-btn--sm home-btn--quiet" href="/sign-in">
+          <ButtonLink variant="secondary" href="/sign-in">
             Sign in
-          </Link>
+          </ButtonLink>
           {/* The way in, on every page and at every width (21 Nov 2026). The
               nav only offered Sign in, which is for people who already have
               an account. */}
-          <Link prefetch={false} className="home-btn home-btn--sm home-btn--primary" href={TRIAL_HREF}>
-            {TRIAL_CTA}
-          </Link>
+          <ButtonLink href={TRIAL_HREF}>{TRIAL_CTA}</ButtonLink>
         </div>
       </nav>
       {/* Up to 720px the nav above is hidden and this burger takes its place:

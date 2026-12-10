@@ -3,15 +3,13 @@
 
   Same rules as app/u/unsubscribe.css, and for the same reasons: every colour
   resolves through the design tokens in app/globals.css so these pages follow
-  both themes instead of pinning themselves to one palette. The single
-  literal is the text colour ON the accent, which is white in every theme.
+  both themes instead of pinning themselves to one palette.
 
   Strangers land here with no session and therefore no workspace theme, so in
   practice they render in the default palette — or the dark one, if the device
   asks for it, which the tokens already handle.
 */
 .s-shell {
-  --s-on-accent: var(--on-accent);
   background: var(--app-bg);
   color: var(--ink);
   min-height: 100vh;
@@ -22,72 +20,72 @@
 .s-header {
   max-width: 560px;
   margin: 0 auto;
-  padding: 22px 24px 0;
+  padding: var(--space-22) var(--space-24) 0;
   width: 100%;
 }
 
 .s-main {
   max-width: 560px;
   margin: 0 auto;
-  padding: 40px 24px 72px;
+  padding: var(--space-40) var(--space-24) var(--space-72);
   width: 100%;
 }
 
 .s-card {
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 28px;
-  box-shadow: 0 6px 20px var(--shadow);
+  border-radius: var(--radius-16);
+  padding: var(--space-28);
+  box-shadow: var(--elev-float);
 }
 
 .s-card h1 {
-  font-size: 1.375rem;
-  font-weight: 800;
-  line-height: 1.3;
-  margin: 0 0 10px;
+  font-size: var(--fs-5xl);
+  font-weight: var(--fw-heavy);
+  line-height: var(--lh-tight);
+  margin: 0 0 var(--space-10);
 }
 
 .s-card p {
   color: var(--ink-2);
-  font-size: 0.90625rem;
-  line-height: 1.65;
-  margin: 0 0 14px;
+  font-size: var(--fs-lg);
+  line-height: var(--lh-loose);
+  margin: 0 0 var(--space-14);
 }
 
 .s-fine {
   color: var(--muted-2);
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
 }
 
 .s-ok {
   color: var(--ok-fg);
-  font-weight: 700;
+  font-weight: var(--fw-bold);
 }
 
 /* ── Form ── */
 
 .s-field {
   display: block;
-  margin: 0 0 14px;
+  margin: 0 0 var(--space-14);
 }
 
 .s-label {
   color: var(--ink-2);
   display: block;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  margin: 0 0 6px;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  margin: 0 0 var(--space-6);
 }
 
 .s-input {
   background: var(--app-bg);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-10);
   color: var(--ink);
   font: inherit;
-  font-size: 0.9375rem;
-  padding: 11px 13px;
+  font-size: var(--fs-lg);
+  padding: var(--space-11) var(--space-13);
   width: 100%;
   /* Without this the border and padding push the input past its container on
      narrow viewports, which is every phone. */
@@ -96,7 +94,7 @@
 
 .s-input:focus-visible {
   border-color: var(--accent);
-  outline: 2px solid var(--focus-ring, var(--accent));
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -117,40 +115,13 @@
   overflow: hidden;
 }
 
-.s-button {
-  background: var(--accent-grad);
-  border: 1px solid transparent;
-  border-radius: 10px;
-  color: var(--s-on-accent);
-  cursor: pointer;
-  font: inherit;
-  font-size: 0.90625rem;
-  font-weight: 600;
-  margin-top: 6px;
-  padding: 11px 20px;
-  transition: box-shadow 140ms ease, transform 140ms ease;
-}
-
-.s-button:hover {
-  box-shadow: 0 4px 14px var(--glow);
-}
-
-.s-button:active {
-  transform: translateY(1px);
+/* The page's one button (components/Button.tsx). */
+.s-go {
+  margin-top: var(--space-6);
 }
 
 /* Deliberate: the visible keyboard focus ring is not optional. */
-.s-button:focus-visible,
 .s-shell a:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--accent));
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .s-button {
-    transition: none;
-  }
-  .s-button:active {
-    transform: none;
-  }
 }

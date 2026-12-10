@@ -33,7 +33,7 @@
   3. SPECIFICITY, NOT FILE ORDER. The fills are written as descendants of
      .pbk (which every skeleton root carries) so .pbk .pbk-fill (0,2,0) beats
      the single-class rules it has to paint over — .pbm-bubble's surface-3,
-     .pbm-send's accent gradient — whichever stylesheet the bundler emits
+     .stg-button's accent — whichever stylesheet the bundler emits
      first. Nothing here needs an !important.
 
      One real rule is stronger: .pbm-bubble-row[data-out] .pbm-bubble (0,3,0)
@@ -87,7 +87,17 @@
    the bar's own corner. */
 .pbk .pbk-text {
   display: block;
-  border-radius: 6px;
+  border-radius: var(--radius-6);
+}
+
+/*
+  Words painted over: the page's own, where they are known before it arrives.
+  The bar is as wide as they are and wraps where they do, so a sentence that
+  takes two lines on a phone is two lines here too. No max-width: the real
+  class underneath often has one (the 46ch reading width), and it must win.
+*/
+.pbk .pbk-words {
+  width: fit-content;
 }
 
 /*
@@ -95,8 +105,23 @@
   radius from the real class it is sitting on (.pbm-bubble, .pbm-icon-btn …),
   or from an inline radius where the real element has no class of its own.
 */
+/* No hover: .stg-button--secondary:hover is stronger than the fill above, and
+   turned a placeholder into a button with words, a colour and a hand cursor.
+   On the fill and not on .pbk, which MessageList puts round a live strip. */
 .pbk .pbk-fill {
+  pointer-events: none;
+}
+
+/* Not a button, which has its words to keep it open: how it shrinks, grows or
+   takes a row of its own is the page's to say. */
+.pbk .pbk-fill:not(.stg-button) {
   flex: none;
+}
+
+/* What is inside one (a count, an icon's gap, a switch) is there for its
+   size; a colour of its own would show through the fill. */
+.pbk .pbk-fill > * {
+  visibility: hidden;
 }
 
 /* Bars sitting inside a flex row (a card's name beside its timestamp) need a

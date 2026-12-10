@@ -1,5 +1,5 @@
 import type Stripe from "stripe";
-import { and, eq, isNull, or } from "drizzle-orm";
+import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { workspaces, type PlanState } from "@/db/schema";
 import { stripeClient } from "@/lib/stripe";
@@ -319,10 +319,11 @@ async function applySubscription(
      - incomplete: the first payment has not gone through yet. Stripe gives
        it 23 hours, then makes it incomplete_expired.
 
-    Ended. Back to 'trial', and the subscription is let go:
+    Ended. Back to 'trial' (a beta tester stays one: see `granted`), and the
+    subscription is let go:
      - canceled, incomplete_expired: both final.
 
-    Paused. Back to 'trial', but the subscription is KEPT:
+    Paused. The plan goes the same way, but the subscription is KEPT:
      - paused: no invoices and no new periods until it resumes. Stripe pauses
        on the pause endpoint, in the customer portal (at the end of the paid
        period), when a trial ends with no card, and after failed payments if
@@ -351,12 +352,18 @@ async function applySubscription(
       ? or(
           eq(workspaces.stripeSubscriptionId, sub.id),
           and(isNull(workspaces.stripeSubscriptionId), eq(workspaces.plan, "trial")),
+          // A beta tester who bought at a price we cannot map: they may buy,
+          // so they must not be charged twice either. Never a paused one:
+          // it grants nothing, and holding it would stop their newsletters.
+          ...(paused
+            ? []
+            : [and(isNull(workspaces.stripeSubscriptionId), eq(workspaces.plan, "beta"))]),
         )
       : eq(workspaces.stripeSubscriptionId, sub.id);
   const owns = and(eq(workspaces.id, workspaceId), subscriptionOwnership);
 
   // An unrecognised active price is not an upgrade. Retain its id only on an
-  // unowned trial so checkout cannot bill them again and a later recognized
+  // unowned trial or beta so checkout cannot bill them again and a later recognized
   // webhook can reconcile it; never replace an operator comp. Paused and
   // ended states still revoke access below even when the price is unknown.
   if (!plan && grants) {
@@ -389,7 +396,16 @@ async function applySubscription(
   // subscription still held, and block sending, which is correct: they had
   // the trial, then they paid, then they stopped. (`grants` is decided above,
   // where it also narrows which workspace an ending or a pause may touch.)
-  const granted: PlanState = grants && plan ? plan : "trial";
+  //
+  // A beta tester stays one (10 Dec 2026). A workspace still on 'beta' here
+  // holds a subscription at a price we never mapped, so it gave them nothing,
+  // and losing it must not cost them what they already had. One whose price
+  // we did map left 'beta' for that plan, and ends on 'trial' like anybody.
+  // In the statement, so it is judged on the row being written.
+  const granted =
+    grants && plan
+      ? plan
+      : sql<PlanState>`CASE WHEN ${workspaces.plan} = 'beta' THEN 'beta' ELSE 'trial' END`;
 
   // `current_period_end` lives on the subscription ITEM in recent API
   // versions, not on the subscription. Reading it off the wrong object yields
@@ -406,7 +422,7 @@ async function applySubscription(
       currentPeriodEnd: periodEnd ? new Date(periodEnd * 1000) : null,
     })
     .where(owns)
-    .returning({ id: workspaces.id });
+    .returning({ id: workspaces.id, plan: workspaces.plan });
 
   if (updated.length === 0) {
     logNotOurs(workspaceId, sub.id);
@@ -416,7 +432,7 @@ async function applySubscription(
   console.log(
     "[stripe-webhook] workspace %d → plan=%s status=%s",
     workspaceId,
-    granted,
+    updated[0].plan,
     sub.status,
   );
 }

@@ -3,6 +3,7 @@ import { SignIn } from "@clerk/nextjs";
 import AuthProvider from "@/components/AuthProvider";
 import { clerkAppearance } from "@/lib/clerk-appearance";
 import { PostboxLockup } from "@/components/Logo";
+import "../../auth.css";
 
 /**
  * Not indexed, and that is two fixes rather than one.
@@ -25,38 +26,10 @@ export default function SignInPage() {
     <AuthProvider>
       {/* <main>: the page had no landmark (28 Nov 2026 review), and the
           skip link in the root layout targets #main. */}
-      <main
-        id="main"
-        style={{
-          minHeight: "100vh",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          background: "var(--app-bg)",
-          padding: 24,
-        }}
-      >
-        <div style={{ textAlign: "center" }}>
-          <Brand />
-          <SignIn appearance={clerkAppearance} />
-        </div>
+      <main id="main" className="auth-page">
+        <PostboxLockup color="var(--ink)" />
+        <SignIn appearance={clerkAppearance} />
       </main>
     </AuthProvider>
-  );
-}
-
-function Brand() {
-  return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 10,
-        marginBottom: 24,
-      }}
-    >
-      <PostboxLockup color="var(--ink)" />
-    </div>
   );
 }

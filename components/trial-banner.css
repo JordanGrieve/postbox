@@ -66,9 +66,9 @@
 .pbt-slot {
   position: fixed;
   inset: 0 0 auto 0;
-  /* Below the impersonation banner's 200: an operator must never lose sight of
+  /* Below the impersonation pill: an operator must never lose sight of
      whose data they are looking at because a billing notice covered it. */
-  z-index: 190;
+  z-index: var(--z-trial);
   box-sizing: border-box;
   min-height: var(--pbt-h);
 }
@@ -90,11 +90,11 @@
   min-height: var(--pbt-h);
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 8px 44px 8px 16px;
+  gap: var(--space-14);
+  padding: var(--space-8) 44px var(--space-8) var(--space-16);
   border-bottom: 1px solid var(--border);
   background: var(--surface);
-  font-size: 0.84375rem;
+  font-size: var(--fs-md);
   line-height: 1.45;
   color: var(--text-3);
 }
@@ -109,31 +109,12 @@
 
 .pbt-reassure {
   color: var(--muted-2);
-  font-size: 0.78125rem;
+  font-size: var(--fs-sm);
 }
 
-.pbt-cta {
+/* The banner's one button (components/Button.tsx) keeps its width. */
+.pbt-banner .stg-button {
   flex: none;
-  /* 44px (2.5.5): it was about 30, and since 28 Nov 2026 it is also the only
-     way out of the sending-paused banner — the mailto to Postbox. */
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--tap-min, 44px);
-  padding: 6px 14px;
-  border-radius: 9px;
-  font-size: 0.8125rem;
-  font-weight: 700;
-  /* --accent-grad, not --accent: white on the flat accent is 3.20:1 in forest
-     and 3.01:1 in slate, under AA. See the note on .pbo-go in onboarding.css. */
-  background: var(--accent-grad);
-  /* Not --accent-text: this sits ON the accent, not beside it. */
-  color: var(--on-accent);
-  white-space: nowrap;
-}
-
-.pbt-cta:hover {
-  background: var(--accent-strong);
 }
 
 /* ── tones ───────────────────────────────────────────────────── */
@@ -148,7 +129,7 @@
   background: var(--warn-bg);
   border-bottom-color: var(--warn-fg);
   color: var(--warn-fg);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 
 /* The reassurance must stay legible on the warn background, which is a pale
@@ -171,7 +152,7 @@
 .pbt-dismiss {
   position: absolute;
   top: 50%;
-  right: 10px;
+  right: var(--space-10);
   transform: translateY(-50%);
   width: 24px;
   height: 24px;
@@ -179,11 +160,11 @@
   align-items: center;
   justify-content: center;
   border: none;
-  border-radius: 7px;
+  border-radius: var(--radius-7);
   background: transparent;
   color: var(--muted-2);
-  font-size: 1.0625rem;
-  line-height: 1;
+  font-size: var(--fs-2xl);
+  line-height: var(--lh-none);
   cursor: pointer;
 }
 
@@ -200,16 +181,12 @@
   .pbt-banner {
     flex-direction: column;
     align-items: stretch;
-    gap: 8px;
-    padding: 10px 44px 12px 16px;
-  }
-
-  .pbt-cta {
-    text-align: center;
+    gap: var(--space-8);
+    padding: var(--space-10) 44px var(--space-12) var(--space-16);
   }
 
   .pbt-dismiss {
-    top: 8px;
+    top: var(--space-8);
     transform: none;
   }
 }

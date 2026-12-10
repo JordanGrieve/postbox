@@ -8,27 +8,26 @@ import { PostboxLockup, LITERAL_COLORS } from "@/components/Logo";
  * Every colour is a literal, because global-error replaces the root layout and
  * renders with no stylesheet at all; the other two share it so the three look
  * the same. They are the dark palette's values, and each clears AAA on the
- * ground it is painted on: heading 18.97:1, body 10.54:1, the button's ink
- * 18.97:1, the quiet button's ink 14.50:1.
+ * ground it is painted on: heading 18.97:1, body 10.54:1. `data-theme="dark"`
+ * below gives the buttons (components/Button.tsx) that palette too, on a page
+ * whose own theme is light.
+ *
+ * NO_STYLESHEET_BUTTON is the dark primary button written out, for
+ * global-error alone.
  */
-export const ERROR_BUTTON: CSSProperties = {
-  minHeight: 44,
-  padding: "0 20px",
-  borderRadius: 10,
-  background: "#fafafa",
-  color: "#0a0a0a",
-  fontSize: "0.84375rem",
-  fontWeight: 600,
-  border: "none",
-  cursor: "pointer",
+export const NO_STYLESHEET_BUTTON: CSSProperties = {
   display: "inline-flex",
   alignItems: "center",
-};
-
-export const ERROR_BUTTON_QUIET: CSSProperties = {
-  ...ERROR_BUTTON,
-  background: "#262626",
-  color: "#fafafa",
+  minHeight: 44,
+  padding: "6px 18px",
+  border: "1px solid transparent",
+  borderRadius: 10,
+  background: "#8fd4ac",
+  color: "#0a0a0a",
+  cursor: "pointer",
+  font: "inherit",
+  fontSize: "0.8125rem",
+  fontWeight: 700,
 };
 
 export default function ErrorShell({
@@ -44,6 +43,7 @@ export default function ErrorShell({
   return (
     <main
       id="main"
+      data-theme="dark"
       style={{
         minHeight: "100vh",
         display: "flex",

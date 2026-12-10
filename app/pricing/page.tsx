@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ButtonLink } from "@/components/Button";
 import MarketingNav from "@/components/marketing/MarketingNav";
 import MarketingFooter from "@/components/marketing/MarketingFooter";
 import JsonLd from "@/components/marketing/JsonLd";
@@ -114,19 +115,17 @@ export default function PricingPage() {
                   <span className="prc-period">per month</span>
                 </p>
 
-                <Link prefetch={false}
-                  className={
-                    plan.featured
-                      ? "home-btn home-btn--primary prc-cta"
-                      : "home-btn home-btn--quiet prc-cta"
-                  }
+                <ButtonLink
+                  variant={plan.featured ? "primary" : "secondary"}
+                  wide
+                  className="prc-start"
                   href={TRIAL_HREF}
                   // Three identical "Start free trial" buttons are three links
                   // with the same name to a screen reader; the plan says which.
                   aria-label={`${TRIAL_CTA} on ${plan.name}`}
                 >
                   {TRIAL_CTA}
-                </Link>
+                </ButtonLink>
 
                 <ul className="prc-features">
                   {plan.features.map((f) => (
@@ -277,9 +276,7 @@ export default function PricingPage() {
                 <Link prefetch={false} href="/contact">Get in touch</Link>.
               </p>
             </div>
-            <Link prefetch={false} className="home-btn home-btn--primary" href={TRIAL_HREF}>
-              {TRIAL_CTA}
-            </Link>
+            <ButtonLink href={TRIAL_HREF}>{TRIAL_CTA}</ButtonLink>
           </div>
         </section>
       </main>

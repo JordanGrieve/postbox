@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readCss } from "./css-source";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import OnboardingNext from "../components/mail/OnboardingNext";
@@ -110,20 +109,16 @@ describe("the phone's setup strip", () => {
 
   it("keeps 'Don't show this again' clear of 'See every step'", () => {
     /*
-      The dismiss button grows its hit area upward with a negative inset,
-      and "See every step" ends exactly where the dismiss's top margin
-      begins. With 6px of margin under a 7px reach, a tap on the link's
-      bottom row hid the checklist for good (review of PR 44).
+      Until 10 Dec 2026 the dismiss button grew its hit area upward with a
+      negative inset, over a margin too small for it, and a tap on the link's
+      bottom row hid the checklist for good (review of PR 44). It is a real
+      44px button now: keep a gap above it, and nothing reaching into it.
     */
-    const css = readFileSync(
-      join(process.cwd(), "components/mail/onboarding.css"),
-      "utf8",
-    );
-    const margin = css.match(/\.pbo-phone \.pbo-dismiss \{\s*margin: (\d+)px/);
-    const reach = css.match(/\.pbo-dismiss::after \{[^}]*inset: -(\d+)px/);
+    const css = readCss("components/mail/onboarding.css");
+    const margin = css.match(/\.pbo-phone \.pbo-dont-show \{\s*margin: (\d+)px/);
     expect(margin, "no margin rule for the phone's dismiss").not.toBeNull();
-    expect(reach, "no grown hit area on the dismiss").not.toBeNull();
-    expect(Number(margin![1])).toBeGreaterThan(Number(reach![1]));
+    expect(Number(margin![1])).toBeGreaterThanOrEqual(8);
+    expect(css, "the dismiss grows a hit area again").not.toMatch(/\.pbo-dont-show::(before|after)/);
   });
 
   it("has no arrows when there is one step left", () => {

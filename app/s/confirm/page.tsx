@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Button } from "@/components/Button";
 
 export const metadata: Metadata = {
   title: "Confirm your subscription",
@@ -62,11 +63,11 @@ export default async function ConfirmSubscriptionPage({
       </p>
       <form method="post" action="/api/subscribe-confirm">
         <input type="hidden" name="t" value={t} />
-        <button className="s-button" type="submit">
+        <Button className="s-go" type="submit">
           Yes, subscribe me
-        </button>
+        </Button>
       </form>
-      <p className="s-fine" style={{ marginTop: 18, marginBottom: 0 }}>
+      <p className="s-fine" style={{ marginTop: "var(--space-18)", marginBottom: 0 }}>
         Nothing happens until you press it &mdash; if you opened this by
         accident, just close the tab.
       </p>

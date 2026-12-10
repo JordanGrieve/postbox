@@ -5,7 +5,7 @@
   dashboard, so it cannot live in app/admin.css (scoped to .pba-root) and it
   cannot use the workspace palette either.
 
-  It deliberately hardcodes its colours. Every other surface in the dashboard
+  Its colours are fixed: --pill-* in globals.css, the same in both themes. Every other surface in the dashboard
   re-themes per workspace; this must look identical in all of them, because an
   operator who has learned to recognise it as "I am inside someone else's data"
   must recognise it in the next client too. A themed warning is a warning you
@@ -25,28 +25,30 @@
 
 .pbi-banner {
   position: fixed;
-  top: 10px;
-  right: 12px;
-  /* Above the trial banner's 190: an operator must never lose sight of whose
-     data they are looking at because a billing notice covered it. */
-  z-index: 200;
+  top: var(--space-10);
+  right: var(--space-12);
+  /* Above the trial banner: an operator must never lose sight of whose data
+     they are looking at because a billing notice covered it. Below the menu
+     drawer and every sheet, which cover the whole page (10 Dec 2026; the
+     order is in globals.css). */
+  z-index: var(--z-pill);
 
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-6);
   max-width: calc(100vw - 24px);
 
   box-sizing: border-box;
-  padding: 4px 4px 4px 6px;
-  border-radius: 999px;
-  border: 1px solid #f5a623;
-  background: #2b1608;
-  color: #ffe7c4;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-6);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--pill-edge);
+  background: var(--pill-bg);
+  color: var(--pill-fg);
+  box-shadow: 0 6px 18px var(--pill-shadow);
 
   font-family: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
-  font-size: 0.78125rem;
-  line-height: 1.3;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-tight);
 }
 
 /*
@@ -60,7 +62,7 @@
   follows the trial banner's real height rather than a guess at it.
 */
 .pbi-banner:has(~ .pbt-slot) {
-  top: calc(var(--pbt-h, 46px) + 8px);
+  top: calc(var(--pbt-h, 46px) + var(--space-8));
 }
 
 /* ── The collapsed pill ─────────────────────────────────────────── */
@@ -72,12 +74,12 @@
 .pbi-summary {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--space-7);
   min-width: 0;
   /* 44px for 2.5.5 — measured 117x24 on the live site, 8 Sep 2026. */
-  min-height: 44px;
-  padding: 4px 8px 4px 4px;
-  border-radius: 999px;
+  min-height: var(--tap-min, 44px);
+  padding: var(--space-4) var(--space-8) var(--space-4) var(--space-4);
+  border-radius: var(--radius-pill);
   cursor: pointer;
   /* The triangle is replaced by .pbi-chev below. */
   list-style: none;
@@ -86,10 +88,10 @@
   display: none;
 }
 .pbi-summary:hover {
-  background: rgba(245, 166, 35, 0.14);
+  background: var(--pill-wash);
 }
 .pbi-summary:focus-visible {
-  outline: 2px solid #f5a623;
+  outline: 2px solid var(--pill-edge);
   outline-offset: 1px;
 }
 
@@ -98,7 +100,7 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #f5a623;
+  background: var(--pill-edge);
 }
 
 .pbi-name {
@@ -106,8 +108,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 700;
-  color: #ffffff;
+  font-weight: var(--fw-bold);
+  color: var(--pill-strong);
 }
 
 /* A caret drawn in CSS rather than an icon import: this file is loaded inside
@@ -129,34 +131,34 @@
 
 .pbi-panel {
   position: absolute;
-  top: calc(100% + 8px);
+  top: calc(100% + var(--space-8));
   right: 0;
   width: min(340px, calc(100vw - 24px));
   box-sizing: border-box;
-  padding: 12px 14px;
-  border-radius: 14px;
-  border: 1px solid #f5a623;
-  background: #2b1608;
+  padding: var(--space-12) var(--space-14);
+  border-radius: var(--radius-14);
+  border: 1px solid var(--pill-edge);
+  background: var(--pill-bg);
   /* No halo; its amber border sets it apart (17 Nov 2026). */
   box-shadow: none;
 }
 
 .pbi-panel-lead {
   margin: 0;
-  font-weight: 700;
-  font-size: 0.78125rem;
-  line-height: 1.5; /* 1.4.8 */
+  font-weight: var(--fw-bold);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal); /* 1.4.8 */
 }
 
 .pbi-panel-lead b {
-  color: #ffffff;
+  color: var(--pill-strong);
 }
 
 .pbi-meta {
-  margin: 8px 0 0;
-  color: #d9b98d;
-  font-size: 0.71875rem;
-  line-height: 1.5;
+  margin: var(--space-8) 0 0;
+  color: var(--pill-muted);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-normal);
   /* Wraps freely: the panel floats, so nothing below it has to pay for the
      height. This is the wrap that used to overflow the old fixed bar. */
   overflow-wrap: anywhere;
@@ -169,22 +171,22 @@
   cursor: pointer;
   /* 44px for 2.5.5 — it is the control that ends an impersonation, and it
      measured 53x26 live. */
-  min-height: 44px;
-  padding: 5px 14px;
+  min-height: var(--tap-min, 44px);
+  padding: var(--space-5) var(--space-14);
   border: 0;
-  border-radius: 999px;
-  background: #f5a623;
-  color: #2b1608;
+  border-radius: var(--radius-pill);
+  background: var(--pill-edge);
+  color: var(--pill-bg);
   font: inherit;
-  font-weight: 700;
-  font-size: 0.75rem;
+  font-weight: var(--fw-bold);
+  font-size: var(--fs-xs);
   white-space: nowrap;
 }
 .pbi-stop:hover {
-  background: #ffbe4d;
+  background: var(--pill-edge-hover);
 }
 .pbi-stop:focus-visible {
-  outline: 2px solid #ffe7c4;
+  outline: 2px solid var(--pill-fg);
   outline-offset: 2px;
 }
 
@@ -207,47 +209,47 @@
   ground behind it is what keeps it reading as a fault.
 */
 .pbi-banner[data-unlogged="true"] {
-  background: #4a0f16;
-  border-color: #ff94a8;
-  color: #ffd8de;
+  background: var(--pill-alarm-bg);
+  border-color: var(--pill-alarm-edge);
+  color: var(--pill-alarm-fg);
 }
 .pbi-banner[data-unlogged="true"] .pbi-stripe {
-  background: #ff94a8;
+  background: var(--pill-alarm-edge);
 }
 .pbi-banner[data-unlogged="true"] .pbi-summary:hover {
-  background: rgba(255, 148, 168, 0.16);
+  background: var(--pill-alarm-wash);
 }
 .pbi-banner[data-unlogged="true"] .pbi-panel {
-  background: #4a0f16;
-  border-color: #ff94a8;
+  background: var(--pill-alarm-bg);
+  border-color: var(--pill-alarm-edge);
 }
 .pbi-banner[data-unlogged="true"] .pbi-meta {
-  color: #f0a9b5;
+  color: var(--pill-alarm-muted);
 }
 .pbi-banner[data-unlogged="true"] .pbi-stop {
-  background: #ff94a8;
-  color: #4a0f16;
+  background: var(--pill-alarm-edge);
+  color: var(--pill-alarm-bg);
 }
 .pbi-banner[data-unlogged="true"] .pbi-stop:hover {
-  background: #ffadbc;
+  background: var(--pill-alarm-edge-hover);
 }
 
 .pbi-alarm {
   flex: none;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: #ff94a8;
-  color: #4a0f16;
-  font-size: 0.6875rem;
-  font-weight: 800;
+  padding: 1px var(--space-7);
+  border-radius: var(--radius-pill);
+  background: var(--pill-alarm-edge);
+  color: var(--pill-alarm-bg);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-heavy);
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
 
 @media (max-width: 640px) {
   .pbi-banner {
-    top: 8px;
-    right: 8px;
+    top: var(--space-8);
+    right: var(--space-8);
     max-width: calc(100vw - 16px);
   }
 

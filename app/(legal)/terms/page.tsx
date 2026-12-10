@@ -13,7 +13,7 @@ export const metadata: Metadata = pageMetadata({
 export default function TermsPage() {
   return (
     <article>
-      <h1 style={{ fontSize: "1.625rem", fontWeight: 800, margin: "0 0 4px" }}>
+      <h1 style={{ fontSize: "var(--fs-7xl)", fontWeight: "var(--fw-heavy)", margin: "0 0 var(--space-4)" }}>
         Terms of Service
       </h1>
       <p style={{ color: "var(--muted)", marginTop: 0 }}>
@@ -207,7 +207,7 @@ export default function TermsPage() {
 }
 
 const h2: React.CSSProperties = {
-  fontSize: "1.0625rem",
-  fontWeight: 700,
-  margin: "26px 0 6px",
+  fontSize: "var(--fs-2xl)",
+  fontWeight: "var(--fw-bold)",
+  margin: "var(--space-26) 0 var(--space-6)",
 };

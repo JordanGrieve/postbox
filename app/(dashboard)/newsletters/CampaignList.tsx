@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Button, ButtonLink } from "@/components/Button";
 import { STATUS_LABELS, type CampaignRowDTO } from "./composer-model";
 
 /** A navigation parked behind the unsaved-changes question. */
@@ -36,9 +37,9 @@ export default function CampaignList({
     <aside className="nl-rail" aria-label="Campaigns">
       <div className="nl-rail-head">
         <h1 className="nl-rail-title">Newsletters</h1>
-        <button type="button" className="nl-new" onClick={onNew}>
+        <Button variant="secondary" onClick={onNew}>
           New
-        </button>
+        </Button>
       </div>
 
       {pendingNav !== null && (
@@ -57,21 +58,12 @@ export default function CampaignList({
               : "Opening another one throws them away."}
           </p>
           <div className="nl-confirm-acts">
-            <button
-              type="button"
-              className="stg-button stg-button--secondary"
-              autoFocus
-              onClick={onKeepEditing}
-            >
+            <Button variant="secondary" autoFocus onClick={onKeepEditing}>
               Keep editing
-            </button>
-            <button
-              type="button"
-              className="stg-button stg-button--danger"
-              onClick={onDiscardAndGo}
-            >
+            </Button>
+            <Button tone="danger" onClick={onDiscardAndGo}>
               Discard changes
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -151,9 +143,9 @@ export default function CampaignList({
       )}
 
       {/* A back catalogue from the tool used before (lib/newsletter-import.ts). */}
-      <Link prefetch={false} href="/newsletters/import/issues" className="nl-import-link">
+      <ButtonLink href="/newsletters/import/issues" variant="secondary">
         Import past newsletters
-      </Link>
+      </ButtonLink>
     </aside>
   );
 }

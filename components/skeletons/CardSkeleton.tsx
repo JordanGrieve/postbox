@@ -22,53 +22,50 @@ import "../../app/skeleton.css";
  * padding and radius. Passing the prefix means each placeholder inherits the
  * real card it stands in for, rather than this file re-declaring a box that
  * would drift from both.
+ *
+ * ── AND SO ARE THE WORDS (10 Dec 2026) ──
+ * It drew a number of one-line bars, so a paragraph that takes three lines on
+ * a phone was drawn as one and the card grew by as much as 146px when the
+ * page arrived. These pages say the same thing to everybody, so the bars are
+ * now their own sentences, painted over, and wrap where they do.
  */
 export default function CardSkeleton({
   prefix,
-  lines = 2,
-  button = false,
+  title,
+  paragraphs,
+  button,
+  fine,
   label,
 }: {
   /** "s" for the subscribe pages, "u" for unsubscribe. */
   prefix: "s" | "u";
-  /** Body lines under the heading. */
-  lines?: number;
-  /** Whether the real page has a button to stand in for. */
-  button?: boolean;
+  title: string;
+  paragraphs: readonly string[];
+  /** The button's words, when the page has one. */
+  button?: string;
+  /** The small print the card ends on. */
+  fine: string;
   /** What a screen reader is told is loading. */
   label: string;
 }) {
-  // Descending widths so the block reads as a paragraph rather than a stack of
-  // identical bars. No relation to the real text, which is the point: nothing
-  // here should be mistaken for content that has arrived.
-  const widths = ["94%", "88%", "72%", "80%", "61%"];
-
   return (
     <div className={`${prefix}-card pbk`} role="status" aria-busy="true" aria-label={label}>
+      {/* The real h1 and p, which the card styles by tag. Hidden, so they are
+          no heading to anybody. */}
       <div aria-hidden>
-        <div className="pbk-text" style={{ width: "68%", height: 26 }}>
-          &nbsp;
-        </div>
-        {Array.from({ length: lines }, (_, i) => (
-          <div
-            key={i}
-            className="pbk-text"
-            style={{ width: widths[i % widths.length], marginTop: i === 0 ? 16 : 8 }}
-          >
-            &nbsp;
-          </div>
+        <h1 className="pbk-text pbk-words">{title}</h1>
+        {paragraphs.map((words) => (
+          <p className="pbk-text pbk-words" key={words}>
+            {words}
+          </p>
         ))}
-        {button && (
-          // &nbsp; for the line box: an empty div carrying the button class
-          // collapses to its padding and the placeholder would be shorter than
-          // the page it precedes, which is a jump exactly as content arrives.
-          <div className={`${prefix}-button pbk-fill`} style={{ marginTop: 20 }}>
-            &nbsp;
-          </div>
-        )}
-        <div className={`${prefix}-fine pbk-text`} style={{ width: "84%", marginTop: 18 }}>
-          &nbsp;
-        </div>
+        {button && <div className={`stg-button ${prefix}-go pbk-fill`}>{button}</div>}
+        <p
+          className={`${prefix}-fine pbk-text pbk-words`}
+          style={{ marginTop: button ? 18 : undefined, marginBottom: 0 }}
+        >
+          {fine}
+        </p>
       </div>
     </div>
   );

@@ -1,4 +1,5 @@
 import CentredSkeleton from "@/components/skeletons/CentredSkeleton";
+import "../../auth.css";
 
 /**
  * Sign up.
@@ -7,5 +8,5 @@ import CentredSkeleton from "@/components/skeletons/CentredSkeleton";
  * it is not the form, which Clerk draws (with its own loading state).
  */
 export default function Loading() {
-  return <CentredSkeleton label="Loading sign up" height={380} />;
+  return <CentredSkeleton label="Loading sign up" />;
 }

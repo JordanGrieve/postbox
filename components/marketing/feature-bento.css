@@ -6,18 +6,18 @@
 
 .pbento {
   list-style: none;
-  margin: 32px 0 0;
+  margin: var(--space-32) 0 0;
   padding: 0;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 16px;
+  gap: var(--space-16);
 }
 
 .pbento-cell {
   display: flex;
   flex-direction: column;
-  padding: 22px 22px 0;
-  border-radius: 18px;
+  padding: var(--space-22) var(--space-22) 0;
+  border-radius: var(--radius-18);
   background: var(--surface);
   border: 1px solid var(--border-soft);
   /* The fragment at the bottom of each cell runs to the edge and is clipped,
@@ -51,16 +51,16 @@
 }
 
 .pbento-title {
-  margin: 0 0 8px;
-  font-size: 1.0625rem;
+  margin: 0 0 var(--space-8);
+  font-size: var(--fs-2xl);
   line-height: 1.25;
   letter-spacing: -0.01em;
   color: var(--text);
 }
 .pbento-body {
   margin: 0;
-  font-size: 0.90625rem;
-  line-height: 1.6;
+  font-size: var(--fs-lg);
+  line-height: var(--lh-relaxed);
   color: var(--text-2);
   /*
     The widest prose in the product: 136 characters in the full-width bento
@@ -75,7 +75,7 @@
 }
 .pbento-body em {
   font-style: normal;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   color: var(--text);
 }
 
@@ -86,17 +86,17 @@
  */
 .pbento-art {
   margin-top: auto;
-  padding: 18px 0 22px;
+  padding: var(--space-18) 0 var(--space-22);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-8);
   align-items: flex-start;
 }
 .pbento-art--row {
   flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
-  gap: 7px;
+  gap: var(--space-7);
 }
 /* The wide cell has room for the two chips side by side at desktop width. */
 .pbento-art--hours {
@@ -106,10 +106,10 @@
 }
 
 .pbento-chip {
-  padding: 8px 12px;
-  border-radius: 10px;
-  font-size: 0.8125rem;
-  font-weight: 600;
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-10);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
   border: 1px solid var(--border-soft);
   background: var(--surface-3);
   color: var(--text-2);
@@ -124,10 +124,10 @@
 }
 
 .pbento-tag {
-  padding: 5px 11px;
-  border-radius: 999px;
-  font-size: 0.78125rem;
-  font-weight: 700;
+  padding: var(--space-5) var(--space-11);
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
   background: var(--accent-soft);
   color: var(--accent-text);
 }
@@ -135,21 +135,21 @@
 .pbento-mini {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 5px 14px;
+  gap: var(--space-5) var(--space-14);
   width: 100%;
-  padding: 12px 14px;
-  border-radius: 12px;
+  padding: var(--space-12) var(--space-14);
+  border-radius: var(--radius-12);
   background: var(--surface-3);
   border: 1px solid var(--border-soft);
-  font-size: 0.78125rem;
+  font-size: var(--fs-sm);
 }
 .pbento-mini-k {
   color: var(--muted);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .pbento-mini-v {
   color: var(--text);
-  font-weight: 700;
+  font-weight: var(--fw-bold);
 }
 
 .pbento-face {
@@ -158,8 +158,8 @@
   border-radius: 50%;
   display: grid;
   place-items: center;
-  font-size: 0.78125rem;
-  font-weight: 700;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
   color: var(--on-accent);
   background: var(--accent-grad);
   /* Overlapped, as an avatar stack reads. The ring is the cell's own surface,
@@ -191,13 +191,13 @@
 @media (max-width: 620px) {
   .pbento {
     grid-template-columns: 1fr;
-    gap: 12px;
+    gap: var(--space-12);
   }
   .pbento-cell--wide,
   .pbento-cell--full {
     grid-column: span 1;
   }
   .pbento-cell {
-    padding: 18px 18px 0;
+    padding: var(--space-18) var(--space-18) 0;
   }
 }

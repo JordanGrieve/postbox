@@ -12,6 +12,7 @@ import {
 } from "./actions";
 import { listTeam } from "./queries";
 import InviteMember from "./InviteMember";
+import { Button } from "@/components/Button";
 import ConfirmButton from "@/components/ConfirmButton";
 import { InfoRow, RowGroup, RowLink } from "../rows";
 
@@ -139,13 +140,13 @@ export default async function TeamSettingsPage({
                   {m.pending && (
                     <form action={resendTeammateInviteAction}>
                       <input type="hidden" name="agentId" value={m.id} />
-                      <button
-                        className="stg-button stg-button--secondary"
+                      <Button
+                        variant="secondary"
                         type="submit"
                         aria-label={`Resend invite to ${m.email}`}
                       >
                         Resend invite
-                      </button>
+                      </Button>
                     </form>
                   )}
                   {/*
@@ -174,7 +175,7 @@ export default async function TeamSettingsPage({
                     <ConfirmButton
                       label="Remove"
                       ariaLabel={`Remove ${m.email}`}
-                      buttonClassName="stg-remove"
+                      variant="tertiary"
                       title={`Remove ${m.email}?`}
                       confirmText="Remove"
                       closeLabel="Close remove teammate"

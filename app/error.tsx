@@ -1,9 +1,9 @@
 "use client";
 
 import * as Sentry from "@sentry/nextjs";
-import Link from "next/link";
 import { useEffect } from "react";
-import ErrorShell, { ERROR_BUTTON, ERROR_BUTTON_QUIET } from "@/components/ErrorShell";
+import { Button, ButtonLink } from "@/components/Button";
+import ErrorShell from "@/components/ErrorShell";
 
 /**
  * Branded error boundary — without this, a server hiccup shows clients
@@ -35,12 +35,10 @@ export default function ErrorPage({
         </>
       }
     >
-      <button type="button" onClick={() => reset()} style={ERROR_BUTTON}>
-        Try again
-      </button>
-      <Link prefetch={false} href="/" style={ERROR_BUTTON_QUIET}>
+      <Button onClick={() => reset()}>Try again</Button>
+      <ButtonLink href="/" variant="secondary">
         Go to the homepage
-      </Link>
+      </ButtonLink>
     </ErrorShell>
   );
 }

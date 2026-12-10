@@ -20,10 +20,19 @@ import { renderToStaticMarkup } from "react-dom/server";
 // vi.mock is hoisted above every const in the file, so the stand-ins have to
 // be created inside vi.hoisted() or the factory below closes over a binding
 // that does not exist yet.
-const { listSubscriberPage, statusCounts, listCampaigns, outboundStatus } = vi.hoisted(() => ({
+const {
+  listSubscriberPage,
+  statusCounts,
+  listCampaignRows,
+  lastCampaignSentAt,
+  welcomeEmailEnabled,
+  outboundStatus,
+} = vi.hoisted(() => ({
   listSubscriberPage: vi.fn(),
   statusCounts: vi.fn(),
-  listCampaigns: vi.fn(async () => [] as CampaignSummary[]),
+  listCampaignRows: vi.fn(async () => [] as CampaignRow[]),
+  lastCampaignSentAt: vi.fn(async () => null as Date | null),
+  welcomeEmailEnabled: vi.fn(async () => true),
   outboundStatus: vi.fn(),
 }));
 
@@ -40,6 +49,9 @@ vi.mock("@/lib/viewer", () => ({
 }));
 
 vi.mock("next/navigation", () => ({
+  // OverviewTabs pushes from a tap; nothing is tapped here.
+  useRouter: () => ({ push: () => {} }),
+  useSearchParams: () => new URLSearchParams(),
   redirect: (to: string) => {
     // A redirect here would mean the fixture said "no workspace", which is not
     // the state under test. Throwing beats silently rendering nothing.
@@ -64,16 +76,14 @@ vi.mock("../app/(dashboard)/subscribers/queries", async () => {
 // under test is the Newsletter overview, which also reads the campaigns and
 // the welcome email. Both are stood in; the Newsletters tab gets fixtures
 // below so its rows can be swept too.
-vi.mock("@/lib/campaign-send", () => ({ listCampaigns }));
-vi.mock("@/lib/welcome-store", async () => ({
-  DEFAULT_WELCOME: (await vi.importActual<typeof import("@/lib/welcome-store")>("@/lib/welcome-store"))
-    .DEFAULT_WELCOME,
-  getWelcomeEmail: async () => null,
-}));
+vi.mock("@/lib/campaign-send", () => ({ listCampaignRows, lastCampaignSentAt }));
+vi.mock("@/lib/welcome-store", () => ({ welcomeEmailEnabled }));
 
+import { prerenderToNodeStream } from "react-dom/static";
 import { writeFileSync, mkdirSync, copyFileSync } from "node:fs";
 import { join } from "node:path";
 import NewslettersPage from "../app/(dashboard)/newsletters/page";
+import NewslettersLoading from "../app/(dashboard)/newsletters/loading";
 import SubscribersRedirect from "../app/(dashboard)/subscribers/page";
 import ImportSubscribersPage from "../app/(dashboard)/newsletters/import/page";
 import ImportFlow from "../app/(dashboard)/newsletters/import/ImportFlow";
@@ -82,29 +92,16 @@ import ImportIssuesPage from "../app/(dashboard)/newsletters/import/issues/page"
 import IssuesImportFlow from "../app/(dashboard)/newsletters/import/issues/IssuesImportFlow";
 import ImportIssuesLoading from "../app/(dashboard)/newsletters/import/issues/loading";
 import type { SubscriberRow, StatusCounts } from "../app/(dashboard)/subscribers/queries";
-import type { CampaignSummary } from "@/lib/campaign-send";
+import type { CampaignRow } from "@/lib/campaign-send";
 import type { ImportPreview, ImportResult } from "@/lib/subscriber-import";
 
 const campaign = (
   id: number,
   name: string,
-  status: CampaignSummary["status"],
+  status: CampaignRow["status"],
   sentAt: Date | null,
   recipientCount = 0,
-) =>
-  ({
-    id,
-    name,
-    subject: name,
-    status,
-    listId: 1,
-    listName: "Newsletter",
-    recipientCount,
-    scheduledAt: null,
-    sentAt,
-    createdAt: new Date(Date.UTC(2026, 10, 1)),
-    updatedAt: new Date(Date.UTC(2026, 10, 1)),
-  }) satisfies CampaignSummary;
+) => ({ id, name, status, recipientCount, sentAt }) satisfies CampaignRow;
 
 const campaigns = [
   campaign(4, "Christmas opening hours and a very long name that has to wrap somewhere", "draft", null),
@@ -173,22 +170,36 @@ beforeEach(() => {
   outboundStatus.mockResolvedValue(welcomeSends);
 });
 
+/**
+ * The finished page. renderToStaticMarkup stops at a Suspense boundary and
+ * draws its skeleton; this waits for the rows. The comments React marks
+ * boundaries with are dropped, so an assertion reads what a person sees.
+ */
+async function settled(el: React.ReactElement): Promise<string> {
+  const { prelude } = await prerenderToNodeStream(el, { progressiveChunkSize: 1e9 });
+  let html = "";
+  for await (const chunk of prelude) html += chunk;
+  return html.replace(/<!--.*?-->/g, "");
+}
+
+async function overview(params: { tab?: string; status?: string; page?: string }) {
+  return settled(await NewslettersPage({ searchParams: Promise.resolve(params) }));
+}
+
 async function render(
   params: { status?: string; page?: string },
   data: { rows: SubscriberRow[]; hasMore: boolean },
 ) {
   listSubscriberPage.mockResolvedValue(data);
   statusCounts.mockResolvedValue(counts);
-  const el = await NewslettersPage({
-    searchParams: Promise.resolve({ tab: "people", ...params }),
-  });
-  return renderToStaticMarkup(el);
+  return overview({ tab: "people", ...params });
 }
 
 async function renderNewsletters() {
   statusCounts.mockResolvedValue(counts);
-  listCampaigns.mockResolvedValue(campaigns);
-  return renderToStaticMarkup(await NewslettersPage({ searchParams: Promise.resolve({}) }));
+  listCampaignRows.mockResolvedValue(campaigns);
+  lastCampaignSentAt.mockResolvedValue(new Date(Date.UTC(2026, 10, 3)));
+  return overview({});
 }
 
 const OUT = process.env.SUBSCRIBERS_HARNESS_OUT;
@@ -207,7 +218,10 @@ function page(title: string, body: string) {
 <link rel="stylesheet" href="./products-hero-editor.css">
 <link rel="stylesheet" href="./newsletter.css">
 <link rel="stylesheet" href="./skeleton.css">
-</head><body><div class="pb-shell pbm"><div class="pbm-page pb-scroll">${body}</div></div>
+</head><body><div class="pb-shell pbm">${
+    // The overview brings its own .pbm-page; a second one doubles the column.
+    body.startsWith('<div class="pbm-page') ? body : `<div class="pbm-page pb-scroll">${body}</div>`
+  }</div>
 <script src="./audit.js"></script></body></html>`;
 }
 
@@ -230,10 +244,43 @@ describe("the subscribers screen renders", () => {
     expect(html).toContain("Sent 12 Oct 2025 to 1 person");
     expect(html).toContain("Not sent yet");
     expect(html).toContain('href="/newsletters/write?id=4"');
-    // The tile reads the NEWEST sent one, not the first in the list.
     expect(html).toMatch(/Last newsletter<\/p><p class="nl-ov-tile-value">3 Nov</);
     expect(html).not.toContain("psb-list");
     expect(listSubscriberPage).not.toHaveBeenCalled();
+  });
+
+  it("the People tab reads no newsletters, no welcome email and no sending gate", async () => {
+    for (const read of [listCampaignRows, welcomeEmailEnabled, outboundStatus]) read.mockClear();
+    await render({}, { rows, hasMore: false });
+    expect(listSubscriberPage).toHaveBeenCalledWith(3, null, 1);
+    expect(listCampaignRows).not.toHaveBeenCalled();
+    expect(welcomeEmailEnabled).not.toHaveBeenCalled();
+    expect(outboundStatus).not.toHaveBeenCalled();
+  });
+
+  it("the rows are asked for beside the tiles' counts, not after them", async () => {
+    // Counts that never answer: the rows' read must have started anyway.
+    for (const [params, read] of [
+      [{ tab: "people" }, listSubscriberPage],
+      [{}, listCampaignRows],
+    ] as const) {
+      statusCounts.mockReturnValueOnce(new Promise(() => {}));
+      read.mockClear();
+      void NewslettersPage({ searchParams: Promise.resolve(params) });
+      await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    }
+  });
+
+  it("the head, tiles and tabs are drawn while the rows are still coming", async () => {
+    statusCounts.mockResolvedValue(counts);
+    listSubscriberPage.mockReturnValueOnce(new Promise(() => {}));
+    const el = await NewslettersPage({ searchParams: Promise.resolve({ tab: "people" }) });
+    // Stops at the Suspense boundary, which is the point.
+    const html = renderToStaticMarkup(el);
+    expect(html).toContain("People signed up");
+    expect(html).toContain(">Newsletter</h1>");
+    expect(html).toMatch(/aria-busy="true"><section class="nl-people"/);
+    expect(html).not.toContain("Nobody is on your list yet");
   });
 
   it("says the welcome is sent automatically only while it would be", async () => {
@@ -277,9 +324,7 @@ describe("the subscribers screen renders", () => {
     listSubscriberPage.mockResolvedValue({ rows: [], hasMore: false } satisfies Awaited<
       ReturnType<typeof import("../app/(dashboard)/subscribers/queries").listSubscriberPage>
     >);
-    const empty = renderToStaticMarkup(
-      await NewslettersPage({ searchParams: Promise.resolve({ tab: "people" }) }),
-    );
+    const empty = await overview({ tab: "people" });
     expect(empty).toContain("Nobody is on your list yet");
     expect(empty).toContain("import the list you already have");
     expect(empty).not.toContain("Nobody is added by hand");
@@ -328,9 +373,31 @@ describe("the subscribers screen renders", () => {
       "utf8",
     );
     writeFileSync(join(OUT, "newsletters.html"), page("newsletters", await renderNewsletters()), "utf8");
+    // The skeletons, to lay over the pages above: the route's own, and each
+    // tab's rows as the boundary draws them.
+    writeFileSync(
+      join(OUT, "newsletters-loading.html"),
+      page("newsletters-loading", await settled(<NewslettersLoading />)),
+      "utf8",
+    );
+    for (const [file, params] of [
+      ["people-streaming.html", { tab: "people" }],
+      ["newsletters-streaming.html", {}],
+    ] as const) {
+      listSubscriberPage.mockReturnValueOnce(new Promise(() => {}));
+      listCampaignRows.mockReturnValueOnce(new Promise(() => {}));
+      const el = await NewslettersPage({ searchParams: Promise.resolve(params) });
+      writeFileSync(join(OUT, file), page(file, renderToStaticMarkup(el)), "utf8");
+      listSubscriberPage.mockReset();
+      listCampaignRows.mockReset();
+    }
+    statusCounts.mockResolvedValue({ all: 0, subscribed: 0, unsubscribed: 0, bounced: 0, complained: 0 } satisfies StatusCounts);
+    listSubscriberPage.mockResolvedValue({ rows: [], hasMore: false } satisfies Awaited<
+      ReturnType<typeof import("../app/(dashboard)/subscribers/queries").listSubscriberPage>
+    >);
     writeFileSync(
       join(OUT, "subscribers-empty.html"),
-      page("subscribers-empty", await render({}, { rows: [], hasMore: false })),
+      page("subscribers-empty", await overview({ tab: "people" })),
       "utf8",
     );
   });
@@ -462,7 +529,13 @@ describe("the import screen renders", () => {
         '<link rel="stylesheet" href="./newsletter.css">',
         '<link rel="stylesheet" href="./newsletter.css">\n<link rel="stylesheet" href="./settings.css">',
       );
-    writeFileSync(join(OUT, "import.html"), withSettings("import", importScreen(<ImportFlow />)), "utf8");
+    // The whole route, way back and subtitle included: its skeleton is
+    // measured against it (tests/skeletons-browser.test.tsx).
+    writeFileSync(
+      join(OUT, "import.html"),
+      withSettings("import", renderToStaticMarkup(await ImportSubscribersPage())),
+      "utf8",
+    );
     writeFileSync(
       join(OUT, "import-preview.html"),
       withSettings("import-preview", importScreen(<ImportFlow initial={{ preview: importPreview, source: "mailchimp" }} />)),
@@ -536,11 +609,11 @@ describe("the past-newsletters import renders", () => {
 
   it("an imported issue on the overview: when it went, not 'to 0 people'", async () => {
     statusCounts.mockResolvedValue(counts);
-    listCampaigns.mockResolvedValue([
+    listCampaignRows.mockResolvedValue([
       campaign(9, "Spring loaves", "imported", new Date(Date.UTC(2024, 2, 14))),
       ...campaigns,
     ]);
-    const html = renderToStaticMarkup(await NewslettersPage({ searchParams: Promise.resolve({}) }));
+    const html = await overview({});
     expect(html).toContain("Sent 14 Mar 2024, before Postbox");
     expect(html).not.toMatch(/Sent 14 Mar 2024 to 0/);
     expect(html).toContain(">Imported</span>");
@@ -568,7 +641,7 @@ describe("the past-newsletters import renders", () => {
         '<link rel="stylesheet" href="./newsletter.css">',
         '<link rel="stylesheet" href="./newsletter.css">\n<link rel="stylesheet" href="./settings.css">',
       );
-    writeFileSync(join(OUT, "issues.html"), withSettings("issues", issuesScreen(<IssuesImportFlow />)), "utf8");
+    writeFileSync(join(OUT, "issues.html"), withSettings("issues", renderToStaticMarkup(await ImportIssuesPage())), "utf8");
     writeFileSync(join(OUT, "issues-done.html"), withSettings("issues-done", issuesScreen(<IssuesImportFlow initial={doneRun} />)), "utf8");
     writeFileSync(
       join(OUT, "issues-stopped.html"),

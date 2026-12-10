@@ -4,32 +4,33 @@ import "../../../skeleton.css";
 /**
  * /subscribers/[id].
  *
- * Deliberately shows NO banner-shaped block. The detail page's first element is
- * the consent verdict, in red, amber or green, and a coloured placeholder in
- * its position would flash a verdict this page does not yet know — on the one
- * screen in the product where a wrong-coloured box is a claim about the law.
- * The status chip is drawn, but as a neutral fill with no data-status, for the
- * same reason.
+ * ── THE VERDICT'S BOX, AND NOT THE VERDICT ──
+ * The page's first block after the person is the consent verdict, in red,
+ * amber or green. Until 10 Dec 2026 nothing stood in for it, on the argument
+ * that a coloured placeholder would flash a verdict this page does not know
+ * yet, on the one screen where a wrong-coloured box is a claim about the law.
+ * But its absence put every card below it 120px too high. So its box is drawn
+ * with no data-tone, which is the only thing that colours it: the same grey
+ * as every other bar. The status chip is neutral for the same reason.
  *
  * Below that, the three cards every subscriber has, as the page draws them:
  * Consent evidence (a note, then four facts), Subscription (four facts, no
  * note) and Lists (a row of list chips). The Suppressed card only appears for
- * a suppressed address and is left out. (Until 21 Nov 2026 this drew two
- * cards, both with notes.)
+ * a suppressed address and is left out.
  *
  * Everything follows the usual rule: real .psb-* classes, fills painted over
  * them by skeleton.css, no geometry restated.
  */
-function Facts({ rows }: { rows: number }) {
+function Facts({ rows }: { rows: readonly (readonly [key: string, value: string])[] }) {
   return (
     <dl className="psb-facts">
-      {Array.from({ length: rows }, (_, i) => (
-        <div style={{ display: "contents" }} key={i}>
-          <dt className="psb-fact-k pbk-text" style={{ width: 96 }}>
-            &nbsp;
+      {rows.map(([key, value]) => (
+        <div style={{ display: "contents" }} key={key}>
+          <dt className="psb-fact-k">
+            <span className="pbk-text pbk-words">{key}</span>
           </dt>
-          <dd className="psb-fact-v pbk-text" style={{ width: 180 + i * 22, maxWidth: "100%" }}>
-            &nbsp;
+          <dd className="psb-fact-v">
+            <span className="pbk-text pbk-words">{value}</span>
           </dd>
         </div>
       ))}
@@ -42,52 +43,58 @@ export default function SubscriberDetailLoading() {
     <div className="pbm-page pb-scroll">
       <div className="psb-wrap pbk" role="status" aria-busy="true" aria-label="Loading subscriber">
         <div className="psb-col" aria-hidden>
-          <span className="psb-back pbk-text" style={{ width: 118 }}>
-            &nbsp;
-          </span>
+          <span className="stg-button stg-button--secondary psb-to-people pbk-fill">← People</span>
 
           <header className="psb-identity">
             <span className="psb-avatar pbk-fill" />
             <span className="psb-identity-text">
-              <span className="psb-identity-email pbk-text" style={{ width: 244 }}>
+              <span className="psb-identity-email pbk-text" style={{ width: 244, maxWidth: "100%" }}>
                 &nbsp;
               </span>
               <span className="psb-identity-name pbk-text" style={{ width: 132 }}>
                 &nbsp;
               </span>
             </span>
-            <span className="psb-chip pbk-fill" style={{ width: 84 }}>
-              &nbsp;
-            </span>
+            <span className="psb-chip pbk-fill">Subscribed</span>
           </header>
 
+          <div className="psb-banner pbk-fill">
+            <p className="psb-banner-title">Consent on record</p>
+            <p className="psb-banner-body">Method, timestamp and source are all present for this address.</p>
+          </div>
+
           <section className="psb-card">
-            <div className="psb-card-title pbk-text" style={{ width: 152 }}>
-              &nbsp;
+            <div className="psb-card-title pbk-text pbk-words">Consent evidence</div>
+            <div className="psb-card-note pbk-text pbk-words">
+              Captured once, at opt-in, and never rewritten. This is separate from the subscription dates below: those
+              say since when they have been on the list, these say what you can show someone who asks.
             </div>
-            <div className="psb-card-note pbk-text" style={{ width: 300, maxWidth: "100%" }}>
-              &nbsp;
-            </div>
-            <Facts rows={4} />
+            <Facts
+              rows={[
+                ["Method", "Signup form"],
+                ["Consented at", "2026-09-03 11:20:00 UTC"],
+                ["Source", "https://your-business.co.uk"],
+                ["IP address", "203.0.113.24"],
+              ]}
+            />
           </section>
 
           <section className="psb-card">
-            <div className="psb-card-title pbk-text" style={{ width: 112 }}>
-              &nbsp;
-            </div>
-            <Facts rows={4} />
+            <div className="psb-card-title pbk-text pbk-words">Subscription</div>
+            <Facts
+              rows={[
+                ["Status", "Subscribed"],
+                ["Source", "Website form"],
+                ["Subscribed", "2026-09-03 11:20:00 UTC"],
+                ["First seen", "2026-09-03 11:20:00 UTC"],
+              ]}
+            />
           </section>
 
           <section className="psb-card">
-            <div className="psb-card-title pbk-text" style={{ width: 56 }}>
-              &nbsp;
-            </div>
+            <div className="psb-card-title pbk-text pbk-words">Lists</div>
             <div className="psb-chips">
-              {[96, 128].map((w, i) => (
-                <span className="psb-listchip pbk-fill" style={{ width: w }} key={i}>
-                  &nbsp;
-                </span>
-              ))}
+              <span className="psb-listchip pbk-fill">Newsletter</span>
             </div>
           </section>
         </div>

@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { Button } from "./Button";
 import LiveRegion from "./LiveRegion";
 import ConfirmButton from "./ConfirmButton";
 import "./draft-conflict.css";
@@ -89,9 +90,7 @@ export default function DraftConflict({
       {open && (
         <div className="pb-draft-conflict-actions">
           {onKeepLocal && (
-            <button type="button" className="stg-button" onClick={onKeepLocal}>
-              {keepLocalLabel}
-            </button>
+            <Button onClick={onKeepLocal}>{keepLocalLabel}</Button>
           )}
           <ConfirmButton
             label={keepServerLabel}

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { ButtonLink } from "@/components/Button";
 import CopyButton from "@/components/CopyButton";
 import type { OnboardingProgress } from "@/lib/onboarding";
 import "./onboarding.css";
@@ -16,7 +16,6 @@ export function StepAddress({ value }: { value: string }) {
         value={value}
         label="Copy"
         ariaLabel="Copy your Postbox address"
-        className="pb-copy pbo-copy"
       />
     </span>
   );
@@ -126,15 +125,15 @@ export default function OnboardingChecklist({
             </span>
 
             {!step.done && (
-              <Link prefetch={false}
-                className="pbo-go"
+              <ButtonLink
+                className="pbo-do"
                 href={step.href}
                 /* 2.4.9: four "Do it" links to four places read identically in
                    a links list. The step's own title is the purpose. */
                 aria-label={`Do it: ${step.title}`}
               >
                 Do it
-              </Link>
+              </ButtonLink>
             )}
           </li>
         ))}

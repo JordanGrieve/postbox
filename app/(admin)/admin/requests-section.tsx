@@ -1,3 +1,4 @@
+import { Button } from "@/components/Button";
 import type { AccessRequest } from "@/db/schema";
 import { MAX_BUSINESS_NAME } from "@/lib/access-requests";
 import { formatDateTime } from "@/lib/utc-time";
@@ -61,19 +62,18 @@ export function RequestsSection({ requests }: { requests: AccessRequest[] }) {
               aria-label={`Workspace name for ${r.email}`}
               className="pba-input pba-input-grow"
             />
-            <button type="submit" className="pba-btn pba-btn-primary">
-              Approve
-            </button>
+            <Button type="submit">Approve</Button>
           </form>
           <form action={declineAccessRequestAction} className="pba-request-decline">
             <input type="hidden" name="requestId" value={r.id} />
-            <button
+            <Button
               type="submit"
-              className="pba-btn pba-btn-danger"
+              variant="secondary"
+              tone="danger"
               aria-label={`Decline the request from ${r.email}`}
             >
               Decline
-            </button>
+            </Button>
           </form>
         </section>
       ))}

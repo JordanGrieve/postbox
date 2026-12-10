@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { CampaignProduct } from "@/db/schema";
 import { MAX_PRODUCTS } from "@/lib/newsletter";
+import { Button } from "@/components/Button";
 import LiveRegion from "@/components/LiveRegion";
 import LinkInput from "@/components/newsletter/LinkInput";
 import "./products-hero-editor.css";
@@ -92,14 +93,11 @@ export default function ProductsHeroEditor({
   onChange,
   newProduct,
   showHero = true,
-  addClassName = "stg-button",
   refused = false,
 }: HeroAndProducts & {
   disabled: boolean;
   /** False where the screen draws its own picture box (the welcome email). */
   showHero?: boolean;
-  /** The add button's look; the welcome email uses the quiet one. */
-  addClassName?: string;
   /** Returns false when the parent refused this change; no announcement/focus follows. */
   onChange: (next: Partial<HeroAndProducts>) => boolean;
   /** Mints the next row. Its id must be unique for the life of the form. */
@@ -303,14 +301,15 @@ export default function ProductsHeroEditor({
                     <span className="stg-sr-only">Product&nbsp;</span>
                     {i + 1}
                   </span>
-                  <button
-                    type="button"
-                    className="nl-product-x"
+                  <Button
+                    variant="tertiary"
+                    tone="danger"
+                    className="nl-product-remove"
                     disabled={disabled}
                     onClick={() => removeProduct(i)}
                   >
                     Remove<span className="stg-sr-only">&nbsp;product {i + 1}</span>
-                  </button>
+                  </Button>
                 </div>
 
                 <label className="nl-sublabel" htmlFor={productFieldId(p.id, "name")}>
@@ -379,15 +378,9 @@ export default function ProductsHeroEditor({
         </ul>
 
         {products.length < MAX_PRODUCTS && (
-          <button
-            ref={addRef}
-            type="button"
-            className={addClassName}
-            disabled={disabled}
-            onClick={addProduct}
-          >
+          <Button ref={addRef} variant="secondary" disabled={disabled} onClick={addProduct}>
             Add a product
-          </button>
+          </Button>
         )}
         {/* Shown, not live: a campaign that opens already full would have
             had this read out with nobody having done anything. Reaching

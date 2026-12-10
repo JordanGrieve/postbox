@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
+import { ButtonLink } from "@/components/Button";
 
 /** Nothing to subscribe to: "is this the browser" never changes once true. */
 const noSubscription = () => () => {};
@@ -128,12 +129,12 @@ export default function MarketingMenu({
           </Link>
         </nav>
         <div className="home-menu-actions">
-          <Link prefetch={false} className="home-btn home-btn--quiet" href="/sign-in" onClick={close}>
+          <ButtonLink variant="secondary" href="/sign-in" onClick={close}>
             Sign in
-          </Link>
-          <Link prefetch={false} className="home-btn home-btn--primary" href={trialHref} onClick={close}>
+          </ButtonLink>
+          <ButtonLink href={trialHref} onClick={close}>
             {trialLabel}
-          </Link>
+          </ButtonLink>
         </div>
       </div>
   );

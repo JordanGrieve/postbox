@@ -1,4 +1,5 @@
-import { planById, TRIAL_LIMITS, type PlanId } from "./pricing";
+import type { PlanState } from "@/db/schema";
+import { BETA_LIMITS, planById, TRIAL_LIMITS } from "./pricing";
 
 /**
  * What a workspace has used, and what it is allowed.
@@ -64,8 +65,9 @@ export const ENFORCEMENT: Record<UsageMetric, Enforcement> = {
 };
 
 /** The monthly email allowance for a plan state, or null when uncapped. */
-export function emailAllowance(plan: PlanId | "trial"): number {
+export function emailAllowance(plan: PlanState): number {
   if (plan === "trial") return TRIAL_LIMITS.emails;
+  if (plan === "beta") return BETA_LIMITS.emails;
   return planById(plan)?.limits.emailsPerMonth ?? 0;
 }
 

@@ -38,6 +38,8 @@
  * on the cheaper half.
  */
 
+import type { PlanState } from "@/db/schema";
+
 export type PlanId = "starter" | "growth" | "business";
 
 export type Plan = {
@@ -179,6 +181,62 @@ export const TRIAL_LIMITS = {
  */
 export const TRIAL_SEATS = 3;
 
+/**
+ * A beta tester's allowances (Jordan, 10 Dec 2026): a little more than the
+ * trial, no end date, nothing to pay, and a cap on newsletters instead.
+ *
+ * NOT in PLANS, on purpose. Beta is never sold: it must not reach the pricing
+ * page, checkout or the Stripe price map, all of which read PLANS. Only an
+ * operator puts a workspace on it (compPlan in lib/trial-controls.ts).
+ *
+ * No ticket ceiling: the trial's exists to end a trial, and this has no end.
+ */
+export const BETA_LIMITS = {
+  seats: 5,
+  subscribers: 250,
+  /** Every kind of email, like a plan's emailsPerMonth. */
+  emails: 1_500,
+  /**
+   * Newsletters sent or scheduled in one UTC calendar month. Reaching it
+   * stops newsletters only, never welcome emails, replies or receiving. See
+   * lib/newsletter-cap.ts for what counts.
+   */
+  newslettersPerMonth: 4,
+} as const;
+
+/**
+ * Is this workspace using Postbox without a plan: on the trial, or as a beta
+ * tester? A comped workspace is not: it is ON a plan, given away.
+ *
+ * A Record, so a new PlanState cannot be added without answering here.
+ */
+const UNPAID = {
+  trial: true,
+  beta: true,
+  starter: false,
+  growth: false,
+  business: false,
+} as const satisfies Record<PlanState, boolean>;
+
+/**
+ * What the console may give a workspace for nothing. Beta is only ever
+ * offered there, so it is added here rather than to PLANS.
+ */
+export const GRANTABLE: readonly { id: PlanId | "beta"; name: string }[] = [
+  { id: "beta", name: "Beta tester" },
+  ...PLANS.map(({ id, name }) => ({ id, name })),
+];
+
+export function isUnpaid(plan: PlanState): boolean {
+  return UNPAID[plan];
+}
+
+/** Are newsletters part of what this workspace has? */
+export function hasNewsletters(plan: PlanState): boolean {
+  if (plan === "trial" || plan === "beta") return true;
+  return (planById(plan)?.limits.subscribers ?? 0) > 0;
+}
+
 export function planById(id: PlanId): Plan | null {
   return PLANS.find((p) => p.id === id) ?? null;
 }
@@ -195,11 +253,16 @@ export function planById(id: PlanId): Plan | null {
  * text), which seatLimit() in lib/team.ts reads as its absolute ceiling: a
  * bad row should not stop a paying customer adding their own staff.
  */
-export function seatsForPlan(plan: PlanId | "trial"): {
+export function seatsForPlan(plan: PlanState): {
   allowed: number | null;
   upgradeTo: { name: string; seats: number } | null;
 } {
-  const allowed = plan === "trial" ? TRIAL_SEATS : (planById(plan)?.limits.seats ?? null);
+  const allowed =
+    plan === "trial"
+      ? TRIAL_SEATS
+      : plan === "beta"
+        ? BETA_LIMITS.seats
+        : (planById(plan)?.limits.seats ?? null);
   if (allowed === null) return { allowed: null, upgradeTo: null };
   const next = smallestPlanForSeats(allowed + 1);
   return {

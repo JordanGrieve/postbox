@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { workspaces } from "@/db/schema";
 import { onboardingProgress, type OnboardingProgress } from "./onboarding";
 import { getWorkspaceEntitlement } from "./billing-query";
-import { planById } from "./pricing";
+import { hasNewsletters } from "./pricing";
 
 /**
  * The database half of the setup checklist. lib/onboarding.ts holds the rules
@@ -99,13 +99,10 @@ export async function getOnboardingProgress(
   if (!row) return null;
 
   // Starter is inbox-only, so its checklist must not include steps a Starter
-  // customer cannot complete. A trial has the full product, so it counts as
-  // having newsletters.
+  // customer cannot complete. A trial and a beta tester have the full product,
+  // so they count as having newsletters.
   const ent = await getWorkspaceEntitlement(workspaceId);
-  const newslettersAvailable =
-    !ent || ent.plan === "trial"
-      ? true
-      : (planById(ent.plan)?.limits.subscribers ?? 0) > 0;
+  const newslettersAvailable = !ent || hasNewsletters(ent.plan);
 
   return onboardingProgress(
     {

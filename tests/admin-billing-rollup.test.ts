@@ -79,6 +79,7 @@ describe("planRollup", () => {
     const { rows } = planRollup([], NOW);
     expect(rows.map((r) => r.plan)).toEqual([
       "trial",
+      "beta",
       ...[...PLANS].sort((a, b) => a.price - b.price).map((p) => p.id),
     ]);
     expect(rows.every((r) => r.workspaces === 0 && r.mrr === 0)).toBe(true);

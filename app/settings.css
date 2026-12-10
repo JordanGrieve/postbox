@@ -4,11 +4,11 @@
   width: 48px;
   height: 28px;
   border: 1px solid var(--border-strong);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface-3);
   cursor: pointer;
   padding: 0;
-  transition: background 0.16s ease, border-color 0.16s ease;
+  transition: background var(--dur-fast) ease, border-color var(--dur-fast) ease;
 }
 
 .st-switch[data-on="true"] {
@@ -18,14 +18,14 @@
 
 .st-switch-knob {
   position: absolute;
-  top: 3px;
-  left: 3px;
+  top: var(--space-3);
+  left: var(--space-3);
   width: 20px;
   height: 20px;
   border-radius: 50%;
   background: var(--surface);
   box-shadow: 0 2px 5px var(--shadow-2);
-  transition: transform 0.16s ease;
+  transition: transform var(--dur-fast) ease;
 }
 
 .st-switch[data-on="true"] .st-switch-knob {
@@ -34,31 +34,31 @@
 
 .st-email {
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-14);
   background: var(--surface);
   overflow: hidden;
 }
 
 .st-email-head {
-  padding: 14px 16px;
+  padding: var(--space-14) var(--space-16);
   border-bottom: 1px solid var(--border-soft);
   background: var(--surface-3);
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: var(--space-5);
 }
 
 .st-email-row {
   display: flex;
-  gap: 10px;
-  font-size: 0.75rem;
+  gap: var(--space-10);
+  font-size: var(--fs-xs);
   min-width: 0;
 }
 
 .st-email-key {
   flex: 0 0 58px;
   color: var(--muted);
-  font-weight: 700;
+  font-weight: var(--fw-bold);
 }
 
 .st-email-val {
@@ -68,14 +68,14 @@
 }
 
 .st-email-subject {
-  font-weight: 800;
+  font-weight: var(--fw-heavy);
   color: var(--text);
 }
 
 .st-email-body {
-  padding: 18px 16px;
-  font-size: 0.84375rem;
-  line-height: 1.7;
+  padding: var(--space-18) var(--space-16);
+  font-size: var(--fs-md);
+  line-height: var(--lh-prose);
   color: var(--text-2);
   /* The customer receives plain text — render the newlines they'll see. */
   white-space: pre-wrap;
@@ -102,10 +102,10 @@
 .stg-wrap {
   flex: 1;
   min-width: 0;
-  padding: 30px 32px 56px;
+  padding: var(--space-30) var(--space-32) var(--space-56);
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: var(--space-22);
   background: var(--surface-2);
   color: var(--text);
 }
@@ -121,7 +121,7 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 .stg-head--action .stg-title {
@@ -129,9 +129,9 @@
 }
 
 .stg-title {
-  margin: 0 0 6px;
-  font-size: 1.3125rem;
-  font-weight: 800;
+  margin: 0 0 var(--space-6);
+  font-size: var(--fs-4xl);
+  font-weight: var(--fw-heavy);
   letter-spacing: -0.01em;
   color: var(--text);
 }
@@ -141,41 +141,41 @@
   /* 46ch is the house reading width (STYLE-GUIDE §3). 62ch measured 89 a
      line on desktop and 54ch still 82 (22 Nov 2026), over 1.4.8's 80. */
   max-width: 46ch;
-  font-size: 0.8125rem;
-  line-height: 1.65;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-loose);
   color: var(--muted-2);
 }
 
 .stg-sub b {
   color: var(--text-2);
-  font-weight: 700;
+  font-weight: var(--fw-bold);
 }
 
 .stg-section {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-12);
   min-width: 0;
 }
 
 .stg-section-sub {
   margin: -4px 0 0;
   max-width: 46ch;
-  font-size: 0.75rem;
-  font-weight: 600;
-  line-height: 1.55;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-body);
   color: var(--muted-2);
 }
 
 .stg-error {
   margin: 0;
-  padding: 10px 12px;
+  padding: var(--space-10) var(--space-12);
   border: 1px solid var(--pdf-fg);
-  border-radius: 12px;
+  border-radius: var(--radius-12);
   background: var(--pdf-bg);
   color: var(--pdf-fg);
-  font-size: 0.78125rem;
-  font-weight: 600;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
 }
 
 /* ── read, then Change ─────────────────────────────────────────────
@@ -188,9 +188,9 @@
    on 21 Nov 2026. */
 
 .stg-eyebrow {
-  margin: 0 0 6px;
-  font-size: 0.75rem;
-  font-weight: 700;
+  margin: 0 0 var(--space-6);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
   color: var(--muted);
 }
 
@@ -208,10 +208,10 @@
   grid-template-areas:
     "label side"
     "body  side";
-  column-gap: 18px;
-  row-gap: 4px;
+  column-gap: var(--space-18);
+  row-gap: var(--space-4);
   align-items: center;
-  padding: 14px 0;
+  padding: var(--space-14) 0;
   border-bottom: 1px solid var(--border-soft);
 }
 
@@ -224,8 +224,8 @@
 
 .stg-biz-label {
   grid-area: label;
-  font-size: 0.75rem;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
   color: var(--muted);
 }
 
@@ -236,28 +236,32 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
+  gap: var(--space-4);
 }
 
 .stg-biz-side {
   grid-area: side;
   margin: 0;
 }
+/* The label ends where the row's line does; the 12px is the button's padding. */
+.stg-biz-side > .stg-button--tertiary {
+  margin-right: -12px;
+}
 
 .stg-biz-value {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   max-width: 100%;
-  font-size: 0.875rem;
-  font-weight: 600;
-  line-height: 1.5;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-normal);
   color: var(--text);
   overflow-wrap: anywhere;
 }
 
 .stg-biz-value--empty {
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   color: var(--muted);
 }
 
@@ -273,20 +277,20 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
 }
 
 .stg-biz-note {
   /* 110 characters a line on Auto-reply before this (gap run, 22 Nov 2026). */
   max-width: 46ch;
-  font-size: 0.75rem;
-  font-weight: 600;
-  line-height: 1.5;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-normal);
   color: var(--warn-fg);
 }
 
 .stg-biz-note--quiet {
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   color: var(--muted);
 }
 
@@ -299,45 +303,20 @@
   box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 
-/* Change / Add: a link-looking button, with the 44px target the bar asks for
-   (2.5.5) carried by its own box rather than drawn bigger. */
-.stg-biz-action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--tap-min, 44px);
-  min-width: var(--tap-min, 44px);
-  padding: 0 6px;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: 0.8125rem;
-  font-weight: 700;
-  color: var(--text);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-  border-radius: 8px;
-}
-
-.stg-biz-action:hover {
-  text-decoration-thickness: 2px;
-}
-
 .stg-biz-editor {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-10);
   width: 100%;
   max-width: 32rem;
-  padding-top: 4px;
+  padding-top: var(--space-4);
 }
 
 .stg-biz-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-10);
 }
 
 .stg-biz-error {
@@ -348,7 +327,7 @@
 .stg-biz-group {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-8);
   max-width: 70rem;
 }
 
@@ -361,57 +340,41 @@
 .stg-section-title,
 .stg-h2 {
   margin: 0;
-  font-size: 1.0625rem;
-  font-weight: 800;
-  line-height: 1.3;
+  font-size: var(--fs-2xl);
+  font-weight: var(--fw-heavy);
+  line-height: var(--lh-tight);
   color: var(--text);
 }
 
 .stg-biz-mono {
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 0.8125rem;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
 }
 
 /* A link inside a sentence: the one exemption 2.5.5 keeps, so no 44px box. */
 .stg-biz-inline {
   color: inherit;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
-.stg-biz-action--danger {
-  color: var(--pdf-fg);
-}
-
-/* "Preview what customers get", "Use a suggested message": a standalone text
-   action, so it carries a target of its own. */
-.stg-biz-more {
+/* A tertiary button whose label lines up with the text above it; the 12px is
+   the button's own padding. */
+.stg-biz-flush {
   align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--tap-min, 44px);
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: 0.8125rem;
-  font-weight: 700;
-  color: var(--text);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
+  margin-left: -12px;
 }
 
 /* ── on / off: the Auto-reply status card ── */
 .stg-biz-status {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--space-14);
   max-width: 70rem;
-  padding: 16px 18px;
+  padding: var(--space-16) var(--space-18);
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: var(--radius-16);
   background: var(--surface);
 }
 
@@ -434,16 +397,16 @@
 
 .stg-biz-status-title {
   margin: 0;
-  font-size: 0.9375rem;
-  font-weight: 800;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-heavy);
   color: var(--text);
 }
 
 .stg-biz-status-sub {
-  margin: 2px 0 0;
+  margin: var(--space-2) 0 0;
   max-width: 46ch;
-  font-size: 0.78125rem;
-  line-height: 1.5;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
   color: var(--muted);
 }
 
@@ -460,7 +423,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-4);
 }
 
 /* Radio, then its label; the hint sits under the label. The LABEL is the
@@ -468,7 +431,7 @@
 .stg-biz-choice {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  column-gap: 10px;
+  column-gap: var(--space-10);
   align-items: center;
 }
 
@@ -483,17 +446,17 @@
   display: flex;
   align-items: center;
   min-height: var(--tap-min, 44px);
-  font-size: 0.875rem;
-  font-weight: 600;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
   color: var(--text);
   cursor: pointer;
 }
 
 .stg-biz-choice-hint {
   grid-column: 2;
-  margin: -8px 0 6px;
-  font-size: 0.75rem;
-  line-height: 1.5;
+  margin: -8px 0 var(--space-6);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-normal);
   color: var(--muted);
 }
 
@@ -502,7 +465,7 @@
 .stg-biz-tokens {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .stg-biz-day,
@@ -512,13 +475,13 @@
   justify-content: center;
   min-height: var(--tap-min, 44px);
   min-width: var(--tap-min, 44px);
-  padding: 0 12px;
+  padding: 0 var(--space-12);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-12);
   background: var(--surface-3);
   font: inherit;
-  font-size: 0.8125rem;
-  font-weight: 700;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
   color: var(--text);
   cursor: pointer;
 }
@@ -533,7 +496,7 @@
 .stg-biz-times {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: var(--space-10);
 }
 
 .stg-biz-guards {
@@ -541,28 +504,28 @@
   padding-left: 1.1rem;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  font-size: 0.8125rem;
-  line-height: 1.55;
+  gap: var(--space-6);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-body);
   color: var(--text-2);
 }
 
 .stg-biz-guards code {
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 0.75rem;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
 }
 
 .stg-biz-confirm {
   margin: 0;
-  font-size: 0.875rem;
-  line-height: 1.55;
+  font-size: var(--fs-md);
+  line-height: var(--lh-body);
   color: var(--text);
 }
 
 .stg-biz-preview {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-10);
   max-width: 40rem;
 }
 
@@ -583,8 +546,8 @@
 /* Empty most of the time, and never display:none — a live region that is
    hidden and then shown is announced unreliably. Empty, it takes no space. */
 .stg-biz-saved {
-  font-size: 0.75rem;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
   color: var(--ok-fg);
 }
 
@@ -597,7 +560,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 /* Saving. Still readable, just not re-clickable. */
@@ -615,7 +578,7 @@
 .stg-theme-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: var(--space-10);
 }
 
 .stg-theme {
@@ -640,19 +603,19 @@
 }
 
 .stg-theme-chip {
-  font-size: 0.8125rem;
-  font-weight: 800;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-heavy);
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 0 16px 0 12px;
-  border-radius: 14px;
+  gap: var(--space-8);
+  min-height: var(--tap-min, 44px);
+  padding: 0 var(--space-16) 0 var(--space-12);
+  border-radius: var(--radius-14);
   border: 2px solid var(--border);
   background: var(--surface);
   color: var(--text-3);
   box-shadow: 0 4px 10px var(--shadow);
-  transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
+  transition: border-color var(--dur-fast) ease, color var(--dur-fast) ease, background var(--dur-fast) ease;
 }
 
 .stg-theme:hover .stg-theme-chip {
@@ -674,7 +637,7 @@
 }
 
 .stg-theme-input:focus-visible + .stg-theme-chip {
-  outline: 2px solid var(--focus-ring, var(--accent));
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -687,7 +650,7 @@
 
 @media (max-width: 768px) {
   .stg-wrap {
-    padding: 18px 14px 40px;
+    padding: var(--space-18) var(--space-14) var(--space-40);
   }
 }
 
@@ -707,7 +670,7 @@
 
 .sti-wrap {
   min-width: 0;
-  padding: 34px 32px 64px;
+  padding: 34px var(--space-32) var(--space-64);
   background: var(--surface-2);
   color: var(--text);
 }
@@ -746,50 +709,50 @@
 
 .sti-title {
   margin: 0;
-  font-size: 1.5rem;
-  font-weight: 800;
+  font-size: var(--fs-6xl);
+  font-weight: var(--fw-heavy);
   letter-spacing: -0.015em;
   color: var(--text);
 }
 
 .sti-sub {
-  margin: 6px 0 0;
-  font-size: 0.875rem;
-  line-height: 1.6;
+  margin: var(--space-6) 0 0;
+  font-size: var(--fs-md);
+  line-height: var(--lh-relaxed);
   color: var(--muted-2);
 }
 
 .sti-sub b {
   color: var(--text-2);
-  font-weight: 700;
+  font-weight: var(--fw-bold);
 }
 
 .sti-section {
-  margin-top: 24px;
+  margin-top: var(--space-24);
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 22px 24px;
+  border-radius: var(--radius-16);
+  padding: var(--space-22) var(--space-24);
   box-shadow: 0 1px 0 var(--shadow);
 }
 
 .sti-section-title {
-  margin: 0 0 14px;
-  font-size: 0.9375rem;
-  font-weight: 800;
+  margin: 0 0 var(--space-14);
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-heavy);
   color: var(--text);
 }
 
 .sti-help {
-  margin: 0 0 12px;
-  font-size: 0.8125rem;
-  line-height: 1.6;
+  margin: 0 0 var(--space-12);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-relaxed);
   color: var(--muted-2);
 }
 
 .sti-help--tight {
-  font-size: 0.78125rem;
-  margin: 0 0 8px;
+  font-size: var(--fs-sm);
+  margin: 0 0 var(--space-8);
 }
 
 /*
@@ -799,27 +762,27 @@
 */
 .sti-steps {
   max-width: 46ch;
-  margin: 0 0 14px;
+  margin: 0 0 var(--space-14);
   padding-left: 1.4em;
-  font-size: 0.8125rem;
-  line-height: 1.6;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-relaxed);
   color: var(--muted-2);
 }
 
 .sti-steps li + li {
-  margin-top: 6px;
+  margin-top: var(--space-6);
 }
 
 .sti-steps li::marker {
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   color: var(--text-2);
 }
 
 /* A subhead inside a section — "Paste this form" / "Or link to it". */
 .sti-sub-title {
-  margin: 0 0 6px;
-  font-size: 0.75rem;
-  font-weight: 700;
+  margin: 0 0 var(--space-6);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--muted-2);
@@ -829,21 +792,21 @@
 
 .sti-modes {
   display: flex;
-  gap: 8px;
-  margin-bottom: 14px;
+  gap: var(--space-8);
+  margin-bottom: var(--space-14);
   flex-wrap: wrap;
 }
 
 .sti-mode {
-  padding: 8px 14px;
-  border-radius: 9px;
+  padding: var(--space-8) var(--space-14);
+  border-radius: var(--radius-9);
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text-3);
-  font-size: 0.8125rem;
-  font-weight: 700;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
   cursor: pointer;
-  transition: border-color 0.14s ease, color 0.14s ease;
+  transition: border-color var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 
 .sti-mode:hover {
@@ -858,7 +821,7 @@
 }
 
 .sti-mode:focus-visible {
-  border-radius: 9px;
+  border-radius: var(--radius-9);
 }
 
 /* ── code block ─────────────────────────────────────────────── */
@@ -871,35 +834,31 @@
      and every ink on it is measured per theme in tests/code-contrast.test.ts. */
   background: var(--code-bg);
   border: 1px solid var(--code-border);
-  border-radius: 12px;
+  border-radius: var(--radius-12);
 }
 
 /*
   The panel's controls: "Show more code" then "Copy snippet", top right.
 
-  Both are 44px without anything here asking for it — globals.css already names
-  `.sti-code-copy button` in its 44px block (2.5.5), which is why the heights
-  below read as 30 and measure as 44. Do not add a hit area to either; it is
-  already the real target, and a pseudo-element would only push it out over the
-  code.
+  Both are secondary buttons (components/Button.tsx).
 */
 .sti-code-copy {
   position: absolute;
-  top: 10px;
-  right: 10px;
-  z-index: 1;
+  top: var(--space-10);
+  right: var(--space-10);
+  z-index: var(--z-raised);
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .sti-code pre {
   margin: 0;
-  padding: 16px 18px;
+  padding: var(--space-16) var(--space-18);
   overflow-x: auto;
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 0.78125rem;
-  line-height: 1.7;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-prose);
   color: var(--code-fg);
   white-space: pre;
 }
@@ -919,7 +878,7 @@
 */
 .sti-code .hl-head {
   color: var(--code-head);
-  font-weight: 700;
+  font-weight: var(--fw-bold);
 }
 
 .sti-code .hl-comment {
@@ -942,7 +901,7 @@
    only differs from the ink by a shade would not mark them at all. */
 .sti-code .hl-key {
   color: var(--code-key);
-  font-weight: 700;
+  font-weight: var(--fw-bold);
 }
 
 .sti-code .hl-tag {
@@ -1018,51 +977,12 @@
   );
 }
 
-/*
-  Built to match CopyButton's compact form exactly — same height, radius, ink
-  and type — because the two now sit side by side and a text link beside a chip
-  would read as two different KINDS of thing. They are one pair of controls for
-  one block.
-
-  It has been a full-width bar and an underlined text button, both under the
-  block. Neither survived the move to the top row.
-
-  The values are duplicated from CopyButton's inline styles rather than shared:
-  that component is used on six screens and its look is not this panel's to set.
-  If they drift, this is the one to change.
-*/
-.sti-code-more {
-  display: inline-flex;
-  align-items: center;
-  height: 30px;
-  padding: 0 11px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text-2);
-  font-size: 0.78125rem;
-  font-weight: 600;
-  white-space: nowrap;
-  flex: 0 0 auto;
-  cursor: pointer;
-}
-
-.sti-code-more:hover {
-  color: var(--text);
-  border-color: var(--border-strong);
-}
-
-.sti-code-more:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--accent));
-  outline-offset: 2px;
-}
-
 /* ── read-only value + copy button ──────────────────────────── */
 
 .sti-field {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   min-width: 0;
 }
 
@@ -1070,13 +990,13 @@
   display: flex;
   align-items: center;
   height: 42px;
-  padding: 0 14px;
+  padding: 0 var(--space-14);
   flex: 1 1 auto;
   min-width: 0;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 10px;
-  font-size: 0.84375rem;
+  border-radius: var(--radius-10);
+  font-size: var(--fs-md);
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1084,64 +1004,45 @@
 }
 
 .sti-field-value--mono {
-  font-family: var(--font-mono, ui-monospace, monospace);
+  font-family: var(--font-mono);
 }
 
 /* ── settings block ─────────────────────────────────────────── */
 
 .sti-label {
-  font-size: 0.75rem;
-  font-weight: 700;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--muted-2);
-  margin-bottom: 8px;
+  margin-bottom: var(--space-8);
 }
 
 .sti-gap--lg {
   height: 24px;
 }
 
-.sti-download {
-  display: inline-flex;
-  align-items: center;
-  height: 36px;
-  padding: 0 14px;
-  border-radius: 9px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  font-size: 0.8125rem;
-  font-weight: 700;
-  color: var(--text-2);
-  text-decoration: none;
-}
-
-.sti-download:hover {
-  border-color: var(--border-strong);
-  color: var(--text);
-}
-
-.sti-download:focus-visible {
-  border-radius: 9px;
+.sti-field .stg-button {
+  flex: none;
 }
 
 .sti-inline-code {
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 0.75rem;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
   background: var(--tag-c-bg);
   color: var(--tag-c-fg);
-  padding: 1px 5px;
-  border-radius: 4px;
+  padding: 1px var(--space-5);
+  border-radius: var(--radius-4);
 }
 
 /* ── responsive ─────────────────────────────────────────────── */
 
 @media (max-width: 768px) {
   .sti-wrap {
-    padding: 18px 14px 40px;
+    padding: var(--space-18) var(--space-14) var(--space-40);
   }
   .sti-section {
-    padding: 18px 16px;
+    padding: var(--space-18) var(--space-16);
   }
   .sti-field {
     flex-wrap: wrap;
@@ -1173,7 +1074,7 @@
     flex-basis: 100%;
     height: auto;
     min-height: 42px;
-    padding: 9px 14px;
+    padding: var(--space-9) var(--space-14);
     white-space: normal;
     overflow-wrap: anywhere;
   }
@@ -1212,47 +1113,47 @@
 .stg-identity-warn {
   background: var(--warn-bg);
   border: 1px solid var(--warn-fg);
-  border-radius: 10px;
+  border-radius: var(--radius-10);
   color: var(--warn-fg);
-  font-size: 0.84375rem;
-  line-height: 1.6;
-  margin: 0 0 18px;
+  font-size: var(--fs-md);
+  line-height: var(--lh-relaxed);
+  margin: 0 0 var(--space-18);
   /*
    * 16/18, not 12/14. This box holds two paragraphs about handing somebody
    * access to every customer message in the workspace, and at the old padding
    * the text sat almost against its own border — the most consequential thing
    * on the screen, presented as the most cramped.
    */
-  padding: 16px 18px;
+  padding: var(--space-16) var(--space-18);
 }
 /* The paragraphs inside had nothing between them. */
 .stg-identity-warn > * + * {
-  margin-top: 10px;
+  margin-top: var(--space-10);
 }
 
 .stg-field {
   display: block;
-  margin: 0 0 16px;
+  margin: 0 0 var(--space-16);
   max-width: 460px;
 }
 
 .stg-field-label {
   color: var(--text-2);
   display: block;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  margin: 0 0 6px;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  margin: 0 0 var(--space-6);
 }
 
 .stg-input {
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-10);
   color: var(--text);
   display: block;
   font: inherit;
-  font-size: 0.90625rem;
-  padding: 10px 12px;
+  font-size: var(--fs-lg);
+  padding: var(--space-10) var(--space-12);
   width: 100%;
   /* Border and padding otherwise push the field past its container on a
      phone, which is where half of these get filled in. */
@@ -1265,7 +1166,7 @@
 
 .stg-input:focus-visible {
   border-color: var(--accent);
-  outline: 2px solid var(--focus-ring, var(--accent));
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -1274,7 +1175,7 @@
 }
 
 .stg-textarea {
-  line-height: 1.55;
+  line-height: var(--lh-body);
   resize: vertical;
   /* The address is authored as lines; a monospace-ish wrap would be wrong,
      but the browser default of nowrap for textarea is worse. */
@@ -1284,16 +1185,16 @@
 .stg-field-hint {
   color: var(--muted-2);
   display: block;
-  font-size: 0.78125rem;
-  line-height: 1.55;
-  margin: 6px 0 0;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-body);
+  margin: var(--space-6) 0 0;
 }
 
 .stg-identity-actions {
   align-items: center;
   display: flex;
-  gap: 12px;
-  margin-top: 4px;
+  gap: var(--space-12);
+  margin-top: var(--space-4);
 }
 
 /* Newer / Older under a paginated list. Same shape as the inbox's .pbm-pager
@@ -1302,18 +1203,18 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  padding: 14px 0 4px;
-  font-size: 0.78125rem;
-  font-weight: 600;
+  gap: var(--space-12);
+  padding: var(--space-14) 0 var(--space-4);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
 }
 
 .stg-pager a {
   display: inline-flex;
   align-items: center;
-  min-height: 44px;
-  padding: 0 8px;
-  border-radius: 8px;
+  min-height: var(--tap-min, 44px);
+  padding: 0 var(--space-8);
+  border-radius: var(--radius-8);
   color: var(--accent-text);
 }
 
@@ -1333,24 +1234,18 @@
 
 .stg-pager-pos {
   color: var(--muted-2);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 
 .stg-identity-ok {
   color: var(--ok-fg);
-  font-size: 0.8125rem;
-  font-weight: 600;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
 }
 
 .stg-identity-error {
   color: var(--warn-fg);
-  font-size: 0.8125rem;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .stg-button {
-    transition: none;
-  }
+  font-size: var(--fs-sm);
 }
 
 /* ── Team ────────────────────────────────────────────────────────
@@ -1365,17 +1260,17 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .stc-row {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--space-14);
   min-width: 0;
-  padding: 13px 16px;
+  padding: var(--space-13) var(--space-16);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-14);
   background: var(--surface-2);
 }
 
@@ -1390,8 +1285,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.78125rem;
-  font-weight: 800;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-heavy);
 }
 
 .stc-person {
@@ -1399,7 +1294,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
 }
 
 /* Fixed line-heights, not the inherited default: the skeleton stands a
@@ -1414,16 +1309,16 @@
 }
 
 .stc-name {
-  font-size: 0.875rem;
-  font-weight: 700;
-  line-height: 1.35;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-bold);
+  line-height: var(--lh-heading);
   color: var(--text);
 }
 
 .stc-email {
-  font-size: 0.78125rem;
-  font-weight: 600;
-  line-height: 1.4;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-snug);
   color: var(--muted-2);
 }
 
@@ -1431,13 +1326,13 @@
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 @media (max-width: 768px) {
   .stc-row {
-    gap: 11px;
-    padding: 12px 13px;
+    gap: var(--space-11);
+    padding: var(--space-12) var(--space-13);
   }
 }
 
@@ -1465,24 +1360,12 @@
 /* "‹ Website & email" above a section's other pages (SettingsBackLink). Sits
    on the page ground and lines up with .stg-wrap's padding. */
 .stg-back-bar {
-  padding: 18px 32px 0;
+  padding: var(--space-18) var(--space-32) 0;
   background: var(--surface-2);
 }
 
 .stg-back {
-  display: inline-flex;
-  align-items: center;
-  /* A gap, not a space: whitespace at the end of a flex item is dropped. */
-  gap: 6px;
-  min-height: var(--tap-min, 44px);
-  padding: 0 12px;
   margin-left: -12px;
-  border-radius: 12px;
-  font-size: 0.84375rem;
-  font-weight: 700;
-  color: var(--text-2);
-  text-decoration: none;
-  transition: background 160ms ease, color 160ms ease;
 }
 
 /* The icon set's `back` chevron, sized in rem so it follows text zoom. The
@@ -1496,68 +1379,33 @@
   margin-left: -4px;
 }
 
-.stg-back:hover {
-  background: var(--surface-3);
-  color: var(--text);
-}
-
 @media (max-width: 768px) {
   .stg-back-bar {
-    padding: 12px 14px 0;
+    padding: var(--space-12) var(--space-14) 0;
   }
 }
 .stg-notice {
   background: var(--tag-c-bg);
   border: 1px solid var(--tag-c-fg);
-  border-radius: 10px;
+  border-radius: var(--radius-10);
   color: var(--tag-c-fg);
-  font-size: 0.84375rem;
-  line-height: 1.6;
-  margin: 0 0 18px;
-  padding: 12px 14px;
+  font-size: var(--fs-md);
+  line-height: var(--lh-relaxed);
+  margin: 0 0 var(--space-18);
+  padding: var(--space-12) var(--space-14);
 }
 
 .stg-you {
   color: var(--muted-2);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 
-/* Owner marker. --accent-text, not --accent-strong: this sits inline in a run
+/* Owner marker. --accent-text, not --accent: this sits inline in a run
    of body copy, and --accent-text is the token that carries the contrast
    contract against the page background in both themes. */
 .stg-owner {
   color: var(--accent-text);
-  font-weight: 600;
-}
-
-.stg-remove {
-  background: none;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  color: var(--muted);
-  cursor: pointer;
-  font: inherit;
-  font-size: 0.78125rem;
-  padding: 5px 12px;
-  transition: color 140ms ease, border-color 140ms ease;
-}
-
-/* Only turns alarming on intent. A row of permanently red buttons reads as a
-   page full of danger and stops meaning anything. */
-.stg-remove:hover {
-  border-color: var(--warn-fg);
-  color: var(--warn-fg);
-}
-
-.stg-remove:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--accent));
-  outline-offset: 2px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .stg-remove {
-    transition: none;
-  }
+  font-weight: var(--fw-semibold);
 }
 
 /* ── Access log ──────────────────────────────────────────────────
@@ -1575,29 +1423,29 @@
 .stg-al-tiles {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 .stg-al-tile {
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-14);
   background: var(--surface);
-  padding: 14px 16px;
+  padding: var(--space-14) var(--space-16);
   min-width: 0;
 }
 
 .stg-al-tile-value {
-  font-size: 1.375rem;
-  font-weight: 800;
+  font-size: var(--fs-5xl);
+  font-weight: var(--fw-heavy);
   letter-spacing: -0.01em;
   color: var(--text);
 }
 
 .stg-al-tile-label {
-  margin-top: 2px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  line-height: 1.4;
+  margin-top: var(--space-2);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-snug);
   color: var(--muted-2);
 }
 
@@ -1609,14 +1457,14 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-10);
 }
 
 .stg-al-visit {
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-14);
   background: var(--surface);
-  padding: 14px 16px;
+  padding: var(--space-14) var(--space-16);
   min-width: 0;
 }
 
@@ -1624,7 +1472,7 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-12);
   flex-wrap: wrap;
 }
 
@@ -1632,29 +1480,29 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
 }
 
 .stg-al-who-email {
-  font-size: 0.84375rem;
-  font-weight: 700;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-bold);
   color: var(--text);
   overflow-wrap: anywhere;
 }
 
 .stg-al-who-note {
-  font-size: 0.71875rem;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
   color: var(--muted-2);
 }
 
 .stg-al-pill {
   flex: 0 0 auto;
-  border-radius: 999px;
-  padding: 4px 11px;
-  font-size: 0.71875rem;
-  font-weight: 700;
-  line-height: 1.35;
+  border-radius: var(--radius-pill);
+  padding: var(--space-4) var(--space-11);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+  line-height: var(--lh-heading);
   border: 1px solid transparent;
   background: var(--surface-3);
   color: var(--muted-2);
@@ -1691,10 +1539,10 @@
 }
 
 .stg-al-facts {
-  margin: 12px 0 0;
+  margin: var(--space-12) 0 0;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-  gap: 10px 18px;
+  gap: var(--space-10) var(--space-18);
 }
 
 .stg-al-fact {
@@ -1707,18 +1555,18 @@
 
 .stg-al-key {
   margin: 0;
-  font-size: 0.6875rem;
-  font-weight: 700;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--muted-2);
 }
 
 .stg-al-val {
-  margin: 2px 0 0;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  line-height: 1.5;
+  margin: var(--space-2) 0 0;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-normal);
   color: var(--text-2);
   overflow-wrap: anywhere;
 }
@@ -1728,9 +1576,9 @@
    answer. */
 .stg-al-sub {
   display: block;
-  margin-top: 2px;
-  font-size: 0.71875rem;
-  font-weight: 500;
+  margin-top: var(--space-2);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
   color: var(--muted-2);
 }
 
@@ -1748,7 +1596,7 @@
 }
 
 .stg-al-reads > li + li {
-  margin-top: 8px;
+  margin-top: var(--space-8);
 }
 
 /* The conversation link itself reuses .stg-link, defined further down — it is
@@ -1759,7 +1607,7 @@
 /* "opened 4 times". Normal weight beside the bold link, because the count is a
    qualifier on the conversation, not a second heading. */
 .stg-al-read-n {
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   color: var(--muted-2);
 }
 
@@ -1772,49 +1620,49 @@
 
 .stg-al-none {
   border: 1px solid var(--accent-line);
-  border-radius: 14px;
+  border-radius: var(--radius-14);
   background: var(--accent-soft);
-  padding: 16px 18px;
+  padding: var(--space-16) var(--space-18);
 }
 
 .stg-al-none-lead {
   margin: 0;
-  font-size: 0.875rem;
-  font-weight: 800;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-heavy);
   color: var(--text);
 }
 
 .stg-al-none-body {
-  margin: 6px 0 0;
+  margin: var(--space-6) 0 0;
   max-width: 46ch;
-  font-size: 0.78125rem;
-  line-height: 1.65;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-loose);
   color: var(--text-3);
 }
 
 .stg-al-none-body b {
   color: var(--text-2);
-  font-weight: 700;
+  font-weight: var(--fw-bold);
 }
 
 .stg-al-note {
   margin: 0;
   max-width: 46ch;
-  font-size: 0.78125rem;
-  line-height: 1.7;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-prose);
   color: var(--muted-2);
 }
 
 .stg-al-note b {
   color: var(--text-2);
-  font-weight: 700;
+  font-weight: var(--fw-bold);
 }
 
 /* The access log's "what this log covers", inside the shared modal. */
 .stg-al-about {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 @media (max-width: 720px) {
@@ -1830,19 +1678,19 @@
 .stb-plans {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-  gap: 12px;
-  margin-top: 16px;
+  gap: var(--space-12);
+  margin-top: var(--space-16);
 }
 
 .stb-plan {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
+  gap: var(--space-4);
   text-align: left;
-  padding: 18px 18px 16px;
+  padding: var(--space-18) var(--space-18) var(--space-16);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-14);
   background: var(--surface);
   cursor: pointer;
   color: var(--text);
@@ -1868,32 +1716,32 @@
 }
 
 .stb-plan-name {
-  font-size: 0.875rem;
-  font-weight: 700;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-bold);
 }
 
 .stb-plan-price {
-  font-size: 1.375rem;
-  font-weight: 800;
+  font-size: var(--fs-5xl);
+  font-weight: var(--fw-heavy);
   letter-spacing: -0.02em;
 }
 
 .stb-plan-per {
-  font-size: 0.78125rem;
-  font-weight: 500;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
   color: var(--muted-2);
 }
 
 .stb-plan-tag {
-  font-size: 0.78125rem;
-  line-height: 1.5;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
   color: var(--text-4);
-  margin-bottom: 8px;
+  margin-bottom: var(--space-8);
 }
 
 .stb-plan-cta {
-  font-size: 0.8125rem;
-  font-weight: 700;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
   color: var(--accent-text);
 }
 
@@ -1911,7 +1759,7 @@
  */
 .stg-link {
   color: var(--accent-text);
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -1928,7 +1776,7 @@
 .stg-brand-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-12);
   flex-wrap: wrap;
 }
 .stg-colour {
@@ -1937,28 +1785,28 @@
   height: 40px;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-10);
   background: var(--surface-2);
   cursor: pointer;
   overflow: hidden;
 }
 .stg-colour::-webkit-color-swatch-wrapper {
-  padding: 3px;
+  padding: var(--space-3);
 }
 .stg-colour::-webkit-color-swatch {
   border: none;
-  border-radius: 7px;
+  border-radius: var(--radius-7);
 }
 .stg-colour::-moz-color-swatch {
   border: none;
-  border-radius: 7px;
+  border-radius: var(--radius-7);
 }
 .stg-colour:disabled {
   opacity: 0.6;
   cursor: default;
 }
 .stg-colour:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--accent));
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -1969,33 +1817,14 @@
 .stg-brand-sample {
   flex: 1 1 auto;
   min-width: 0;
-  padding: 9px 14px;
+  padding: var(--space-9) var(--space-14);
   border: 1px solid var(--border);
-  border-radius: 10px;
-  background: #ffffff;
-  font-size: 0.875rem;
-  font-weight: 700;
+  border-radius: var(--radius-10);
+  background: var(--email-card);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-bold);
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-.stg-brand-reset {
-  flex: none;
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--muted-2);
-  font: inherit;
-  font-size: 0.78125rem;
-  border-radius: 8px;
-  padding: 6px 12px;
-  cursor: pointer;
-}
-.stg-brand-reset:hover:not(:disabled) {
-  border-color: var(--border-strong);
-  color: var(--text);
-}
-.stg-brand-reset:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--accent));
-  outline-offset: 2px;
 }
 
 /* The welcome email's on/off row. A label and the switch it names, with the
@@ -2005,38 +1834,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--space-16);
   max-width: 460px;
-  min-height: 44px;
-  margin: 0 0 16px;
-}
-
-/* A link-styled button beside a primary one. 44px tall so the target holds
-   without drawing a second box next to the button it must not compete with. */
-.stg-link-btn {
-  min-height: 44px;
-  padding: 0 4px;
-  border: 0;
-  background: none;
-  color: var(--accent-text);
-  font: inherit;
-  font-size: 0.8125rem;
-  font-weight: 700;
-  cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.stg-link-btn:disabled {
-  color: var(--muted-2);
-  text-decoration: none;
-  cursor: default;
-}
-
-.stg-link-btn:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--accent));
-  outline-offset: 2px;
-  border-radius: 6px;
+  min-height: var(--tap-min, 44px);
+  margin: 0 0 var(--space-16);
 }
 
 /* ── The welcome newsletter's extra pieces ──────────────────────
@@ -2046,7 +1847,7 @@
    newsletter content do not look like two products. */
 
 .stg-fieldset {
-  margin: 0 0 16px;
+  margin: 0 0 var(--space-16);
   padding: 0;
   border: 0;
   max-width: 460px;
@@ -2054,19 +1855,19 @@
 
 .stg-seg {
   display: flex;
-  gap: 8px;
-  margin: 6px 0 6px;
+  gap: var(--space-8);
+  margin: var(--space-6) 0 var(--space-6);
 }
 
 .stg-seg-btn {
   min-height: var(--tap-min, 44px);
-  padding: 0 14px;
+  padding: 0 var(--space-14);
   border: 1px solid var(--border);
-  border-radius: 11px;
+  border-radius: var(--radius-11);
   background: var(--surface);
   color: var(--text-4);
-  font-size: 0.8125rem;
-  font-weight: 700;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
   cursor: pointer;
 }
 
@@ -2082,7 +1883,7 @@
 }
 
 .stg-seg-btn:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--accent));
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -2093,9 +1894,9 @@
    inheriting a surface token, because white is what a mail client shows. */
 
 .stg-preview {
-  margin: 0 0 16px;
+  margin: 0 0 var(--space-16);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-12);
   overflow: hidden;
   background: var(--surface);
 }
@@ -2103,8 +1904,8 @@
 .stg-preview-head {
   display: flex;
   align-items: baseline;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: var(--space-10);
+  padding: var(--space-10) var(--space-12);
   border-bottom: 1px solid var(--border-soft);
   background: var(--surface-3);
 }
@@ -2114,7 +1915,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
   color: var(--muted-2);
 }
 
@@ -2123,5 +1924,5 @@
   width: 100%;
   height: 520px;
   border: 0;
-  background: #ffffff;
+  background: var(--email-card);
 }

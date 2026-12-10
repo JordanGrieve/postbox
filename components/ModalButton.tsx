@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Button, type ButtonLook } from "@/components/Button";
 import Modal from "@/components/Modal";
 
 /**
@@ -18,9 +19,9 @@ export default function ModalButton({
   title,
   closeLabel,
   size = "md",
-  buttonClassName = "stg-button stg-button--secondary",
+  variant = "secondary",
   children,
-}: {
+}: Pick<ButtonLook, "variant"> & {
   /** The button's text. */
   label: string;
   /** The modal's heading. */
@@ -28,20 +29,14 @@ export default function ModalButton({
   /** The cross's accessible name. */
   closeLabel: string;
   size?: "sm" | "md";
-  buttonClassName?: string;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button
-        type="button"
-        className={buttonClassName}
-        aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
-      >
+      <Button variant={variant} aria-haspopup="dialog" onClick={() => setOpen(true)}>
         {label}
-      </button>
+      </Button>
       <Modal
         open={open}
         onClose={() => setOpen(false)}

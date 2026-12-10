@@ -10,10 +10,10 @@ import "../../skeleton.css";
  * Every box carries its real class, so the padding, radii and row gap come
  * from mail.css and cannot drift from the real results.
  *
- * The search box is drawn as its fixed 42px shell, so the results below it
- * start where the real ones will. Group headers are left out: how many groups
- * come back is exactly what we do not know yet, and inventing three of them
- * would be inventing a shape of result.
+ * The search box is drawn as its fixed shell, so the results below it start
+ * where the real ones will. One group header: how many groups come back is
+ * exactly what we do not know yet, but any results at all have one, and
+ * without it the first result sat 30px too high (10 Dec 2026).
  *
  * Each result is the ticket shape, the first group the page renders: title
  * and time, who it is from, then the chips row (source, reference).
@@ -29,10 +29,11 @@ export default function SearchLoading() {
           />
           <span
             className="pbm-search-input pbk-text pbk-text--fixed"
-            style={{ width: 172 }}
+            style={{ flex: 1, minWidth: 0 }}
           >
             &nbsp;
           </span>
+          <span className="stg-button pbk-fill">Search</span>
         </div>
         <p className="pbm-results-meta pbk-text" style={{ width: 108 }}>
           &nbsp;
@@ -41,6 +42,10 @@ export default function SearchLoading() {
 
       <div className="pbm-results-scroll pb-scroll">
         <div className="pbm-group">
+          <div className="pbm-group-head" aria-hidden>
+            <span className="pbm-group-title pbk-text pbk-words">Tickets</span>
+            <span className="pbm-group-count pbk-fill">12</span>
+          </div>
           <div className="pbm-group-body" aria-hidden>
             {[
               { title: "62%", line: "38%" },

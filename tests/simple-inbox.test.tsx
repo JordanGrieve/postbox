@@ -3,6 +3,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, cleanup, fireEvent, screen } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { readCss } from "./css-source";
 import MessageList from "../components/mail/MessageList";
 import Thread from "../components/mail/Thread";
 import { parseInboxView } from "../app/(dashboard)/queries";
@@ -30,7 +31,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const read = (p: string) => readFileSync(join(__dirname, "..", p), "utf8");
+const read = (p: string) => (p.endsWith(".css") ? readCss(p) : readFileSync(join(__dirname, "..", p), "utf8"));
 
 const row = {
   id: 7,

@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { ButtonLink } from "@/components/Button";
 import { settingsSectionFor } from "@/lib/settings-sections";
 import { Icon } from "@/components/mail/icons";
 
@@ -24,10 +24,10 @@ export default function SettingsBackLink() {
 
   return (
     <nav className="stg-back-bar" aria-label="Back">
-      <Link prefetch={false} href={section.href} className="stg-back">
+      <ButtonLink href={section.href} variant="tertiary" className="stg-back">
         <Icon name="back" className="stg-back-icon" />
         {section.label}
-      </Link>
+      </ButtonLink>
     </nav>
   );
 }

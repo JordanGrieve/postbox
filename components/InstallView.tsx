@@ -1,3 +1,4 @@
+import { ButtonLink } from "./Button";
 import CopyButton from "./CopyButton";
 import InstallCodeBlock from "./InstallCodeBlock";
 import InstallModes from "./InstallModes";
@@ -497,9 +498,9 @@ integration, however well the submission works.
             as one file. It contains your customers&rsquo; personal data, so
             keep it somewhere safe.
           </p>
-          <a className="sti-download" href="/api/workspace/export" download>
+          <ButtonLink variant="secondary" href="/api/workspace/export" download>
             Download my data
-          </a>
+          </ButtonLink>
         </Section>
       </div>
     </div>

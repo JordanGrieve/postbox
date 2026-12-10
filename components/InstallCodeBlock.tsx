@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Button } from "./Button";
 import CopyButton from "./CopyButton";
 import type { Token } from "../lib/highlight";
 
@@ -117,21 +118,19 @@ export default function InstallCodeBlock({
       */}
       <div className="sti-code-copy">
         {clipped && (
-          <button
-            type="button"
-            className="sti-code-more"
+          <Button
+            variant="secondary"
             onClick={() => setExpanded((v) => !v)}
             aria-expanded={expanded}
             aria-label={`${expanded ? "Show less" : "Show more"} code — ${name}`}
           >
             {expanded ? "Show less code" : "Show more code"}
-          </button>
+          </Button>
         )}
         <CopyButton
           value={code}
           label="Copy snippet"
           ariaLabel={`Copy snippet — ${name}`}
-          compact
         />
       </div>
       {/*

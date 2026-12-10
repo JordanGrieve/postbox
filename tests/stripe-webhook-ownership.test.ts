@@ -33,9 +33,9 @@ describe("app/api/webhooks/stripe applySubscription", () => {
     }
   });
 
-  it("adopts a recognized paid plan, but only retains an unmapped or paused subscription on a trial", () => {
+  it("adopts a recognized paid plan, but only retains an unmapped or paused subscription on a trial, or an unmapped one on a beta tester", () => {
     // Unknown or paused subscriptions must not replace an operator comp, but
-    // a trial must retain the Stripe id so it cannot start a second checkout.
+    // a trial (and, for an unmapped one, a beta tester) must retain the Stripe id so it cannot start a second checkout.
     expect(apply).toMatch(/const canAdoptRecognizedPlan = grants && plan !== null;/);
     expect(apply).toMatch(/const canRetainTrialSubscription = !ended && \(paused \|\| !plan\);/);
     expect(apply).toMatch(

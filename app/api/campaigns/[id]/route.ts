@@ -12,6 +12,7 @@ import {
   updateCampaign,
 } from "@/lib/campaign-send";
 import { diagnoseCampaign } from "@/lib/campaign-health";
+import { newsletterUsage } from "@/lib/newsletter-cap-store";
 import { deliveryModeFromEnv, isLiveDeliveryMode } from "@/lib/deliver";
 import {
   campaignPatchBody,
@@ -75,6 +76,19 @@ export async function GET(
     // for, and "we could not tell" is an honest answer.
   }
 
+  // A beta tester's newsletter cap, for a draft: one already scheduled has its
+  // place. Nobody else has a cap, so nobody else pays for the read.
+  let cap: Parameters<typeof diagnoseCampaign>[0]["newsletterCap"] = null;
+  if (entitlement?.plan === "beta" && campaign.status === "draft") {
+    const when = new Date();
+    try {
+      const usage = await newsletterUsage(workspace.id, when, { exceptId: campaignId });
+      if (usage) cap = { ...usage, when };
+    } catch {
+      // As above: the panel says nothing rather than failing the request.
+    }
+  }
+
   // The environment is read HERE and the answers passed down as booleans —
   // lib/campaign-health.ts reads no env of its own, which is what lets every
   // one of its branches be tested without breaking production to reproduce
@@ -84,6 +98,7 @@ export async function GET(
     recipients,
     postalAddress: workspace.postalAddress,
     emailAllowance,
+    newsletterCap: cap,
     env: {
       sweepConfigured: Boolean((process.env.CRON_SECRET ?? "").trim()),
       senderConfigured: Boolean(

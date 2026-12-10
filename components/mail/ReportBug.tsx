@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
+import { Button } from "@/components/Button";
 import Modal from "@/components/Modal";
 import LiveRegion from "@/components/LiveRegion";
 
@@ -123,9 +124,9 @@ export default function ReportBugModal({ open, onClose }: { open: boolean; onClo
       </LiveRegion>
       {sent ? (
         <div className="pbm-bug">
-          <button ref={doneRef} type="button" className="stg-button stg-button--wide" onClick={close}>
+          <Button ref={doneRef} wide onClick={close}>
             Done
-          </button>
+          </Button>
         </div>
       ) : (
         <form className="pbm-bug" onSubmit={submit} noValidate>
@@ -153,13 +154,9 @@ export default function ReportBugModal({ open, onClose }: { open: boolean; onClo
           <LiveRegion kind="alert" id="pbm-bug-error" className="pbm-bug-error">
             {error}
           </LiveRegion>
-          <button
-            type="submit"
-            className="stg-button stg-button--wide"
-            aria-disabled={sending || !message.trim() || undefined}
-          >
+          <Button type="submit" wide aria-disabled={sending || !message.trim() || undefined}>
             {sending ? "Sending…" : "Send report"}
-          </button>
+          </Button>
         </form>
       )}
     </Modal>

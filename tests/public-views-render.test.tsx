@@ -130,14 +130,15 @@ vi.mock("@clerk/nextjs", async (importOriginal) => {
   const React = await import("react");
   const h = React.createElement;
   function card(title: string) {
-    return function ClerkCardStandIn({ appearance }: { appearance?: { variables?: Record<string, string> } }) {
+    return function ClerkCardStandIn({ appearance }: { appearance?: { variables?: Record<string, string>; elements?: { socialButtonsBlockButton?: { "&&&"?: Record<string, string> } } } }) {
       const v = appearance?.variables ?? {};
+      const googleBorder = appearance?.elements?.socialButtonsBlockButton?.["&&&"]?.border;
       const button = { minHeight: "44px", width: "100%", borderRadius: v.borderRadius, font: "inherit", fontWeight: 600 };
       return h(
         "div",
         { className: "cl-card", style: { background: v.colorBackground, color: v.colorForeground, borderRadius: "16px", padding: "28px", textAlign: "left", width: "min(400px, 100%)", boxSizing: "border-box" } },
         h("h1", { style: { fontSize: "1.0625rem", margin: "0 0 18px" } }, title),
-        h("button", { type: "button", style: { ...button, background: v.colorInput, color: v.colorInputForeground, border: `1px solid ${v.colorBorder}` } }, "Continue with Google"),
+        h("button", { type: "button", style: { ...button, background: v.colorInput, color: v.colorInputForeground, border: googleBorder } }, "Continue with Google"),
         h(
           "label",
           { style: { display: "grid", gap: "6px", margin: "16px 0", fontSize: "0.8125rem" } },
@@ -196,6 +197,7 @@ const OUT = process.env.PUBLIC_HARNESS_OUT;
 const SHEETS = [
   "app/globals.css",
   "app/home.css",
+  "app/auth.css",
   "app/pricing/pricing.css",
   "app/contact/contact.css",
   "app/s/subscribe.css",
@@ -483,7 +485,7 @@ describe("the pages a stranger can reach render, and can be measured", () => {
       expect(html, name).toMatch(/<main id="main"/);
       // The real appearance reached the card: the primary button's ink is the
       // token, not white.
-      expect(html, name).toContain("color:var(--on-accent)");
+      expect(html, name).toContain("color:var(--auth-on-accent)");
     }
   });
 

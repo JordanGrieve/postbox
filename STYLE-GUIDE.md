@@ -44,10 +44,18 @@ mirrors dark.
 
 Rules:
 
-- **Never write a colour in a component or a component stylesheet.** Read a
-  token. The only literal hexes allowed are the theme swatches in
-  `ThemePicker.tsx` (they must show a theme that is NOT applied) and the
-  impersonation pill (it must look identical in every theme).
+- **Never write a value that has a token** (10 Dec 2026): a colour, font
+  size, weight, spacing, corner, transition time or `z-index`, in a stylesheet
+  or an inline style. `tests/design-tokens.test.ts` fails on one, on a token
+  nobody uses, and on a `var()` nothing declares.
+- **A colour is written down only in `app/globals.css`**, plus the console's
+  own inks on `.pba-root`. Things that look the same in both themes have
+  fixed tokens there: `--pill-*` (the impersonation pill), `--email-*`,
+  `--mac-*`, `--scrim-*`. Written out on purpose: `ErrorShell.tsx` (it may
+  have no stylesheet), `opengraph-image.tsx`, emails, and a client's own
+  brand colour.
+- **A token that reads another goes in the `:root, [data-theme]` block**, not
+  on `:root` alone, or it keeps the page's palette inside the console.
 - **Forced colours are the one place to name a colour (4 Dec 2026).**
   Windows' contrast themes replace every colour with the system's own and
   drop `box-shadow`. So a state shown only by a colour or a shadow, such as
@@ -95,15 +103,24 @@ Rules:
 Plus Jakarta Sans for everything; Spline Sans Mono for code and ids. Sizes
 in `rem` only — `tests/type-scale.test.ts` fails CI on a `px` font-size.
 
-| Role | Size | Weight |
-| --- | --- | --- |
-| Page title (`h1`) | 1.25rem | 800 |
-| Section heading | 0.84375rem | 800 |
-| Body, message text | 0.84375rem, line-height 1.55 | 500 |
-| Card title, nav row | 0.84375rem | 700 |
-| Meta, timestamps | 0.75rem | 600–700 |
-| Chips and badges | 0.75rem | 700 |
-| Counts in pills | 0.6875rem | 800 |
+**Nothing under 12px** (Jordan, 10 Dec 2026), on any screen or in any email.
+`--fs-xs` is the floor; `tests/type-scale.test.ts` reads the source and
+`__minText()` measures the page.
+
+| Token | Size | Role | Weight |
+| --- | --- | --- | --- |
+| `--fs-xs` | 0.75rem (12) | Meta, timestamps, chips, badges, counts | 600–800 |
+| `--fs-sm` | 0.8125rem (13) | Buttons, secondary text | 500–700 |
+| `--fs-md` | 0.875rem (14) | Body (line-height 1.55), card titles, nav rows, section headings | 500–800 |
+| `--fs-lg` | 0.9375rem (15) | Public-page body, sub-headings | 500–800 |
+| `--fs-xl` … `--fs-3xl` | 16, 17, 18 | Pane, card and modal titles | 800 |
+| `--fs-4xl` | 1.25rem (20) | Page title (`h1`) | 800 |
+| `--fs-5xl` … `--fs-7xl` | 22, 24, 26 | Big numbers, public titles | 800 |
+| `--fs-section-xs` … `--fs-hero` | `clamp()` | Public headings that grow with the window | 800 |
+
+Weights are `--fw-medium/semibold/bold/heavy` (500–800). Line heights are
+`--lh-none/tight/heading/snug/normal/body/relaxed/loose/prose` (1 to 1.7).
+Only a display heading's own line height is written as a number.
 
 - Body line-height **1.5**. Headings may be tighter.
 - Reading width **46ch**. `ch` is the width of "0", and real sentences in
@@ -141,9 +158,18 @@ header had six 24px controls when this was decided.
   is a target.
 - **A control nobody can reach is not a target**: a disabled placeholder in
   the phone header is hidden, not shrunk.
-- Spacing scale: 4 / 6 / 8 / 12 / 16 / 18 / 24. Page padding 18px on a
-  phone, 20px on desktop. Radii: 10 (chips), 12 (buttons), 14 (nav rows,
-  folder chips), 16 (search), 20 (cards), 26–28 (sheets).
+- **Spacing is `--space-N`**, N in px: 2 / 4 / 6 / 8 / 10 / 12 / 14 / 16 / 18 /
+  20 / 24 / 32 and up to 72. The odd ones (3, 5, 7…) are what older screens
+  were drawn with; don't reach for them in new work. Page padding is 18 on a
+  phone, 20 on desktop. Left as numbers: a 1px line, a negative hit-area or
+  full-bleed inset, a width, and one-off offsets over 32px.
+- **Corners are `--radius-N`**: 10 (chips, buttons), 12, 14 (nav rows, folder
+  chips), 16 (search), 20 (cards), 26–28 (sheets), `--radius-pill`. A circle
+  is `50%`.
+- **Elevation** is `--elev-*`; **time** is `--dur-fast` (160ms),
+  `--dur-base` (220ms), `--dur-slow`, `--dur-slower`.
+- A `@media` condition cannot read a `var()`, so its width stays a number.
+- `var(--tap-min, 44px)` is the one `var()` that keeps a fallback.
 
 ## 5. The pieces
 
@@ -189,6 +215,28 @@ touch listeners in `ContactRail.tsx`, because `touch-action` cannot express
 a conditional claim. Past 110px of travel, release closes; a system cancel
 never closes.
 
+### Every sheet (10 Dec 2026)
+
+`components/Modal.tsx` (a sheet at 640px and below) and the contact sheet:
+
+- **The heading and cross stay put; only the body under them scrolls.** In
+  the modal they sit outside `.pb-modal-inner`. Anything that must not
+  scroll away goes beside them, not in the children.
+- **The ground carries on below the screen.** A sheet pulled up gives 28px,
+  and whatever was under its bottom edge showed. A new sheet needs the same.
+- **The grip's focus ring is round its bar**, never round the full-width
+  strip, where it crosses the heading. Opened by touch, focus starts on the
+  heading; opened by a key, on the cross.
+
+`tests/sheets-browser.test.ts` drags them in a real Chrome.
+
+### What sits on top of what (10 Dec 2026)
+
+Every `z-index` is a `--z-*` token from `app/globals.css`, where the whole
+order is written down; `tests/z-index.test.ts` fails on a bare number. The
+impersonation pill is over the trial banner and under everything that covers
+the page: the menu drawer, the sheets and their scrims.
+
 ### Swipe rows (inbox, Open folder)
 
 Archive on the right, trash on the left, 72px actions, 160px reveal.
@@ -197,18 +245,32 @@ vertical scroll is never captured.
 
 ### Buttons
 
-**The standard button is `.stg-button`** (app/globals.css since 11 Sep 2026 —
-it moved out of settings.css the first time a screen outside Settings needed
-it, and kept its name because nine screens carry it), the look of the
-Forms page's Create: `--accent-grad`, `--on-accent` ink, 44px, radius 10,
-0.8125rem/700.
-`.stg-button--wide` is the full-width 48px form for a form's one committing
-action (Send invite). New screens use these classes. Quiet: `--surface-3`
-ground, `--text` ink. Destructive: `--pdf-fg` ink on `--pdf-bg`. On the
-always-dark brand panel (the homepage hero and closing band) the primary
-button inverts to `--brand-panel-fg` with `--brand-panel` ink, or it would be
-black on black in light. No coloured glows or gradients: `--glow` is
-transparent and every gradient token is flat.
+**Three, and that's it** (Jordan, 10 Dec 2026): primary, secondary, tertiary.
+Use `<Button>` or `<ButtonLink>` from `components/Button.tsx`; nothing else
+may carry the `.stg-button` classes, which are drawn once in
+`app/globals.css`. `tests/button-component.test.tsx` fails on a raw class, a
+fourth variant, or an old button style coming back.
+
+| `variant` | For | Looks like |
+| --- | --- | --- |
+| `primary` (the default) | The one thing this part of the screen is for | `--accent-grad`, `--on-accent` ink |
+| `secondary` | The other half of a pair; a way back; anything that isn't the point | `--surface-3`, `--border-strong`, `--text` ink; fills with the accent on hover |
+| `tertiary` | A quiet action in a row or under a block ("Change", "See every step") | Text only, `--accent-text` ink |
+
+- **One size**: 44px, radius 10, 0.8125rem/700. `wide` fills the container
+  and changes nothing else. `className` is for layout only.
+- **`tone="danger"` is not a fourth.** A destructive verb takes the red ink
+  (`--pdf-fg`) on whichever of the three it is. The yes in a modal is a
+  primary; the button that opens the question is secondary or tertiary.
+- **On the plan card in the sidebar**, whose ground is the accent, the
+  primary inverts to `--brand-panel-fg` on `--brand-panel-deep`
+  (`.pbm-pro .stg-button`). That is the place overriding the button, not
+  another variant.
+- **Not buttons for this purpose**: icon-only controls, tabs and segments,
+  chips, nav rows, menu items, rows you click, switches, and a link in a
+  sentence.
+- No coloured glows or gradients: `--glow` is transparent and every gradient
+  token is flat.
 
 ### Changing a shared class on one screen (4 Dec 2026)
 
@@ -265,8 +327,9 @@ An act that cannot be taken back — sending now, removing a teammate,
 revoking a form key, deleting a note — asks first, through
 `components/ConfirmButton.tsx` (the shared modal). The question is the
 heading, the consequence is one sentence, the buttons are Cancel and the
-verb (never "OK"), and focus starts on Cancel. Destructive verbs are
-`.stg-button--danger`; a send that destroys nothing is the primary button.
+verb (never "OK"), and focus starts on Cancel. Destructive verbs take the
+danger tone; a send that destroys nothing (`destructive={false}`) is the plain
+primary.
 
 ### Work kept on the device (3 Dec 2026)
 
@@ -289,14 +352,14 @@ says it cannot tell whether the save or send happened, never that it did not.
 
 ### Focus
 
-`outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 2px`
+`outline: 2px solid var(--focus-ring); outline-offset: 2px`
 on `:focus-visible`, everywhere. Never remove an outline without replacing
 it. Never use `--accent` as the ring: it was deepened for text and dropped
 under 3:1 on the nav.
 
 ### Motion
 
-Transitions 160ms ease; sheet and drawer 220ms. Do not write your own
+Transitions `--dur-fast` (160ms) ease; sheet and drawer `--dur-base` (220ms). Do not write your own
 `prefers-reduced-motion` block — the blanket rule at the end of
 `globals.css` covers every animation and transition, and
 `tests/reduced-motion.test.ts` pins that it is last.

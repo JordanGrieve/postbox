@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import type { ContactNoteDTO, NoteResult } from "./types";
 import { MAX_NOTE_LENGTH } from "@/lib/contact-notes";
+import { Button } from "@/components/Button";
 import ConfirmButton from "@/components/ConfirmButton";
 import LiveRegion from "@/components/LiveRegion";
 
@@ -125,9 +126,9 @@ export default function ContactNotes({
           {error}
         </LiveRegion>
         {hasDraft && (
-          <button className="pbn-add" type="submit" aria-disabled={saving || undefined}>
+          <Button className="pbn-save" type="submit" aria-disabled={saving || undefined}>
             {saving ? "Saving…" : "Save note"}
-          </button>
+          </Button>
         )}
       </form>
 
@@ -162,7 +163,7 @@ export default function ContactNotes({
                   <ConfirmButton
                     label="Delete"
                     ariaLabel="Delete this note"
-                    buttonClassName="pbn-del"
+                    variant="tertiary"
                     title="Delete this note?"
                     confirmText="Delete note"
                     closeLabel="Close delete this note"

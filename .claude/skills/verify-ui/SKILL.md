@@ -63,8 +63,8 @@ Then repeat with `?theme=dark`, and with `agent-browser set viewport 1280 900`.
   should be 0. Only `inline` (a link in a sentence) is exempt.
 - **Wrap each eval in an IIFE.** Successive evals share one page, and a second
   top-level `const` throws.
-- Also run `__names()`, `__headings()` (one h1), `__structure()`,
-  `__links()`, `__textBlocks()`, `__textSpacing()` and `__textZoom()` on the
+- Also run `__minText()` (nothing under 12px), `__names()`, `__headings()`
+  (one h1), `__structure()`, `__links()`, `__textBlocks()`, `__textSpacing()` and `__textZoom()` on the
   views you changed.
 - **Never call `__audit()` in a driven pane.** It waits on
   `requestAnimationFrame`, which does not fire in a hidden document, and

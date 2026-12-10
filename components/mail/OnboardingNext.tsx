@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { useRef, useState } from "react";
+import { ButtonLink } from "@/components/Button";
 import LiveRegion from "@/components/LiveRegion";
 import type { OnboardingProgress } from "@/lib/onboarding";
 import { StepAddress } from "./OnboardingChecklist";
@@ -142,9 +142,8 @@ export default function OnboardingNext({
               <p className="pbo-detail">{step.detail}</p>
               {step.address && <StepAddress value={step.address} />}
             </div>
-            <Link
-              prefetch={false}
-              className="pbo-go"
+            <ButtonLink
+              className="pbo-do"
               href={step.href}
               aria-label={`Do it: ${step.title}`}
               /* Tab to a card's button brings the whole card in, lined up
@@ -157,16 +156,16 @@ export default function OnboardingNext({
               }
             >
               Do it
-            </Link>
+            </ButtonLink>
           </li>
         ))}
       </ol>
 
       <LiveRegion className="stg-sr-only">{shown}</LiveRegion>
 
-      <Link prefetch={false} className="pbo-all" href="/getting-started">
+      <ButtonLink variant="tertiary" href="/getting-started">
         See every step
-      </Link>
+      </ButtonLink>
     </section>
   );
 }

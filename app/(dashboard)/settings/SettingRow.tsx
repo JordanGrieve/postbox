@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { Button } from "@/components/Button";
 import LiveRegion from "@/components/LiveRegion";
 
 /**
@@ -104,10 +105,10 @@ export function SettingRow({
       </dd>
       {!editing && !actionHidden && (
         <dd className="stg-biz-side">
-          <button
+          <Button
             ref={actionRef}
-            type="button"
-            className={danger ? "stg-biz-action stg-biz-action--danger" : "stg-biz-action"}
+            variant="tertiary"
+            tone={danger ? "danger" : undefined}
             aria-label={actionLabel ?? `${action} ${label.toLowerCase()}`}
             onClick={() => {
               setSaved(false);
@@ -115,7 +116,7 @@ export function SettingRow({
             }}
           >
             {action}
-          </button>
+          </Button>
         </dd>
       )}
     </div>
@@ -220,17 +221,12 @@ export function EditorActions({
   return (
     <>
       <div className="stg-biz-actions" ref={wrapRef}>
-        <button type="submit" className="stg-button" disabled={saving || !canSave}>
+        <Button type="submit" disabled={saving || !canSave}>
           {saving ? "Saving…" : saveText}
-        </button>
-        <button
-          type="button"
-          className="stg-button stg-button--secondary"
-          onClick={onCancel}
-          disabled={saving}
-        >
+        </Button>
+        <Button variant="secondary" onClick={onCancel} disabled={saving}>
           Cancel
-        </button>
+        </Button>
       </div>
       <LiveRegion
         kind="alert"

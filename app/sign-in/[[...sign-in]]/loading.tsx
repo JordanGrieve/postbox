@@ -1,4 +1,5 @@
 import CentredSkeleton from "@/components/skeletons/CentredSkeleton";
+import "../../auth.css";
 
 /**
  * Sign in.
@@ -9,5 +10,5 @@ import CentredSkeleton from "@/components/skeletons/CentredSkeleton";
  * mounts. See components/skeletons/CentredSkeleton.tsx.
  */
 export default function Loading() {
-  return <CentredSkeleton label="Loading sign in" height={380} />;
+  return <CentredSkeleton label="Loading sign in" />;
 }

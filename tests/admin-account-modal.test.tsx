@@ -293,6 +293,20 @@ describe("trial and plan controls", () => {
     expect(Array.from(plan.options, (o) => o.value)).not.toContain("growth");
   });
 
+  it("a beta tester has no trial to extend, and can move to a plan or back to trial", () => {
+    const dialog = openAccount([...accounts, { ...comped, plan: "beta" }], "Pilot Bakery");
+    expect(within(dialog).queryByRole("button", { name: "Extend trial" })).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Return to trial" })).toBeTruthy();
+    const plan = within(dialog).getByLabelText(/change the free plan/i) as HTMLSelectElement;
+    expect(Array.from(plan.options, (o) => o.value)).toEqual(["starter", "growth", "business"]);
+    expect(within(dialog).getByText("Beta")).toBeTruthy();
+  });
+
+  it("a trial can be made a beta tester", () => {
+    const dialog = openAccount([...accounts, onTrial], "New Tester");
+    expect(within(dialog).getByRole("option", { name: "Beta tester" })).toBeTruthy();
+  });
+
   it("a workspace paying through Stripe is offered none of them", () => {
     // The fixture's default: starter, with a live subscription.
     const dialog = openAccount(accounts, "Amoria");

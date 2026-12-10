@@ -302,6 +302,26 @@ describe("comping a plan", () => {
     expect(url).toContain("comped=");
   });
 
+  it("makes a trial a beta tester the same way, recorded first", async () => {
+    const url = await redirectOf(compPlanAction(form({ workspaceId: "7", plan: "beta" })));
+    expect(h.recordAdminAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "workspace_plan_comped",
+        detail: "Beta tester, free, no Stripe subscription (was trial)",
+      }),
+    );
+    expect(h.compPlan).toHaveBeenCalledWith(7, "beta");
+    expect(h.order).toEqual(["record", "comp"]);
+    expect(decodeURIComponent(url)).toContain("plan=Beta tester");
+  });
+
+  it("will not make a paying workspace a beta tester", async () => {
+    h.getWorkspaceById.mockResolvedValue({ ...base, plan: "growth", stripeSubscriptionId: "sub_live" });
+    await redirectOf(compPlanAction(form({ workspaceId: "7", plan: "beta" })));
+    expect(h.compPlan).not.toHaveBeenCalled();
+    expect(h.recordAdminAction).not.toHaveBeenCalled();
+  });
+
   it("refuses a plan id that does not exist", async () => {
     await redirectOf(compPlanAction(form({ workspaceId: "7", plan: "enterprise" })));
     expect(h.compPlan).not.toHaveBeenCalled();
@@ -314,6 +334,14 @@ describe("returning a comped workspace to trial", () => {
     await redirectOf(returnToTrialAction(form({ workspaceId: "7" })));
     expect(h.returnToTrial).toHaveBeenCalledWith(7);
     expect(h.order).toEqual(["record", "untrial"]);
+  });
+
+  it("does it for a beta tester, and the record does not call them comped", async () => {
+    h.getWorkspaceById.mockResolvedValue({ ...base, plan: "beta" });
+    await redirectOf(returnToTrialAction(form({ workspaceId: "7" })));
+    expect(h.returnToTrial).toHaveBeenCalledWith(7);
+    const logged = h.recordAdminAction.mock.calls[0][0] as { detail: string };
+    expect(logged.detail).toMatch(/^was a beta tester; trial ends /);
   });
 
   it("refuses a workspace paying through Stripe, and one already on the trial", async () => {

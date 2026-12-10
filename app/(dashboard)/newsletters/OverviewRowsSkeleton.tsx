@@ -1,7 +1,9 @@
 "use client";
 
-import { useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { STATUS_LABEL } from "../subscribers/labels";
 import "../../subscribers.css";
+import "../../skeleton.css";
 
 /**
  * The part of the /newsletters skeleton below the tabs, which depends on the
@@ -16,17 +18,20 @@ import "../../subscribers.css";
 export function CampaignRows() {
   return (
     <ul className="nl-ov-list" aria-hidden>
-      {[180, 220, 150, 200].map((w, i) => (
-        <li className="nl-ov-row" key={i}>
+      {/* The welcome email is always the first row, so it is drawn in its own
+          words, painted over; the rest are example lengths. */}
+      {[
+        ["Welcome email", "Sent automatically when someone signs up", "Edit"],
+        ["Spring menu and opening hours", "Sent 3 Nov to 104 people", "View"],
+        ["October news", "Sent 12 Oct to 98 people", "View"],
+        ["Thank you for a great summer", "Sent 1 Sep to 96 people", "View"],
+      ].map(([name, meta, act]) => (
+        <li className="nl-ov-row" key={name}>
           <div className="nl-ov-row-text">
-            <div className="nl-ov-row-name pbk-text" style={{ width: w, maxWidth: "100%" }}>
-              &nbsp;
-            </div>
-            <div className="nl-ov-row-meta pbk-text" style={{ width: w - 40 }}>
-              &nbsp;
-            </div>
+            <div className="nl-ov-row-name pbk-text pbk-words">{name}</div>
+            <div className="nl-ov-row-meta pbk-text pbk-words">{meta}</div>
           </div>
-          <div className="pbk-fill nl-ov-act" style={{ width: 96, height: 44, borderRadius: 10 }} />
+          <div className="stg-button stg-button--secondary nl-ov-act pbk-fill">{act}</div>
         </li>
       ))}
     </ul>
@@ -41,15 +46,19 @@ function PeopleRows() {
           jumped down when the page arrived (Jordan, 30 Nov 2026: "its not
           the correct layout"). */}
       <div className="psb-tools">
-        {[150, 150].map((w, i) => (
-          <span key={i} className="stg-button stg-button--secondary pbk-fill" style={{ width: w }} />
+        {/* The real labels, painted over, so each is exactly as wide. */}
+        {["Import subscribers", "Export subscribers"].map((label) => (
+          <span key={label} className="stg-button stg-button--secondary pbk-fill">
+            {label}
+          </span>
         ))}
       </div>
       {/* All, then one filter per subscriber status. */}
       <div className="psb-filters">
-        {[64, 108, 120, 92, 112].map((w, i) => (
-          <span className="psb-filter pbk-fill" style={{ width: w }} key={i}>
-            &nbsp;
+        {["All", ...Object.values(STATUS_LABEL)].map((name) => (
+          <span className="psb-filter pbk-fill" key={name}>
+            {name}
+            <span className="psb-filter-count">0</span>
           </span>
         ))}
       </div>
@@ -68,18 +77,10 @@ function PeopleRows() {
               </span>
               {/* Consent, status, source and when, as each real row has. */}
               <span className="psb-meta">
-                <span className="psb-consent pbk-fill" style={{ width: 70 }}>
-                  &nbsp;
-                </span>
-                <span className="psb-chip pbk-fill" style={{ width: 74 }}>
-                  &nbsp;
-                </span>
-                <span className="psb-source pbk-text" style={{ width: 68 }}>
-                  &nbsp;
-                </span>
-                <span className="psb-when pbk-text" style={{ width: 56 }}>
-                  &nbsp;
-                </span>
+                <span className="psb-consent pbk-fill">Consent ✓</span>
+                <span className="psb-chip pbk-fill">Subscribed</span>
+                <span className="psb-source pbk-text">Signup form</span>
+                <span className="psb-when pbk-text">2d</span>
               </span>
             </div>
           </li>
@@ -89,7 +90,25 @@ function PeopleRows() {
   );
 }
 
+export type OverviewTab = "newsletters" | "people";
+
+/**
+ * One tab's rows, for a place that knows which tab: the page's Suspense
+ * fallback, and OverviewTabs the moment a tab is tapped. Brings its own .pbk,
+ * which every skeleton fill hangs off; loading.tsx has one further out.
+ */
+export function TabRowsSkeleton({ tab }: { tab: OverviewTab }) {
+  return (
+    <div className="pbk" aria-busy="true">
+      {tab === "people" ? <PeopleRows /> : <CampaignRows />}
+    </div>
+  );
+}
+
 export default function OverviewRowsSkeleton() {
   const tab = useSearchParams().get("tab");
-  return tab === "people" ? <PeopleRows /> : <CampaignRows />;
+  // /subscribers redirects to the People tab, and shows this while it does:
+  // its own URL has no ?tab, so until 10 Dec 2026 it drew newsletter rows.
+  const onSubscribers = usePathname() === "/subscribers";
+  return tab === "people" || onSubscribers ? <PeopleRows /> : <CampaignRows />;
 }

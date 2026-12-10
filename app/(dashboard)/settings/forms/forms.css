@@ -5,10 +5,10 @@
 
 .pbf-card {
   border: 1px solid var(--border-soft);
-  border-radius: 14px;
+  border-radius: var(--radius-14);
   background: var(--surface);
-  padding: 16px 18px;
-  margin-bottom: 12px;
+  padding: var(--space-16) var(--space-18);
+  margin-bottom: var(--space-12);
 }
 
 /* The workspace key. Quieter than a real form: it is context, not a thing to
@@ -21,7 +21,7 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--space-16);
 }
 .pbf-main {
   min-width: 0;
@@ -29,19 +29,19 @@
 }
 
 .pbf-name {
-  margin: 0 0 4px;
-  font-size: 0.9375rem;
-  font-weight: 700;
+  margin: 0 0 var(--space-4);
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-bold);
   color: var(--text);
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   flex-wrap: wrap;
 }
 .pbf-note {
   margin: 0;
-  font-size: 0.8125rem;
-  line-height: 1.55;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-body);
   color: var(--muted);
   max-width: 46ch;
 }
@@ -54,8 +54,8 @@
 .pbf-count {
   margin: 0;
   flex: none;
-  font-size: 0.8125rem;
-  font-weight: 700;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
@@ -68,19 +68,19 @@
 
 .pbf-input {
   width: 100%;
-  padding: 9px 11px;
-  border-radius: 10px;
+  padding: var(--space-9) var(--space-11);
+  border-radius: var(--radius-10);
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text);
   font: inherit;
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
 }
 /* The name field is the heading. It has to read as a title first and as an
    input second, or the list looks like a form to fill in. */
 .pbf-input--name {
-  font-size: 0.9375rem;
-  font-weight: 700;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-bold);
   background: transparent;
   border-color: transparent;
   padding-left: 0;
@@ -89,15 +89,15 @@
 .pbf-input--name:focus {
   background: var(--surface-2);
   border-color: var(--border);
-  padding-left: 11px;
+  padding-left: var(--space-11);
 }
 
 .pbf-keyrow {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-top: 12px;
-  padding-top: 12px;
+  gap: var(--space-10);
+  margin-top: var(--space-12);
+  padding-top: var(--space-12);
   border-top: 1px solid var(--border-soft);
   flex-wrap: wrap;
 }
@@ -106,9 +106,9 @@
   flex: 1;
   min-width: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.78125rem;
-  padding: 8px 10px;
-  border-radius: 9px;
+  font-size: var(--fs-sm);
+  padding: var(--space-8) var(--space-10);
+  border-radius: var(--radius-9);
   background: var(--surface-3);
   border: 1px solid var(--border-soft);
   color: var(--text-2);
@@ -118,48 +118,32 @@
   white-space: nowrap;
 }
 
-.pbf-btn {
+.pbf-keyrow .stg-button,
+.pbf-newrow .stg-button {
   flex: none;
-  padding: 8px 14px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  color: var(--text);
-  font: inherit;
-  font-size: 0.8125rem;
-  font-weight: 700;
-  cursor: pointer;
-}
-.pbf-btn:hover {
-  border-color: var(--border-strong);
-}
-.pbf-btn--primary {
-  background: var(--accent-grad);
-  border-color: transparent;
-  color: var(--on-accent);
 }
 
 .pbf-new {
-  margin: 22px 0 26px;
+  margin: var(--space-22) 0 var(--space-26);
 }
 .pbf-newform {
-  margin-top: 8px;
+  margin-top: var(--space-8);
 }
 .pbf-label {
   display: block;
-  font-size: 0.8125rem;
-  font-weight: 700;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
   color: var(--text-2);
-  margin-bottom: 6px;
+  margin-bottom: var(--space-6);
 }
 .pbf-newrow {
   display: flex;
-  gap: 8px;
+  gap: var(--space-8);
   align-items: center;
 }
 .pbf-hint {
-  margin: 8px 0 0;
-  font-size: 0.78125rem;
+  margin: var(--space-8) 0 0;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -176,19 +160,19 @@
  * install is how a warning gets ignored when it is real.
  */
 .pbf-warn {
-  margin: 10px 0 0;
-  padding: 9px 11px;
-  border-radius: 10px;
+  margin: var(--space-10) 0 0;
+  padding: var(--space-9) var(--space-11);
+  border-radius: var(--radius-10);
   background: var(--warn-bg);
   color: var(--warn-fg);
-  font-size: 0.78125rem;
-  line-height: 1.5;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
 }
 
 @media (max-width: 640px) {
   .pbf-row {
     flex-direction: column;
-    gap: 6px;
+    gap: var(--space-6);
   }
   .pbf-newrow {
     flex-direction: column;

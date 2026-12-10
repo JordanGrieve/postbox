@@ -3,6 +3,7 @@ import { SignUp } from "@clerk/nextjs";
 import AuthProvider from "@/components/AuthProvider";
 import { clerkAppearance } from "@/lib/clerk-appearance";
 import { PostboxLockup } from "@/components/Logo";
+import "../../auth.css";
 
 // Same reasoning as the sign-in page: no search value, and declaring no
 // metadata meant inheriting the homepage's canonical.
@@ -16,31 +17,9 @@ export default function SignUpPage() {
     <AuthProvider>
       {/* <main>: the page had no landmark (28 Nov 2026 review), and the
           skip link in the root layout targets #main. */}
-      <main
-        id="main"
-        style={{
-          minHeight: "100vh",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          background: "var(--app-bg)",
-          padding: 24,
-        }}
-      >
-        <div style={{ textAlign: "center" }}>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 10,
-              marginBottom: 24,
-            }}
-          >
-            <PostboxLockup color="var(--ink)" />
-          </div>
-          <SignUp appearance={clerkAppearance} />
-        </div>
+      <main id="main" className="auth-page">
+        <PostboxLockup color="var(--ink)" />
+        <SignUp appearance={clerkAppearance} />
       </main>
     </AuthProvider>
   );

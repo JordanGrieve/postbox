@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { formatPrice } from "@/lib/pricing";
+import { Button } from "@/components/Button";
 import LiveRegion from "@/components/LiveRegion";
 import { EditorActions, SettingRow, escapeCloses, useFieldError, useSave, type Done } from "../SettingRow";
 
@@ -97,9 +98,8 @@ export function ManageBillingButton() {
   });
   return (
     <>
-      <button
-        type="button"
-        className="stg-biz-action"
+      <Button
+        variant="tertiary"
         aria-label="Manage billing in Stripe"
         disabled={saving}
         onClick={async () => {
@@ -108,7 +108,7 @@ export function ManageBillingButton() {
         }}
       >
         {saving ? "Opening…" : "Manage"}
-      </button>
+      </Button>
       <LiveRegion as="span" kind="alert" className="stg-biz-note">
         {error}
       </LiveRegion>

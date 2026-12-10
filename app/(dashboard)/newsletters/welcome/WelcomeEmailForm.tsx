@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Button, ButtonLink } from "@/components/Button";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import type { CampaignProduct } from "@/db/schema";
 import {
@@ -340,10 +341,10 @@ export default function WelcomeEmailForm({
             made the spoken name start with words nobody can see, and someone
             using speech input says what they see (2.5.3). The arrow is a
             drawing, not a word, so it is not read. */}
-        <Link prefetch={false} className="stg-button stg-button--secondary nw-back" href="/newsletters">
-          <span aria-hidden="true">← </span>
+        <ButtonLink variant="secondary" href="/newsletters">
+          <span aria-hidden="true">←</span>
           Newsletter
-        </Link>
+        </ButtonLink>
         <div className="nw-head-row">
           <div className="nw-head-text">
             <h1 className="nw-title">Welcome email</h1>
@@ -555,7 +556,6 @@ export default function WelcomeEmailForm({
               onChange={patchMedia}
               newProduct={() => blankDraftProduct(nextProductId.current++)}
               showHero={false}
-              addClassName="stg-button stg-button--secondary nw-add"
               refused={tried}
             />
           </div>
@@ -627,26 +627,23 @@ export default function WelcomeEmailForm({
         </LiveRegion>
         <LiveRegion className="nw-bar-status">{error ? null : status}</LiveRegion>
         <div className="nw-bar-actions">
-          <button
-            className="stg-button stg-button--secondary"
-            type="button"
+          <Button
+            variant="secondary"
             aria-disabled={testBlocked || undefined}
             onClick={() => {
               if (!testBlocked) void sendTest();
             }}
           >
             Send me a test
-          </button>
-          <button
-            className="stg-button"
-            type="button"
+          </Button>
+          <Button
             aria-disabled={saveBlocked || undefined}
             onClick={() => {
               if (!saveBlocked) void save();
             }}
           >
             {saving ? "Saving…" : "Save changes"}
-          </button>
+          </Button>
         </div>
       </footer>
     </div>

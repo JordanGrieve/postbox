@@ -7,6 +7,7 @@ import {
   emailAccent,
 } from "@/lib/newsletter";
 import { THEMES, themeAttr } from "@/lib/theme";
+import { Button } from "@/components/Button";
 import ThemePicker from "./ThemePicker";
 import { EditorActions, SettingRow, escapeCloses, useFieldError, useSave, type Done } from "./SettingRow";
 
@@ -188,9 +189,7 @@ export default function BusinessDetails(props: BusinessDetailsProps) {
                 whole app repaints, which is its own confirmation. */}
             <ThemePicker value={shown} />
             <div className="stg-biz-actions">
-              <button type="button" className="stg-button" onClick={() => done(false)}>
-                Done
-              </button>
+              <Button onClick={() => done(false)}>Done</Button>
             </div>
           </div>
         )}
@@ -329,16 +328,15 @@ function ColourEditor({
           Read the full story
         </span>
         {stored !== null && (
-          <button
-            type="button"
-            className="stg-brand-reset"
+          <Button
+            variant="secondary"
             disabled={saving}
             onClick={async () => {
               if (await save({ brandAccentHex: "" })) done(true);
             }}
           >
             Use the default
-          </button>
+          </Button>
         )}
       </span>
       <span className="stg-field-hint" id={hintId}>
