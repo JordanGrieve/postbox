@@ -117,6 +117,15 @@ describe("a beta tester who buys a plan", () => {
   });
 });
 
+describe("a beta tester whose card is declined", () => {
+  it("is still a beta tester, and gets the plan if it is paid after all", async () => {
+    await start("beta");
+    expect(await stripeSays("incomplete", "price_growth")).toEqual({ plan: "beta", held: null });
+    expect(await stripeSays("incomplete_expired", "price_growth")).toEqual({ plan: "beta", held: null });
+    expect(await stripeSays("active", "price_growth")).toEqual({ plan: "growth", held: sub });
+  });
+});
+
 describe("everybody else", () => {
   it("a trial at a price we cannot match ends on the trial", async () => {
     await start("trial");

@@ -1,8 +1,8 @@
 /*
   Postbox — loading skeletons.
 
-  Owned by the loading.tsx files under app/, and imported by each of them.
-  Nothing else imports this.
+  Owned by the loading.tsx files under app/, and imported by each of them and
+  by the few pages that draw a skeleton in place (a tab's rows).
 
   Four rules this file keeps:
 
@@ -79,6 +79,9 @@
   /* The &nbsp; that gives the bar its line box must not be visible, and a
      real component class underneath may carry a border or a coloured glow. */
   color: transparent;
+  /* Windows' contrast themes would give the words their colour back and drop
+     the bar, so a placeholder would read as fact ("£29 a month"). */
+  forced-color-adjust: none;
   box-shadow: none;
   border-color: transparent;
 }

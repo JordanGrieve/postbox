@@ -39,7 +39,7 @@ describe("app/api/webhooks/stripe applySubscription", () => {
     expect(apply).toMatch(/const canAdoptRecognizedPlan = grants && plan !== null;/);
     expect(apply).toMatch(/const canRetainTrialSubscription = !ended && \(paused \|\| !plan\);/);
     expect(apply).toMatch(
-      /canAdoptRecognizedPlan\s*\?\s*or\(isNull\(workspaces\.stripeSubscriptionId\), eq\(workspaces\.stripeSubscriptionId, sub\.id\)\)/,
+      /canAdoptRecognizedPlan\s*\?\s*or\(\s*and\(\s*isNull\(workspaces\.stripeSubscriptionId\),\s*\.\.\.\(unpaid \? \[ne\(workspaces\.plan, "beta"\)\] : \[\]\),\s*\),\s*eq\(workspaces\.stripeSubscriptionId, sub\.id\),\s*\)/,
     );
     expect(apply).toMatch(
       /canRetainTrialSubscription\s*\?\s*or\(\s*eq\(workspaces\.stripeSubscriptionId, sub\.id\),\s*and\(isNull\(workspaces\.stripeSubscriptionId\), eq\(workspaces\.plan, "trial"\)\)/,

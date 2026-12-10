@@ -1498,7 +1498,8 @@ export type DueCampaign = {
 async function promoteDueScheduledCampaigns(): Promise<void> {
   const res = await db.execute(promoteDueStatement());
   for (const row of res.rows as { id: number; workspace_id: number }[]) {
-    console.warn(
+    // error, so Sentry hears: a send the client was promised is not happening.
+    console.error(
       "[sweep] campaign %d (workspace %d) is over the newsletter cap; returned to draft",
       row.id,
       row.workspace_id,

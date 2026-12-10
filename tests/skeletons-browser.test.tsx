@@ -470,13 +470,20 @@ beforeAll(async () => {
 afterAll(async () => {
   await browser?.close();
   if (!OUT && out) rmSync(out, { recursive: true, force: true, maxRetries: 5 });
-});
+}, 60_000);
 
 /** Everything asked of one document, in one visit to it. */
-async function visit(pair: Laid, kind: "page" | "skeleton", viewport: { width: number; height: number }, theme = "light") {
+async function visit(pair: Laid, kind: "page" | "skeleton", viewport: { width: number; height: number }, theme = "light", forced = false) {
   const page = await browser!.newPage();
   try {
-    await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
+    // Over CDP: emulateMediaFeatures has no forced-colors.
+    const cdp = await page.createCDPSession();
+    await cdp.send("Emulation.setEmulatedMedia", {
+      features: [
+        { name: "prefers-reduced-motion", value: "reduce" },
+        { name: "forced-colors", value: forced ? "active" : "none" },
+      ],
+    });
     await page.setViewport(viewport);
     await page.goto(`${pathToFileURL(join(out, `${nameOf(pair)}.${kind}.html`))}?theme=${theme}`, { waitUntil: "load" });
     return await page.evaluate(
@@ -598,6 +605,8 @@ for (const pair of [...PAIRS, ...FALLBACKS]) {
         expect.soft(skeleton.still, "it moves under reduced motion").toEqual([]);
         expect.soft(skeleton.hoverable, "a bar takes the pointer").toEqual([]);
       }
+      const forced = await visit(pair, "skeleton", WIDTHS[2]!, "light", true);
+      expect.soft(forced.showing, "its words can be read in a contrast theme").toEqual([]);
     });
   });
 }

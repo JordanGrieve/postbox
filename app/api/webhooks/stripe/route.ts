@@ -1,5 +1,5 @@
 import type Stripe from "stripe";
-import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { and, eq, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { workspaces, type PlanState } from "@/db/schema";
 import { stripeClient } from "@/lib/stripe";
@@ -346,8 +346,18 @@ async function applySubscription(
   const plan = priceId ? planForPriceId(priceId) : null;
   const canAdoptRecognizedPlan = grants && plan !== null;
   const canRetainTrialSubscription = !ended && (paused || !plan);
+  // A first payment that has not gone through takes nothing from a beta tester:
+  // adopted, it would end on 'trial' if the card never worked. The event that
+  // makes it active adopts it.
+  const unpaid = sub.status === "incomplete";
   const subscriptionOwnership = canAdoptRecognizedPlan
-    ? or(isNull(workspaces.stripeSubscriptionId), eq(workspaces.stripeSubscriptionId, sub.id))
+    ? or(
+        and(
+          isNull(workspaces.stripeSubscriptionId),
+          ...(unpaid ? [ne(workspaces.plan, "beta")] : []),
+        ),
+        eq(workspaces.stripeSubscriptionId, sub.id),
+      )
     : canRetainTrialSubscription
       ? or(
           eq(workspaces.stripeSubscriptionId, sub.id),

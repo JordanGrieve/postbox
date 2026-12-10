@@ -23,7 +23,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await browser?.close();
   await served?.close();
-});
+}, 60_000);
 afterEach(async () => {
   await Promise.all(pages.splice(0).map((p) => p.close()));
 });
