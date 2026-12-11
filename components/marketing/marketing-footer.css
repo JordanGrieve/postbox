@@ -7,14 +7,14 @@
 
 .mkt-footer {
   border-top: 1px solid var(--border-soft);
-  margin: 12px auto 0;
+  margin: var(--space-12) auto 0;
   max-width: 1080px;
   width: 100%;
-  padding: 22px 24px 28px;
+  padding: var(--space-22) var(--space-24) var(--space-28);
   box-sizing: border-box;
   color: var(--muted);
-  font-size: 0.8125rem;
-  line-height: 1.6;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-relaxed);
 }
 
 .mkt-footer-inner {
@@ -22,7 +22,7 @@
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 12px 24px;
+  gap: var(--space-12) var(--space-24);
 }
 
 .mkt-footer-line {
@@ -50,24 +50,24 @@
   display: inline-flex;
   align-items: center;
   min-height: var(--tap-min, 44px);
-  padding-inline: 6px;
+  padding-inline: var(--space-6);
   margin-inline: -6px;
-  border-radius: 8px;
+  border-radius: var(--radius-8);
 }
 
 .mkt-footer-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 18px;
+  gap: 0 var(--space-18);
 }
 
 .mkt-footer-guides {
-  margin-top: 12px;
-  padding-top: 8px;
+  margin-top: var(--space-12);
+  padding-top: var(--space-8);
   border-top: 1px solid var(--border-soft);
 }
 
 .mkt-footer-copy {
-  margin: 8px 0 0;
+  margin: var(--space-8) 0 0;
   color: var(--muted);
 }

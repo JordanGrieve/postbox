@@ -17,6 +17,7 @@ import {
   type ReadinessStep,
   type WhenMode,
 } from "@/lib/campaign-readiness";
+import { Button } from "@/components/Button";
 import ConfirmButton from "@/components/ConfirmButton";
 import LiveRegion from "@/components/LiveRegion";
 import { AbortPanel } from "./AbortPanel";
@@ -215,9 +216,9 @@ export default function SchedulePanel({
                 } not been sent to.`
               : "Before this can send:"}
           </b>
-          <ul style={{ margin: "8px 0 0", paddingLeft: 20 }}>
+          <ul style={{ margin: "var(--space-8) 0 0", paddingLeft: "var(--space-20)" }}>
             {health.blockers.map((b) => (
-              <li key={b.code} style={{ marginBottom: 4 }}>
+              <li key={b.code} style={{ marginBottom: "var(--space-4)" }}>
                 {b.message}
                 {b.operatorOnly && (
                   <>
@@ -266,16 +267,15 @@ export default function SchedulePanel({
             emailed twice.
           </p>
           <div className="nl-queue-row">
-            <button
-              type="button"
-              className="nl-secondary"
+            <Button
+              variant="secondary"
               onClick={onRequeue}
               disabled={requeue.kind === "working"}
             >
               {requeue.kind === "working"
                 ? "Putting them back…"
                 : "Put the recipients back and edit"}
-            </button>
+            </Button>
             <span className="nl-help">
               {describeRequeue(requeueVerdict)} Fix whatever stopped it
               first — a failure this complete is usually one cause, not
@@ -313,14 +313,13 @@ export default function SchedulePanel({
           <span className="nl-status-text">
             {scheduledSummary(scheduledAtIso, recipientCount, timeZone)}
           </span>
-          <button
-            type="button"
-            className="nl-linkbtn"
+          <Button
+            variant="tertiary"
             onClick={onCancelSchedule}
             disabled={!canCancelSchedule(status) || schedule.kind === "working"}
           >
             {schedule.kind === "working" ? "Cancelling…" : "Cancel"}
-          </button>
+          </Button>
         </div>
       ) : (
         <>
@@ -402,11 +401,11 @@ export default function SchedulePanel({
             {whenMode === "now" ? (
               <ConfirmButton
                 label={schedule.kind === "working" ? "Scheduling…" : primaryLabel(whenMode, when)}
-                buttonClassName="nl-queue nl-send"
+                variant="primary"
+                destructive={false}
                 disabled={!ready || schedule.kind === "working"}
                 title="Send this campaign now?"
                 confirmText="Send now"
-                confirmClassName="stg-button"
                 cancelText="Not yet"
                 onConfirm={arm}
               >
@@ -418,16 +417,14 @@ export default function SchedulePanel({
                 </p>
               </ConfirmButton>
             ) : (
-              <button
-                type="button"
-                className="nl-queue nl-send"
+              <Button
                 onClick={arm}
                 disabled={!ready || !(when && when.ok) || schedule.kind === "working"}
               >
                 {schedule.kind === "working"
                   ? "Scheduling…"
                   : primaryLabel(whenMode, when)}
-              </button>
+              </Button>
             )}
             {/*
               The test send, beside the primary rather than above it:
@@ -444,12 +441,9 @@ export default function SchedulePanel({
               and this is the action that shows a client what their
               subscribers will actually receive, so it is the one thing
               on the screen most worth pressing before the real send.
-              .stg-button--secondary is new (app/globals.css); the style
-              guide had described it for days without anyone writing it.
             */}
-            <button
-              type="button"
-              className="stg-button stg-button--secondary"
+            <Button
+              variant="secondary"
               onClick={sendTestToMyself}
               disabled={
                 savedId === null ||
@@ -459,7 +453,7 @@ export default function SchedulePanel({
               }
             >
               {testSend.kind === "working" ? "Sending…" : "Send me a test first"}
-            </button>
+            </Button>
           </div>
 
           {/* Always mounted (components/LiveRegion.tsx): a region that

@@ -134,8 +134,8 @@ Re-read your own diff as a hostile reviewer, and answer these:
   address with no display name). A slow network (busy control
   `aria-disabled`). 320 and 375px, ≤1024px (burger) and 1280px, in **light
   and dark**. Signed out; no workspace (`/no-access`); an operator
-  impersonating (the pill is fixed top right at z-index 200 and has covered
-  real controls). A Starter plan (no newsletter steps), and a trial.
+  impersonating (the pill is fixed top right, under drawers and sheets, and has
+  covered real controls). A Starter plan (no newsletter steps), and a trial.
 - **What did I assume without checking?** Prove it with a test, a grep or a
   browser, or write it down as unverified.
 
@@ -293,8 +293,9 @@ that someone should look); a cron change has its monitor checked.
   comment must never close its container.
 - **No dead code.** Delete rather than comment out; no unowned TODO.
 - **No secrets in code** (§8).
-- **Styling:** tokens and rem. Buttons are `.stg-button` (plus `--secondary`
-  and `--danger`). The rest is STYLE-GUIDE.md.
+- **Styling:** tokens and rem. Every text button is `<Button>` or
+  `<ButtonLink>` from `components/Button.tsx`: primary, secondary or tertiary
+  (`tests/button-component.test.tsx`). The rest is STYLE-GUIDE.md.
 
 ## 5. Semantic HTML (no div soup)
 

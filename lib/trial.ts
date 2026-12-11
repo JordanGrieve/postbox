@@ -1,5 +1,5 @@
 import type { PlanState } from "@/db/schema";
-import { TRIAL_DAYS, TRIAL_LIMITS, planById } from "./pricing";
+import { BETA_LIMITS, TRIAL_DAYS, TRIAL_LIMITS, isUnpaid, planById } from "./pricing";
 
 /**
  * What a workspace is currently allowed to do, and why.
@@ -31,6 +31,14 @@ import { TRIAL_DAYS, TRIAL_LIMITS, planById } from "./pricing";
  * never expiring, nothing owed. That is how the pilot client and any workspace
  * predating billing are represented (see migration 0014), and how an operator
  * grants free access. It is a named state, not an accident of null-checking.
+ *
+ * ── BETA TESTERS (10 Dec 2026) ──
+ * Not comped: 'beta' is its own state, free with no end date and with limits
+ * (BETA_LIMITS in lib/pricing.ts). Reaching the subscriber limit stops
+ * marketing mail, as a trial's does. The monthly newsletter cap is NOT a
+ * blocked reason here, because a blocked reason also stops welcome emails and
+ * the cap must not: lib/newsletter-cap.ts applies it where a campaign is
+ * armed.
  */
 
 export type Entitlement = {
@@ -56,6 +64,7 @@ export type BlockedReason =
   | "trial_expired"
   | "trial_ticket_limit"
   | "trial_subscriber_limit"
+  | "beta_subscriber_limit"
   | "subscription_lapsed"
   | "subscription_paused"
   | "subscription_unmapped"
@@ -156,8 +165,11 @@ export function entitlement(
     with an unmapped price also stays on 'trial' and keeps its id, but must not
     be described as paused: a later recognized subscription event can reconcile
     it without granting access to an unknown price.
+
+    A beta tester who buys at an unmapped price is held the same way: still
+    'beta', with the subscription's id kept so they cannot be charged twice.
   */
-  if (workspace.plan === "trial" && workspace.stripeSubscriptionId !== null) {
+  if (isUnpaid(workspace.plan) && workspace.stripeSubscriptionId !== null) {
     const paused = workspace.subscriptionStatus === "paused";
     return {
       ...base,
@@ -194,6 +206,20 @@ export function entitlement(
       maySendCampaigns: blockedReason === null,
       daysLeft,
       blockedReason,
+    };
+  }
+
+  // No clock and no ticket ceiling: nothing about a beta tester runs out but
+  // the room for subscribers.
+  if (workspace.plan === "beta") {
+    const full = usage.subscribers >= BETA_LIMITS.subscribers;
+    return {
+      ...base,
+      onTrial: false,
+      comped: false,
+      maySendCampaigns: !full,
+      daysLeft: null,
+      blockedReason: full ? "beta_subscriber_limit" : null,
     };
   }
 
@@ -239,6 +265,8 @@ export function describeBlock(reason: BlockedReason): string {
       return `Your trial covers ${TRIAL_LIMITS.tickets} conversations and you have reached that. Your customers' messages are still arriving and still safe; choose a plan to send newsletters again.`;
     case "trial_subscriber_limit":
       return `Your trial covers ${TRIAL_LIMITS.subscribers} subscribers and you have reached that. New signups are still being confirmed and kept; choose a plan to send to them.`;
+    case "beta_subscriber_limit":
+      return `Beta testing covers ${BETA_LIMITS.subscribers} subscribers and you have reached that. New signups are still being confirmed and kept; choose a plan to send to them.`;
     case "subscription_lapsed":
       return "We could not renew your subscription, so newsletter sending is paused. Your inbox is working normally and nothing has been deleted. Update your card to start sending again.";
     case "subscription_paused":
@@ -357,6 +385,22 @@ export function planCard(e: Entitlement): {
       cta: "Choose a plan",
       urgent: true,
     };
+  }
+
+  if (e.plan === "beta") {
+    return e.blockedReason === null
+      ? {
+          title: "Beta tester",
+          body: "Free while you test Postbox, with no end date.",
+          cta: "See plans",
+          urgent: false,
+        }
+      : {
+          title: "Beta tester",
+          body: `You have reached ${BETA_LIMITS.subscribers} subscribers, so newsletters are paused. Your inbox is unaffected.`,
+          cta: "Choose a plan",
+          urgent: true,
+        };
   }
 
   const plan = planById(e.plan);

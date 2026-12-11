@@ -11,6 +11,8 @@ import {
   ticketForView,
   toMailRow,
 } from "../../queries";
+// For the cards MessageList draws while a tab is switching.
+import "../../../skeleton.css";
 
 /*
   The subject and the person, not "Conversation" (2.4.2; 28 Nov 2026).

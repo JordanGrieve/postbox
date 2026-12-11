@@ -13,111 +13,101 @@ import "../../app/skeleton.css";
  * Laid out in GROUPS because the pages are: until 21 Nov 2026 this drew one
  * flat list, so on every page but Your business the headings ("Getting
  * messages in", "Your plan", …) appeared from nowhere and pushed the rows
- * down. A group with `heading: false` is a bare list (Your business has one).
+ * down. A group with no `heading` is a bare list (Your business has one).
  *
- * A row is the width of its value bar in px, or [value, note] when the real
- * row carries a note line under its value — the note is a second line, and
- * leaving it out made every such row grow on arrival. Widths are guesses:
- * the real length depends on what the client typed.
+ * ── WORDS, NOT WIDTHS (10 Dec 2026) ──
+ * It took bar widths, so a subtitle that wraps to two lines was drawn as one
+ * and every row below it dropped 21px when the page arrived. Each bar is now
+ * the page's own words painted over, so it wraps where they do, at every
+ * width. Where the words are the client's, they are an example of them.
  */
-export type SkeletonRow = number | readonly [value: number, note: number];
+export type SkeletonRow = {
+  /** Left out where the page keeps it for screen readers (Close workspace). */
+  label?: string;
+  value: string;
+  note?: string;
+  /** The words on its button; left out where the row has none. */
+  action?: string;
+  /** Opens in place (SettingRow), which also keeps a line for "Saved." */
+  edits?: boolean;
+};
 
 export type SkeletonGroup = {
-  /** Width of the group's h2 bar, or false for a list with no heading. */
-  heading: number | false;
+  /** The group's h2; left out for a list with no heading. */
+  heading?: string;
   rows: readonly SkeletonRow[];
-  /** Width of a link under the rows (Auto-reply's "Preview what customers get"). */
-  more?: number;
+  /** A link under the rows (Auto-reply's "Preview what customers get"). */
+  more?: string;
 };
 
 export default function SettingsRowsSkeleton({
   label,
-  titleWidth,
+  title,
+  sub,
   groups,
-  status = false,
+  status,
 }: {
   label: string;
-  titleWidth: number;
+  title: string;
+  sub: string;
   groups: readonly SkeletonGroup[];
   /** Auto-reply's on/off card, which sits above the first group. */
-  status?: boolean;
+  status?: { title: string; sub: string; action: string };
 }) {
   return (
     <div className="stg-wrap pbk" role="status" aria-busy="true" aria-label={label}>
       <header className="stg-head" aria-hidden>
-        <div className="stg-eyebrow pbk-text" style={{ width: 56 }}>
-          &nbsp;
-        </div>
-        <div className="stg-title pbk-text" style={{ width: titleWidth }}>
-          &nbsp;
-        </div>
-        <div className="stg-sub pbk-text" style={{ width: "64%" }}>
-          &nbsp;
-        </div>
+        <div className="stg-eyebrow pbk-text pbk-words">Settings</div>
+        <div className="stg-title pbk-text pbk-words">{title}</div>
+        <div className="stg-sub pbk-text pbk-words">{sub}</div>
       </header>
 
       {status && (
         <div className="stg-biz-status" aria-hidden>
           <span className="stg-biz-status-dot pbk-fill" />
           <div className="stg-biz-status-text">
-            <div className="stg-biz-status-title pbk-text" style={{ width: 150 }}>
-              &nbsp;
-            </div>
-            <div className="stg-biz-status-sub pbk-text" style={{ width: "80%" }}>
-              &nbsp;
-            </div>
+            <div className="stg-biz-status-title pbk-text pbk-words">{status.title}</div>
+            <div className="stg-biz-status-sub pbk-text pbk-words">{status.sub}</div>
           </div>
-          <span className="stg-button pbk-fill" style={{ width: 92 }} />
+          <span className="stg-button pbk-fill">{status.action}</span>
         </div>
       )}
 
       {groups.map((g, gi) => {
         const list = (
           <div className="stg-biz" aria-hidden>
-            {g.rows.map((r, i) => {
-              const [value, note] = typeof r === "number" ? [r, 0] : r;
-              return (
-                <div className="stg-biz-row" key={i}>
-                  <div className="stg-biz-label pbk-text" style={{ width: 96 }}>
-                    &nbsp;
-                  </div>
-                  <div className="stg-biz-body">
-                    <span
-                      className="stg-biz-value pbk-text"
-                      style={{ width: value, maxWidth: "100%" }}
-                    >
-                      &nbsp;
-                    </span>
-                    {note > 0 && (
-                      <span
-                        className="stg-biz-note stg-biz-note--quiet pbk-text"
-                        style={{ width: note, maxWidth: "100%" }}
-                      >
-                        &nbsp;
-                      </span>
-                    )}
-                  </div>
-                  <div className="stg-biz-side">
-                    <span className="stg-biz-action pbk-text" style={{ width: 52 }}>
-                      &nbsp;
-                    </span>
-                  </div>
+            {g.rows.map((r, i) => (
+              <div className="stg-biz-row" key={i}>
+                {r.label && <div className="stg-biz-label pbk-text pbk-words">{r.label}</div>}
+                <div className="stg-biz-body">
+                  <span className="stg-biz-value pbk-text pbk-words">{r.value}</span>
+                  {r.note && (
+                    <span className="stg-biz-note stg-biz-note--quiet pbk-text pbk-words">{r.note}</span>
+                  )}
+                  {/* SettingRow's "Saved." line: empty, but the body's gap
+                      is above it, so a row that edits is 4px taller. */}
+                  {r.edits && <span className="stg-biz-saved" />}
                 </div>
-              );
-            })}
+                {r.action && (
+                  <div className="stg-biz-side">
+                    <span className="stg-button stg-button--tertiary pbk-fill">{r.action}</span>
+                  </div>
+                )}
+              </div>
+            ))}
           </div>
         );
         // The page puts a bare list straight into .stg-wrap; so does this.
-        if (g.heading === false) return <Fragment key={gi}>{list}</Fragment>;
+        if (!g.heading) return <Fragment key={gi}>{list}</Fragment>;
         return (
           <div className="stg-biz-group" key={gi}>
-            <div className="stg-biz-heading pbk-text" style={{ width: g.heading }} aria-hidden>
-              &nbsp;
+            <div className="stg-biz-heading pbk-text pbk-words" aria-hidden>
+              {g.heading}
             </div>
             {list}
             {g.more && (
-              <span className="stg-biz-more pbk-text" style={{ width: g.more }} aria-hidden>
-                &nbsp;
+              <span className="stg-button stg-button--tertiary stg-biz-flush pbk-fill" aria-hidden>
+                {g.more}
               </span>
             )}
           </div>

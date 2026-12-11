@@ -203,7 +203,7 @@ describe("the product editor reads with its spaces", () => {
       ),
     );
     expect([...doc.querySelectorAll(".nl-product-n")].map(spoken)).toEqual(["Product 1", "Product 2"]);
-    expect([...doc.querySelectorAll(".nl-product-x")].map(spoken)).toEqual(["Remove product 1", "Remove product 2"]);
+    expect([...doc.querySelectorAll(".nl-product-remove")].map(spoken)).toEqual(["Remove product 1", "Remove product 2"]);
   });
 });
 

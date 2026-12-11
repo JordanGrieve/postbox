@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Button } from "@/components/Button";
 
 export const metadata: Metadata = {
   title: "Unsubscribe",
@@ -44,11 +45,11 @@ export default async function ConfirmUnsubscribePage({
         the sender who sent you this link.
       </p>
       <form method="post" action={`/u/${encodeURIComponent(token)}?web=1`}>
-        <button className="u-button" type="submit">
+        <Button className="u-go" type="submit">
           Unsubscribe me
-        </button>
+        </Button>
       </form>
-      <p className="u-fine" style={{ marginTop: 18, marginBottom: 0 }}>
+      <p className="u-fine" style={{ marginTop: "var(--space-18)", marginBottom: 0 }}>
         This link is unique to you. Nothing happens until you press the button
         &mdash; if you opened it by accident, just close the tab.
       </p>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/Button";
 import type { RecipientStatus } from "@/db/schema";
 import { describeAbort, SWEEP_CADENCE } from "@/lib/campaign-schedule";
 import { useDismiss } from "@/lib/use-dismiss";
@@ -132,9 +133,8 @@ export function AbortPanel({
             {/* Cancel first and focused, for the reason the unqueue confirm
                 gives — and it matters more here, because the other button
                 cannot be undone. */}
-            <button
-              type="button"
-              className="stg-button stg-button--secondary"
+            <Button
+              variant="secondary"
               autoFocus
               disabled={state.kind === "working"}
               onClick={() => {
@@ -143,10 +143,9 @@ export function AbortPanel({
               }}
             >
               Keep sending
-            </button>
-            <button
-              type="button"
-              className="stg-button stg-button--danger"
+            </Button>
+            <Button
+              tone="danger"
               disabled={state.kind === "working"}
               onClick={() => {
                 returnFocus.current = true;
@@ -155,22 +154,22 @@ export function AbortPanel({
               }}
             >
               Stop it for good
-            </button>
+            </Button>
           </div>
         </div>
       )}
 
       <div className="nl-queue-row">
-        <button
+        <Button
           ref={stopBtnRef}
-          type="button"
-          className="nl-danger"
+          variant="secondary"
+          tone="danger"
           onClick={() => setConfirming(true)}
           disabled={state.kind === "working" || confirming}
           aria-expanded={confirming}
         >
           {state.kind === "working" ? "Stopping…" : "Stop this campaign"}
-        </button>
+        </Button>
         <span className="nl-help">
           Ends the campaign for good and marks it <b>Failed</b>.{" "}
           {alreadySent === 0 ? (

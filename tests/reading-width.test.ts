@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { readCss } from "./css-source";
 
 /**
  * No block of text wider than 80 characters (WCAG 1.4.8, AAA).
@@ -47,7 +48,7 @@ describe("reading width", () => {
     let widths = 0;
     const offenders: string[] = [];
     for (const file of files) {
-      const lines = readFileSync(join(process.cwd(), file), "utf8").split("\n");
+      const lines = readCss(file).split("\n");
       lines.forEach((line, i) => {
         const code = line.replace(/\/\*.*?\*\//g, "");
         // Plain `46ch` or the ch term of a `calc(46ch + padding)`.
@@ -79,7 +80,7 @@ describe("reading width", () => {
     let capped = 0;
     const offenders: string[] = [];
     for (const file of files) {
-      const css = readFileSync(join(process.cwd(), file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+      const css = readCss(file).replace(/\/\*[\s\S]*?\*\//g, "");
       for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
         const selector = m[1].trim();
         const mw = /max-width:\s*([\d.]+)px/.exec(m[2]);

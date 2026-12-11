@@ -25,7 +25,7 @@ closest existing feature and mirror it. Never invent a new top-level directory.
 | Domain / business logic | `lib/<concern>.ts` — one concern per file, kebab-case (`campaign-send.ts`, `auto-reply-guards.ts`) |
 | Database schema | `db/schema.ts` only; migrations in `db/migrations/` |
 | DB access setup / guards | `db/` (`index.ts`, `guard.ts`, `env.ts`) |
-| Shared UI component | `components/` — feature subfolder if one exists (`mail/`, `marketing/`, `newsletter/`, `skeletons/`) |
+| Shared UI component | `components/` — feature subfolder if one exists (`mail/`, `marketing/`, `newsletter/`, `skeletons/`). Every text button is `components/Button.tsx`; its three looks are in `app/globals.css` |
 | Page-specific component | Colocated in that route's folder, not `components/` |
 | Stylesheet | Colocated with its feature (`app/settings.css`, `forms/forms.css`); tokens only — see STYLE-GUIDE.md |
 | Test | `tests/<name>.test.ts(x)` — flat, named after the thing under test; stubs in `tests/stubs/` |
@@ -40,7 +40,9 @@ closest existing feature and mirror it. Never invent a new top-level directory.
 
 - **Every new route that waits gets a `loading.tsx`** skeleton beside its
   `page.tsx` (`tests/skeletons.test.tsx` fails without it) and an entry in the
-  matching render harness (`tests/*-views-render.test.tsx`). A prerendered
+  matching render harness (`tests/*-views-render.test.tsx`), and a line in
+  `tests/skeletons-browser.test.tsx`, which lays the two out in Chrome and
+  fails when a block moves between them. A prerendered
   public page is the exception: it gets NO boundary above it and goes in
   `STATIC_ROUTES` in that test (STYLE-GUIDE.md §6). There is no root
   `app/loading.tsx`; the (dashboard) and (admin) layouts wait inside their own

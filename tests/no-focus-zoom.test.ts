@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { readCss } from "./css-source";
 
 /**
  * Tapping a text box must not zoom the page (Jordan, 22 Nov 2026: "on phone
@@ -12,7 +13,7 @@ import { join } from "node:path";
  * NOT maximum-scale=1 in the viewport: that would also stop people pinching to
  * enlarge text, which 1.4.4 forbids and the product is held to at AAA.
  */
-const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
+const read = (p: string) => (p.endsWith(".css") ? readCss(p) : readFileSync(join(process.cwd(), p), "utf8"));
 
 describe("text fields on a touch screen", () => {
   it("are at least 1rem, so focusing one never zooms the page", () => {

@@ -237,7 +237,7 @@ describe("the newsletter composer renders", () => {
   it("is the route's composer: no rail, a way back, one h1", async () => {
     const html = await writePage(views.composer!);
     expect(html).toContain('data-rail="off"');
-    expect(html).toMatch(/<a class="nl-back" href="\/newsletters">← Newsletters<\/a>/);
+    expect(html).toMatch(/<a class="stg-button stg-button--secondary" href="\/newsletters">← Newsletters<\/a>/);
     expect(html.match(/<h1[\s>]/g)).toHaveLength(1);
     expect(html).toContain('<div class="pbm-page pb-scroll">');
     // It read its own data, for this workspace, rather than being handed it.

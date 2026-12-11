@@ -1,3 +1,4 @@
+import { FORM_PLATFORMS } from "@/lib/form-platforms";
 import "../../../skeleton.css";
 
 /**
@@ -16,61 +17,48 @@ import "../../../skeleton.css";
  *
  * So it reuses the real .sti-* classes now, the way the team skeleton reuses
  * .stc-*. settings.css is imported by the settings layout, which this
- * renders inside, so the classes are already there. The column width, page
- * padding, section radius/padding/margin and every line-height come from the
- * stylesheet exactly once and cannot drift again.
+ * renders inside, so the classes are already there.
  *
- * ── THE NUMBERS THAT ARE STILL HERE ──
- * Bar widths and line counts, which have no counterpart in CSS: they exist so
- * the placeholder reads as a page rather than a column of identical bars.
- * They were measured off the rendered page at 1180px on 14 Sep 2026 — the
- * heights they add up to are 511 / 680 / 258 / 331, matching the four real
- * sections. They are a likeness, not a promise; a line more or less as text
- * rewraps is not drift, a section count is.
+ * ── AND ITS WORDS (10 Dec 2026) ──
+ * The paragraphs were a count of lines measured at 1180px, which is a
+ * different count on a phone, and the count had gone stale at 1180 too: the
+ * bottom of the page was 370px out. They are the page's own words now,
+ * painted over, so they wrap where it does. A section added to InstallView.tsx
+ * still has to be added here.
  *
  * `.pbm-page > *` (mail.css) forces `height: auto !important` on this root, so
  * the skeleton must not set a height of its own.
  */
 
-/** A paragraph, as `n` line bars. The last is short, the way prose ends. */
-function Prose({ lines, last = "62%" }: { lines: number; last?: string }) {
-  return (
-    <div className="sti-help">
-      {Array.from({ length: lines }, (_, i) => (
-        <div
-          key={i}
-          className="pbk-text"
-          style={{
-            fontSize: "0.8125rem",
-            lineHeight: 1.6,
-            width: i === lines - 1 ? last : "100%",
-          }}
-        >
-          &nbsp;
-        </div>
-      ))}
-    </div>
-  );
+function Words({ className, children }: { className: string; children: React.ReactNode }) {
+  return <div className={`${className} pbk-text pbk-words`}>{children}</div>;
 }
 
-/** The 44px toggle row: two pills, wide then narrow. */
-function Modes({ widths }: { widths: [number, number] }) {
+/** The toggle row: one 44px pill per choice. */
+function Modes({ names }: { names: readonly string[] }) {
   return (
     <div className="sti-modes">
-      {widths.map((w, i) => (
-        <div
-          key={i}
-          className="pbk-fill"
-          style={{ width: w, height: 44, borderRadius: 10 }}
-        />
+      {names.map((name) => (
+        <span key={name} className="sti-mode pbk-fill">
+          {name}
+        </span>
       ))}
     </div>
   );
 }
 
-/** A copyable value and its button, as one 44px bar. */
+/** A copyable value and its button. */
 function FieldRow() {
-  return <div className="pbk-fill" style={{ height: 44, borderRadius: 10 }} />;
+  return (
+    <div className="sti-field">
+      {/* The real box, with the bar inside it: .pbk-fill on the box would stop
+          it taking a line of its own on a phone. */}
+      <div className="sti-field-value sti-field-value--mono">
+        <span className="pbk-text pbk-words">your-business-k3f9@inbound.postbox.help</span>
+      </div>
+      <span className="stg-button stg-button--secondary pbk-fill">Copy address</span>
+    </div>
+  );
 }
 
 /** A collapsed code block. 300px is the cap in settings.css. */
@@ -78,23 +66,25 @@ function CodeBlock() {
   return <div className="pbk-fill" style={{ height: 302, borderRadius: 12 }} />;
 }
 
+/** The panel section 2 opens on. */
+const OTHER = FORM_PLATFORMS.find((p) => p.id === "other");
+
 export default function InstallLoading() {
   return (
     <div className="sti-wrap pbk" role="status" aria-busy="true" aria-label="Loading install settings">
       <div className="sti-col" aria-hidden>
-        <div className="sti-title pbk-text" style={{ width: 216 }}>
-          &nbsp;
-        </div>
-        <div className="sti-sub pbk-text" style={{ width: "62%", maxWidth: "62ch" }}>
-          &nbsp;
-        </div>
+        <Words className="sti-title">Setup steps</Words>
+        <Words className="sti-sub">
+          Connect Your business to your website. Form submissions and forwarded email flow straight into this inbox.
+        </Words>
 
         {/* 1 · Your Postbox address (28 Nov 2026) */}
         <section className="sti-section">
-          <div className="sti-section-title pbk-text" style={{ width: 186 }}>
-            &nbsp;
-          </div>
-          <Prose lines={2} last="56%" />
+          <Words className="sti-section-title">1 · Your Postbox address</Words>
+          <Words className="sti-help">
+            Anything sent to this address arrives in your inbox as a conversation. Send it a test email from your phone
+            to see it work.
+          </Words>
           <FieldRow />
         </section>
 
@@ -102,71 +92,82 @@ export default function InstallLoading() {
             "Other or not sure" panel it opens on — its steps, then the two
             modes that were this whole section before. */}
         <section className="sti-section">
-          <div className="sti-section-title pbk-text" style={{ width: 208 }}>
-            &nbsp;
+          <Words className="sti-section-title">2 · Connect your contact form</Words>
+          <Words className="sti-sub-title">What is your website built with?</Words>
+          <Modes names={FORM_PLATFORMS.map((p) => p.label)} />
+          <div className="sti-platform">
+            <ol className="sti-steps" style={{ listStyle: "none" }}>
+              {OTHER &&
+                [...OTHER.steps, OTHER.check].map((step) => (
+                  <li key={step}>
+                    <span className="pbk-text pbk-words">{step}</span>
+                  </li>
+                ))}
+            </ol>
+            <Modes names={["✨ AI prompt (recommended)", "No code"]} />
+            <Words className="sti-help">
+              Paste this into Claude, ChatGPT, Cursor or whatever built your site. It carries your endpoint and tells
+              the assistant to wire up the form you already have — keeping your own markup, classes and styling exactly
+              as they are.
+            </Words>
+            <CodeBlock />
           </div>
-          <div className="sti-sub-title pbk-text" style={{ width: 236 }}>
-            &nbsp;
-          </div>
-          <div className="sti-modes">
-            {[74, 52, 104, 96, 82, 132].map((w, i) => (
-              <div
-                key={i}
-                className="pbk-fill"
-                style={{ width: w, height: 44, borderRadius: 10 }}
-              />
-            ))}
-          </div>
-          <Prose lines={5} last="40%" />
-          <Modes widths={[212, 92]} />
-          <Prose lines={3} last="48%" />
-          <CodeBlock />
         </section>
 
         {/* 3 · Forward your email here (optional) */}
         <section className="sti-section">
-          <div className="sti-section-title pbk-text" style={{ width: 262 }}>
-            &nbsp;
-          </div>
-          <Prose lines={6} last="30%" />
-          <Prose lines={2} last="46%" />
+          <Words className="sti-section-title">3 · Forward your email here (optional)</Words>
+          <Words className="sti-help">
+            Only if you want email sent to your support address to become conversations too — your contact form works
+            without this. Set up forwarding from your support inbox to your Postbox address, in whoever runs your email
+            (Google Workspace, Outlook, your host). Anything mentioning an order number (like ORD-1234 or #4821) is
+            marked as an order. Microsoft 365 blocks automatic forwarding to outside addresses until your administrator
+            allows it for that mailbox.
+          </Words>
+          <Words className="sti-help">
+            If your email provider sends a confirmation code first (Gmail does), it arrives in your Postbox inbox as a
+            conversation. Open it there to finish.
+          </Words>
           <FieldRow />
         </section>
 
         {/* 4 · Add a newsletter signup — the long one: two paragraphs. */}
         <section className="sti-section">
-          <div className="sti-section-title pbk-text" style={{ width: 196 }}>
-            &nbsp;
-          </div>
-          <Modes widths={[212, 84]} />
-          <Prose lines={3} last="54%" />
-          <div className="sti-sub-title pbk-text" style={{ width: 268 }}>
-            &nbsp;
-          </div>
-          <Prose lines={7} last="38%" />
+          <Words className="sti-section-title">4 · Add a newsletter signup</Words>
+          <Modes names={["✨ AI prompt (recommended)", "Just a link"]} />
+          <Words className="sti-help">
+            Collect subscribers for your newsletter. Signing up adds them straight away and sends a welcome email, and
+            every signup is recorded with its time, the page it came from and the submitter’s IP address as evidence of
+            consent.
+          </Words>
+          <Words className="sti-sub-title">Already have a signup box? Point your AI at it</Words>
+          <Words className="sti-help sti-help--tight">
+            If your site already has a “subscribe to our newsletter” section, this is the one to use. Paste it into
+            Claude, ChatGPT, Cursor or whatever you build with. It finds the form you already have and connects it,
+            keeping your design exactly as it is — rather than dropping a plain grey form into the middle of your page.
+            It also tells the assistant the one thing it would otherwise get wrong — what your form should say after
+            somebody signs up, which depends on how your signups are set up.
+          </Words>
           <CodeBlock />
         </section>
 
         {/* Settings — two labelled values and the download button. */}
         <section className="sti-section">
-          <div className="sti-section-title pbk-text" style={{ width: 74 }}>
-            &nbsp;
-          </div>
-          <div className="sti-label pbk-text" style={{ width: 132 }}>
-            &nbsp;
-          </div>
-          <Prose lines={2} last="44%" />
+          <Words className="sti-section-title">Settings</Words>
+          <Words className="sti-label">Replies send from</Words>
+          <Words className="sti-help sti-help--tight">
+            Your replies are delivered from this address, with your business name shown as the sender, and a customer’s
+            response threads straight back into the conversation.
+          </Words>
           <FieldRow />
 
           <div className="sti-gap--lg" />
-          <div className="sti-label pbk-text" style={{ width: 84 }}>
-            &nbsp;
-          </div>
-          <Prose lines={2} last="52%" />
-          <div
-            className="pbk-fill"
-            style={{ width: 158, height: 44, borderRadius: 9 }}
-          />
+          <Words className="sti-label">Your data</Words>
+          <Words className="sti-help sti-help--tight">
+            Download every conversation, message and contact in this workspace as one file. It contains your customers’
+            personal data, so keep it somewhere safe.
+          </Words>
+          <span className="stg-button stg-button--secondary pbk-fill">Download my data</span>
         </section>
       </div>
     </div>

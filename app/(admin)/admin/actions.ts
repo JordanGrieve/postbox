@@ -49,7 +49,7 @@ import {
 } from "@/lib/sending-pause";
 import { extendedTrialStart, isTrialExtension, trialEndsAt } from "@/lib/trial";
 import { compPlan, returnToTrial, setTrialStart } from "@/lib/trial-controls";
-import { PLANS } from "@/lib/pricing";
+import { GRANTABLE } from "@/lib/pricing";
 import { formatDate } from "@/lib/utc-time";
 
 const REQUESTS = "/admin?section=requests";
@@ -881,7 +881,8 @@ export async function extendTrialAction(formData: FormData): Promise<void> {
  * Refused while a live subscription exists (stripeSubscriptionId is cleared
  * by the webhook the moment one ends, so non-null means live): comping over
  * it would leave the customer charged for one plan and entitled to another.
- * Also how an already comped workspace moves between paid plans.
+ * Also how an already comped workspace moves between paid plans, and how a
+ * workspace becomes a beta tester (10 Dec 2026): free too, with limits.
  */
 export async function compPlanAction(formData: FormData): Promise<void> {
   const actor = await requireAdminRow();
@@ -893,7 +894,7 @@ export async function compPlanAction(formData: FormData): Promise<void> {
   if (!workspace) redirect("/admin?error=That workspace no longer exists.");
 
   const rawPlan = String(formData.get("plan") ?? "");
-  const plan = PLANS.find((p) => p.id === rawPlan);
+  const plan = GRANTABLE.find((p) => p.id === rawPlan);
   if (!plan) redirect(`/admin?account=${id}&error=${encodeURIComponent("Pick a plan to give them.")}`);
 
   if (workspace.stripeSubscriptionId) {
@@ -933,8 +934,8 @@ export async function compPlanAction(formData: FormData): Promise<void> {
 
 /**
  * End a comp: back to the trial plan, trial clock untouched (returnToTrial in
- * lib/trial-controls.ts says why). Only for a comped workspace; somebody
- * paying leaves through Stripe.
+ * lib/trial-controls.ts says why). Only for a comped workspace or a beta
+ * tester; somebody paying leaves through Stripe.
  */
 export async function returnToTrialAction(formData: FormData): Promise<void> {
   const actor = await requireAdminRow();
@@ -947,7 +948,7 @@ export async function returnToTrialAction(formData: FormData): Promise<void> {
   if (workspace.plan === "trial" || workspace.stripeSubscriptionId) {
     redirect(
       `/admin?account=${id}&error=${encodeURIComponent(
-        "Only a comped workspace can be returned to the trial here.",
+        "Only a comped workspace or a beta tester can be returned to the trial here.",
       )}`,
     );
   }
@@ -959,14 +960,14 @@ export async function returnToTrialAction(formData: FormData): Promise<void> {
     actorEmail: actor.email,
     targetId: workspace.id,
     targetLabel: workspace.name,
-    detail: `was ${workspace.plan}, comped; trial ends ${formatDate(ends)}`,
+    detail: `was ${workspace.plan === "beta" ? "a beta tester" : `${workspace.plan}, comped`}; trial ends ${formatDate(ends)}`,
   });
 
   const updated = await returnToTrial(workspace.id);
   if (!updated) {
     redirect(
       `/admin?account=${id}&error=${encodeURIComponent(
-        "Nothing changed: the workspace is no longer comped.",
+        "Nothing changed: the workspace is already on the trial, or now has a Stripe subscription.",
       )}`,
     );
   }

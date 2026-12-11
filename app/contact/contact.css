@@ -8,7 +8,7 @@
 */
 
 .ct-wrap {
-  padding: 56px 24px 96px;
+  padding: var(--space-56) var(--space-24) 96px;
 }
 
 .ct-col {
@@ -17,19 +17,19 @@
 }
 
 .ct-title {
-  margin: 0 0 10px;
-  font-size: clamp(1.75rem, 5vw, 2.375rem);
-  font-weight: 800;
+  margin: 0 0 var(--space-10);
+  font-size: var(--fs-title-sm);
+  font-weight: var(--fw-heavy);
   letter-spacing: -0.02em;
   color: var(--text);
 }
 
 .ct-lede {
-  margin: 0 0 32px;
+  margin: 0 0 var(--space-32);
   max-width: 46ch;
   color: var(--muted-2);
-  font-size: 1rem;
-  line-height: 1.65;
+  font-size: var(--fs-xl);
+  line-height: var(--lh-loose);
 }
 
 /* Two intro paragraphs since 21 Nov 2026 (the second offers the trial); they
@@ -48,37 +48,37 @@
 .ct-form {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: var(--space-18);
 }
 
 .ct-field {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: var(--space-7);
 }
 
 .ct-label {
   color: var(--text-2);
-  font-size: 0.84375rem;
-  font-weight: 600;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
 }
 
 .ct-optional {
   color: var(--muted);
-  font-size: 0.75rem;
-  font-weight: 500;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
 }
 
 .ct-input {
   box-sizing: border-box;
   width: 100%;
-  padding: 11px 13px;
+  padding: var(--space-11) var(--space-13);
   border: 1px solid var(--border);
-  border-radius: 11px;
+  border-radius: var(--radius-11);
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 0.9375rem;
+  font-size: var(--fs-lg);
 }
 
 .ct-input::placeholder {
@@ -87,14 +87,14 @@
 
 .ct-input:focus-visible {
   border-color: var(--accent);
-  outline: 2px solid var(--focus-ring, var(--accent));
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
 .ct-textarea {
   resize: vertical;
   min-height: 140px;
-  line-height: 1.6;
+  line-height: var(--lh-relaxed);
   font-family: inherit;
 }
 
@@ -112,34 +112,16 @@
   overflow: hidden;
 }
 
-.ct-button {
+.ct-send {
   align-self: flex-start;
-  padding: 12px 26px;
-  border: 0;
-  border-radius: 12px;
-  background: var(--accent-grad);
-  color: var(--on-accent);
-  font: inherit;
-  font-size: 0.9375rem;
-  font-weight: 700;
-  cursor: pointer;
 }
 
 /* Desktop: about three times its natural width, so the one action on the
    page reads as the end of the form rather than a small afterthought. */
 @media (min-width: 641px) {
-  .ct-button {
+  .ct-send {
     min-width: 17.5rem;
   }
-}
-
-.ct-button:hover {
-  filter: brightness(1.06);
-}
-
-.ct-button:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--accent));
-  outline-offset: 2px;
 }
 
 .ct-fine {
@@ -147,21 +129,21 @@
   /* Uncapped, the small print ran 91 characters a line (22 Nov 2026). */
   max-width: 46ch;
   color: var(--muted-2);
-  font-size: 0.8125rem;
-  line-height: 1.6;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-relaxed);
 }
 
 /* The unconfigured state. Warn tones, because it is a misconfiguration
    somebody needs to fix rather than a neutral piece of information. */
 .ct-unset {
   margin: 0;
-  padding: 16px 18px;
+  padding: var(--space-16) var(--space-18);
   border: 1px solid var(--warn-fg);
-  border-radius: 12px;
+  border-radius: var(--radius-12);
   background: var(--warn-bg);
   color: var(--warn-fg);
-  font-size: 0.875rem;
-  line-height: 1.6;
+  font-size: var(--fs-md);
+  line-height: var(--lh-relaxed);
   /* 1.4.8 wants a reading width of 80 characters or fewer. 46ch is the
      house width (STYLE-GUIDE §3; 54ch was measured at up to 90) — the same
      value on .pbm-bubble and the thread's email body. Measured at 89
@@ -171,6 +153,6 @@
 
 @media (max-width: 640px) {
   .ct-wrap {
-    padding: 32px 16px 64px;
+    padding: var(--space-32) var(--space-16) var(--space-64);
   }
 }

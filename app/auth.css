@@ -1,0 +1,59 @@
+/*
+  /sign-in and /sign-up: the lockup and Clerk's card, centred.
+
+  It was inline styles until 10 Dec 2026, with minHeight: 100vh. Jordan, on
+  an iPhone: "the login page is scrollable on mobile, it should not be."
+
+  - On iOS 100vh is the height with the browser's bars HIDDEN, so with them
+    showing the page was always taller than the screen. svh is the height
+    with them showing: never taller than what is visible.
+  - Even a page that fits rubber-bands on iOS, which is the card dropping
+    half a screen under a thumb. overscroll-behavior on the root stops it.
+
+  It is a MINIMUM height and nothing is hidden, so when the card really does
+  not fit (200% zoom, a phone on its side, the keyboard up) the page grows
+  and scrolls to all of it.
+*/
+.auth-page {
+  min-height: 100vh;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-24);
+  /* 20px at the sides: Clerk's card is 100vw less 40px. */
+  padding: var(--space-24) var(--space-20);
+  background: var(--app-bg);
+  text-align: center;
+}
+
+html:has(.auth-page) {
+  overscroll-behavior: none;
+}
+
+/* A short phone (an iPhone SE in Safari shows about 550px) keeps what room
+   it has for the card. */
+@media (max-height: 640px) {
+  .auth-page {
+    gap: var(--space-12);
+    padding-block: var(--space-8);
+  }
+}
+
+/*
+  ── THE NAMES CLERK READS ──
+  lib/clerk-appearance.ts hands Clerk these and not --accent or --border
+  themselves. Clerk declares its OWN --accent and --border on every button,
+  as copies of the colours it was given: given var(--accent), it wrote
+  "--accent: var(--accent)", a custom property defined as itself, which CSS
+  makes invalid. "Continue" lost its fill (near-black ink on a near-black
+  card) and Google its border, in both themes, until 10 Dec 2026.
+  tests/clerk-appearance.test.ts holds the file to these names.
+*/
+:root {
+  --auth-accent: var(--accent);
+  --auth-on-accent: var(--on-accent);
+  --auth-border: var(--border);
+  --auth-border-strong: var(--border-strong);
+}

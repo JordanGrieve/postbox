@@ -26,7 +26,7 @@
 /* What happens after "Start free trial" (lib/marketing-copy.ts): under the
    promise, smaller, closer to it than the cards are. */
 .prc-sub.prc-note {
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
   margin-top: -20px;
   /* Smaller text in the same 620px box ran to 89 characters a line; 46ch,
      the house reading width, keeps it under 80 (1.4.8). */
@@ -36,7 +36,7 @@
 .prc-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
-  gap: 18px;
+  gap: var(--space-18);
   align-items: start;
 }
 
@@ -45,8 +45,8 @@
   flex-direction: column;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 20px;
-  padding: 30px 26px;
+  border-radius: var(--radius-20);
+  padding: var(--space-30) var(--space-26);
 }
 
 /*
@@ -64,7 +64,7 @@
   content: "";
   position: absolute;
   inset: -1px;
-  border-radius: 20px;
+  border-radius: var(--radius-20);
   padding: 1px;
   background: var(--accent-grad);
   -webkit-mask:
@@ -76,82 +76,76 @@
 }
 
 .prc-name {
-  font-size: 1.1875rem;
-  font-weight: 800;
+  font-size: var(--fs-4xl);
+  font-weight: var(--fw-heavy);
   letter-spacing: -0.01em;
-  margin: 0 0 6px;
+  margin: 0 0 var(--space-6);
   color: var(--text);
 }
 
 .prc-tagline {
-  font-size: 0.875rem;
-  line-height: 1.55;
+  font-size: var(--fs-md);
+  line-height: var(--lh-body);
   color: var(--text-4);
-  margin: 0 0 22px;
+  margin: 0 0 var(--space-22);
   min-height: 43px;
 }
 
 .prc-price {
   display: flex;
   align-items: baseline;
-  gap: 8px;
-  margin: 0 0 22px;
+  gap: var(--space-8);
+  margin: 0 0 var(--space-22);
 }
 
 .prc-amount {
-  font-size: 2.5rem;
-  font-weight: 800;
+  font-size: var(--fs-price);
+  font-weight: var(--fw-heavy);
   letter-spacing: -0.03em;
   color: var(--text);
-  line-height: 1;
+  line-height: var(--lh-none);
 }
 
 .prc-period {
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
   color: var(--muted-2);
 }
 
-.prc-cta {
-  margin-bottom: 24px;
-}
-
-/* .home-btn sets a width on a phone; naming both keeps this one in any
-   sheet order (tests/stylesheet-order.test.ts). */
-.home-btn.prc-cta {
-  width: 100%;
+.prc-start {
+  margin-bottom: var(--space-24);
 }
 
 .prc-features {
   list-style: none;
-  margin: 0 0 20px;
+  margin: 0 0 var(--space-20);
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: var(--space-11);
   flex: 1;
 }
 
 .prc-features li {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  font-size: 0.90625rem;
-  line-height: 1.5;
+  gap: var(--space-10);
+  font-size: var(--fs-lg);
+  line-height: var(--lh-normal);
   color: var(--text-3);
 }
 
 .prc-features svg {
   color: var(--accent-text);
   flex-shrink: 0;
-  margin-top: 2px;
+  margin-top: var(--space-2);
 }
 
 .prc-limits {
   margin: 0;
-  padding-top: 18px;
+  padding-top: var(--space-18);
   border-top: 1px solid var(--border-soft);
-  font-size: 0.8125rem;
-  line-height: 1.55;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-body);
   color: var(--muted-2);
 }
 
@@ -166,7 +160,7 @@
   margin: 0;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: var(--radius-18);
   background: var(--surface);
   overflow: hidden;
 }
@@ -175,11 +169,11 @@
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.5fr) auto;
   align-items: baseline;
-  gap: 4px 18px;
-  padding: 14px 20px;
+  gap: var(--space-4) var(--space-18);
+  padding: var(--space-14) var(--space-20);
   border-top: 1px solid var(--border-soft);
-  font-size: 0.9375rem;
-  line-height: 1.5;
+  font-size: var(--fs-lg);
+  line-height: var(--lh-normal);
 }
 
 .prc-compare-row:first-child {
@@ -192,7 +186,7 @@
 }
 
 .prc-compare-name {
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   color: var(--text);
 }
 
@@ -201,7 +195,7 @@
 }
 
 .prc-compare-price {
-  font-weight: 800;
+  font-weight: var(--fw-heavy);
   color: var(--text);
   text-align: right;
   white-space: nowrap;
@@ -213,14 +207,14 @@
 }
 
 .prc-compare-gbp {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--muted-2);
 }
 
 .prc-compare-note {
-  margin: 14px 0 0;
-  font-size: 0.875rem;
-  line-height: 1.55;
+  margin: var(--space-14) 0 0;
+  font-size: var(--fs-md);
+  line-height: var(--lh-body);
   color: var(--muted-2);
   max-width: 46ch;
 }
@@ -240,7 +234,7 @@
   .prc-compare-what {
     grid-column: 1 / -1;
     grid-row: 2;
-    font-size: 0.875rem;
+    font-size: var(--fs-md);
   }
 }
 
@@ -276,13 +270,13 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 20px;
+  gap: var(--space-20);
   /* The whole row is the hit target, not just the words. A summary that only
      responds on its text is one people click beside and think is broken. */
-  padding: 17px 2px;
+  padding: 17px var(--space-2);
   cursor: pointer;
-  font-size: 0.96875rem;
-  font-weight: 700;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-bold);
   color: var(--text);
   margin: 0;
 }
@@ -297,7 +291,7 @@
 .prc-faq-q:focus-visible {
   outline: 2px solid var(--accent-text);
   outline-offset: 3px;
-  border-radius: 6px;
+  border-radius: var(--radius-6);
 }
 
 /* A chevron drawn from two borders, so it needs no icon file and takes its
@@ -306,12 +300,12 @@
   flex: none;
   width: 9px;
   height: 9px;
-  margin-top: 5px;
+  margin-top: var(--space-5);
   border-right: 2px solid currentColor;
   border-bottom: 2px solid currentColor;
   transform: rotate(45deg);
   /* Turns with the answer opening below it. */
-  transition: transform 320ms ease;
+  transition: transform var(--dur-slow) ease;
   opacity: 0.65;
 }
 .prc-faq-item[open] .prc-faq-mark {
@@ -325,13 +319,13 @@
 }
 
 .prc-faq-a {
-  font-size: 0.90625rem;
+  font-size: var(--fs-lg);
   line-height: 1.68;
   color: var(--text-4);
   /* Indented from the chevron column so the answer aligns under the question
      rather than under the whole row. */
   margin: 0;
-  padding: 0 40px 20px 2px;
+  padding: 0 var(--space-40) var(--space-20) var(--space-2);
   /* The padding sits inside the box, so the text gets 49ch: measured live at
      78 characters a line at most (1.4.8 allows 80; 50ch measured 82). It was
      46ch including the padding, which Jordan found too narrow on desktop
@@ -355,8 +349,8 @@
   block-size: 0;
   overflow: hidden;
   transition:
-    block-size 320ms ease,
-    content-visibility 320ms ease allow-discrete;
+    block-size var(--dur-slow) ease,
+    content-visibility var(--dur-slow) ease allow-discrete;
 }
 
 .prc-faq-item[open]::details-content {
@@ -365,7 +359,7 @@
 
 @media (max-width: 720px) {
   .prc-card {
-    padding: 26px 22px;
+    padding: var(--space-26) var(--space-22);
   }
 
   /* The min-height exists to keep three card headers aligned in a row. In a

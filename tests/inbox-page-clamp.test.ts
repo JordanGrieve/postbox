@@ -44,6 +44,17 @@ describe("the list reads the page it shows", () => {
     expect(h.listMailPage).toHaveBeenCalledWith(3, "inbox", lastPage);
   });
 
+  it("the first page, which a tab opens, is read beside the counts and only once", async () => {
+    const { default: InboxPage } = await import("../app/(dashboard)/inbox/page");
+    let count!: (c: typeof counts) => void;
+    h.mailCounts.mockReturnValue(new Promise((resolve) => (count = resolve)));
+    const page = InboxPage({ searchParams: Promise.resolve({ folder: "closed" }) });
+    await vi.waitFor(() => expect(h.listMailPage).toHaveBeenCalledWith(3, "closed", 1));
+    count(counts);
+    await page;
+    expect(h.listMailPage).toHaveBeenCalledTimes(1);
+  });
+
   it("an in-range page is read as asked", async () => {
     const { default: InboxPage } = await import("../app/(dashboard)/inbox/page");
     await InboxPage({ searchParams: Promise.resolve({ folder: "closed", page: "1" }) });

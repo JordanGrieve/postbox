@@ -1,28 +1,20 @@
 "use client";
 
 import { useState } from "react";
+import { Button, type ButtonLook } from "@/components/Button";
 
 /**
- * Copy-to-clipboard, used by the Install tab beside every value a client has
- * to paste elsewhere.
- *
- * Colours are tokens. This button used to sit at `#fff` with `#5f594f` text,
- * which is a cream chip with near-invisible text in the dark theme —
- * and it is placed on top of the dark code block, where that failure is
- * loudest.
- *
- * The drawing lives in `.pb-copy` (app/globals.css), not in a style object.
- * It was inline until 27 Sep 2026, which is exactly why the two "Copy address"
- * buttons had no hover state: a style attribute cannot express `:hover`, so
- * the missing state was not an oversight anyone could fix by changing a value.
+ * Copy-to-clipboard, beside every value a client has to paste elsewhere. A
+ * secondary button (components/Button.tsx), or the tertiary one in a settings
+ * row; `data-copied` is what turns it green for a moment (app/globals.css).
  */
 export default function CopyButton({
   value,
   label = "Copy",
   ariaLabel,
-  compact = false,
+  variant = "secondary",
   className,
-}: {
+}: Pick<ButtonLook, "variant" | "className"> & {
   value: string;
   label?: string;
   /**
@@ -36,9 +28,6 @@ export default function CopyButton({
    * printed on the button have to keep working as the thing you say.
    */
   ariaLabel?: string;
-  compact?: boolean;
-  /** Replaces the pill look, e.g. the settings rows' text action. */
-  className?: string;
 }) {
   const [copied, setCopied] = useState(false);
 
@@ -59,14 +48,14 @@ export default function CopyButton({
   }
 
   return (
-    <button
-      type="button"
+    <Button
+      variant={variant}
+      className={className}
       onClick={copy}
       aria-label={ariaLabel}
-      className={className ?? `pb-copy${compact ? " pb-copy--compact" : ""}`}
       data-copied={copied || undefined}
     >
       {copied ? "Copied ✓" : label}
-    </button>
+    </Button>
   );
 }

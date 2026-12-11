@@ -362,9 +362,9 @@ export function describeAdminAction(action: AdminActionKind): string {
     case "workspace_trial_extended":
       return "Extended a trial";
     case "workspace_plan_comped":
-      return "Gave free access (comped a plan)";
+      return "Gave free access (comped a plan, or made them a beta tester)";
     case "workspace_returned_to_trial":
-      return "Returned a comped workspace to trial";
+      return "Returned a workspace to trial";
     // The workspace named is the one that LOST its invite; the detail says
     // which address, and what the operator needed it for.
     case "invite_withdrawn":

@@ -2,7 +2,8 @@
 
 import * as Sentry from "@sentry/nextjs";
 import { useEffect } from "react";
-import ErrorShell, { ERROR_BUTTON } from "@/components/ErrorShell";
+import { Button } from "@/components/Button";
+import ErrorShell, { NO_STYLESHEET_BUTTON } from "@/components/ErrorShell";
 
 /**
  * Last-resort boundary for errors in the root layout itself. Must render its
@@ -28,9 +29,9 @@ export default function GlobalError({
       </head>
       <body style={{ margin: 0 }}>
         <ErrorShell title="Something went wrong" body="Please try again.">
-          <button type="button" onClick={() => reset()} style={ERROR_BUTTON}>
+          <Button onClick={() => reset()} style={NO_STYLESHEET_BUTTON}>
             Try again
-          </button>
+          </Button>
         </ErrorShell>
       </body>
     </html>

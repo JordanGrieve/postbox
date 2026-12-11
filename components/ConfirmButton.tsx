@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Button, type ButtonLook } from "@/components/Button";
 import Modal from "@/components/Modal";
 
 /**
@@ -27,24 +28,29 @@ import Modal from "@/components/Modal";
 export default function ConfirmButton({
   label,
   ariaLabel,
-  buttonClassName = "stg-button stg-button--danger",
+  variant = "secondary",
+  wide,
+  className,
+  destructive = true,
   disabled = false,
   title,
   children,
   confirmText,
-  confirmClassName = "stg-button stg-button--danger",
   cancelText = "Cancel",
   closeLabel,
   action,
   fields,
   onConfirm,
-}: {
+}: Omit<ButtonLook, "tone"> & {
   /** The trigger's visible text. */
   label: React.ReactNode;
   /** The trigger's accessible name, when the text alone is ambiguous in a
       list ("Remove" → "Remove sam@…"). Must start with the visible text. */
   ariaLabel?: string;
-  buttonClassName?: string;
+  /** The act destroys something, so the trigger and the yes are in the danger
+      ink. False for one that cannot be recalled but destroys nothing ("Send
+      now"): the yes is the plain primary. */
+  destructive?: boolean;
   disabled?: boolean;
   /** The modal's heading: the question. */
   title: string;
@@ -52,9 +58,6 @@ export default function ConfirmButton({
   children?: React.ReactNode;
   /** The yes button: the verb, never "OK". */
   confirmText: string;
-  /** Destructive by default; a send that cannot be recalled but destroys
-      nothing ("Send now") takes the primary .stg-button instead. */
-  confirmClassName?: string;
   cancelText?: string;
   /** The cross's name. Defaults to "Close" + the title, lower-cased. */
   closeLabel?: string;
@@ -73,17 +76,12 @@ export default function ConfirmButton({
 
   const buttons = (
     <div className="pb-confirm-acts">
-      <button
-        ref={cancelRef}
-        type="button"
-        className="stg-button stg-button--secondary"
-        onClick={() => setOpen(false)}
-      >
+      <Button ref={cancelRef} variant="secondary" onClick={() => setOpen(false)}>
         {cancelText}
-      </button>
-      <button
+      </Button>
+      <Button
         type={action ? "submit" : "button"}
-        className={confirmClassName}
+        tone={destructive ? "danger" : undefined}
         onClick={
           action
             ? undefined
@@ -94,22 +92,24 @@ export default function ConfirmButton({
         }
       >
         {confirmText}
-      </button>
+      </Button>
     </div>
   );
 
   return (
     <>
-      <button
-        type="button"
-        className={buttonClassName}
+      <Button
+        variant={variant}
+        tone={destructive ? "danger" : undefined}
+        wide={wide}
+        className={className}
         aria-haspopup="dialog"
         aria-label={ariaLabel}
         disabled={disabled}
         onClick={() => setOpen(true)}
       >
         {label}
-      </button>
+      </Button>
       <Modal
         open={open}
         onClose={() => setOpen(false)}

@@ -1,5 +1,5 @@
-import Link from "next/link";
-import ErrorShell, { ERROR_BUTTON } from "@/components/ErrorShell";
+import { ButtonLink } from "@/components/Button";
+import ErrorShell from "@/components/ErrorShell";
 
 /**
  * Branded 404 — replaces Next.js's default unstyled page.
@@ -27,9 +27,7 @@ export default function NotFoundPage() {
       title="This page doesn’t exist"
       body="The link may be out of date, or the page may have been moved."
     >
-      <Link prefetch={false} href="/" style={ERROR_BUTTON}>
-        Go to the homepage
-      </Link>
+      <ButtonLink href="/">Go to the homepage</ButtonLink>
     </ErrorShell>
   );
 }

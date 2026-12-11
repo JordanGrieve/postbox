@@ -1,8 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readCss } from "./css-source";
 import MarketingMenu from "../components/marketing/MarketingMenu";
 
 /**
@@ -85,7 +84,7 @@ describe("MarketingMenu", () => {
   it("animates: closed and open are styled states, not removal", () => {
     // The panel is never unmounted or display:none'd by the component; the
     // stylesheet moves it between data-open states with a 220ms transition.
-    const css = readFileSync(join(process.cwd(), "app/home.css"), "utf8");
+    const css = readCss("app/home.css");
     const at = css.indexOf(".home-menu {");
     const rule = css.slice(at, css.indexOf("}", at));
     expect(rule).toMatch(/transition:[\s\S]*opacity 220ms/);

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PgDialect } from "drizzle-orm/pg-core";
-import type { SQL } from "drizzle-orm";
+import { SQL as SQLClass, type SQL } from "drizzle-orm";
 import type Stripe from "stripe";
 
 /**
@@ -56,8 +56,10 @@ vi.mock("@/lib/stripe-events", () => ({
 vi.mock("@/db", () => ({
   db: {
     update: () => ({
-      set: (v: unknown) => {
-        h.set(v);
+      set: (v: Record<string, unknown>) => {
+        // A plan decided in the statement is handed over as its SQL.
+        const plan = v.plan;
+        h.set(plan instanceof SQLClass ? { ...v, plan: new PgDialect().sqlToQuery(plan).sql } : v);
         return { where: () => ({ returning: h.returning }) };
       },
     }),
@@ -110,6 +112,9 @@ const updated = (id: string, payloadStatus: Stripe.Subscription.Status) => ({
   type: "customer.subscription.updated",
   data: { object: subscription(payloadStatus) },
 });
+
+/** No plan granted: back to 'trial', unless they are a beta tester. */
+const NO_PLAN = `CASE WHEN "workspaces"."plan" = 'beta' THEN 'beta' ELSE 'trial' END`;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -169,7 +174,7 @@ describe("order does not matter", () => {
     expect(h.retrieve).toHaveBeenCalledWith("sub_1");
     expect(h.set).toHaveBeenCalledWith(
       expect.objectContaining({
-        plan: "trial",
+        plan: NO_PLAN,
         subscriptionStatus: "canceled",
         stripeSubscriptionId: null,
       }),
@@ -220,7 +225,7 @@ describe("a paused subscription (5 Dec 2026)", () => {
     );
     expect(h.set).toHaveBeenCalledWith(
       expect.objectContaining({
-        plan: "trial",
+        plan: NO_PLAN,
         subscriptionStatus: "paused",
         stripeSubscriptionId: "sub_1",
       }),
@@ -232,7 +237,7 @@ describe("a paused subscription (5 Dec 2026)", () => {
     h.retrieve.mockResolvedValue(subscription("paused"));
     await POST(delivery(updated("evt_upd_pause", "active")));
     expect(h.set).toHaveBeenCalledWith(
-      expect.objectContaining({ plan: "trial", stripeSubscriptionId: "sub_1" }),
+      expect.objectContaining({ plan: NO_PLAN, stripeSubscriptionId: "sub_1" }),
     );
   });
 
@@ -280,7 +285,7 @@ describe("a paused subscription (5 Dec 2026)", () => {
     }));
     expect(h.set).toHaveBeenCalledWith(
       expect.objectContaining({
-        plan: "trial",
+        plan: NO_PLAN,
         subscriptionStatus: "paused",
         stripeSubscriptionId: "sub_new",
       }),

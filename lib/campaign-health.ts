@@ -1,4 +1,5 @@
 import type { CampaignStatus, RecipientStatus } from "../db/schema";
+import { describeNewsletterCap } from "./newsletter-cap";
 
 /**
  * Why isn't this campaign moving?
@@ -35,7 +36,8 @@ export type BlockerCode =
   | "sender_not_configured"
   | "log_only_mode"
   | "all_recipients_failed"
-  | "email_allowance_spent";
+  | "email_allowance_spent"
+  | "newsletter_cap_reached";
 
 export type Blocker = {
   code: BlockerCode;
@@ -71,6 +73,12 @@ export type CampaignHealthInput = {
    * one a client is least likely to guess at.
    */
   emailAllowance: { remaining: number; allowance: number } | null;
+  /**
+   * Where a beta tester stands against their newsletter cap, not counting
+   * this campaign, in the month of `when` (now). Null when there is no cap,
+   * or the caller could not tell.
+   */
+  newsletterCap: { cap: number; used: number; when: Date } | null;
   /** Answers read from the environment by the CALLER. See "pure" above. */
   env: {
     /** CRON_SECRET set, so the scheduled sweep can authenticate. */
@@ -122,6 +130,21 @@ export function diagnoseCampaign(input: CampaignHealthInput): CampaignHealth {
       blocking: true,
       // The client can fix this — by waiting or by upgrading — so it is
       // addressed to them, like the postal address and unlike the env gates.
+      operatorOnly: false,
+    });
+  }
+
+  // A draft only: one already scheduled has its place, and the cap never
+  // stops one that is sending.
+  if (
+    input.newsletterCap &&
+    input.newsletterCap.used >= input.newsletterCap.cap &&
+    input.status === "draft"
+  ) {
+    blockers.push({
+      code: "newsletter_cap_reached",
+      message: describeNewsletterCap(input.newsletterCap),
+      blocking: true,
       operatorOnly: false,
     });
   }

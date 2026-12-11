@@ -20,57 +20,40 @@ import "../../skeleton.css";
  * what the query is fetching. So the placeholder shows a bar where the title
  * goes rather than inventing a title — guessing "Subscribe to…" and then
  * replacing it would be a visible change of words, which reads worse than a
- * bar becoming text.
+ * bar becoming text. The bar is as long as a usual one: two lines on a phone.
  *
  * Every element wears the REAL .s-* class from app/s/subscribe.css, so the
  * card padding, field spacing, input height and button size are declared once
- * and this cannot drift from the form it stands in for. skeleton.css only
- * paints a fill over them — .pbk-fill for a whole box (the inputs, the
- * button), .pbk-text for a line of type. The sole inline values are bar widths, which have
- * no counterpart in the real layout.
+ * and this cannot drift from the form it stands in for. The words under the
+ * title are the page's own, painted over, so they wrap where it does. The
+ * paragraph is single opt-in's, which is most workspaces'.
  */
 export default function SubscribeLoading() {
   return (
     <div className="s-card pbk" role="status" aria-busy="true" aria-label="Loading the signup form">
       <div aria-hidden>
-        {/* The heading. A bar, because its text is the thing being fetched. */}
-        <div className="pbk-text" style={{ width: "72%", height: 26 }}>
-          &nbsp;
-        </div>
-        <div className="pbk-text" style={{ width: "94%", marginTop: 14 }}>
-          &nbsp;
-        </div>
-        <div className="pbk-text" style={{ width: "61%" }}>
-          &nbsp;
-        </div>
+        {/* The real h1 and p, which the card styles by tag. Hidden, so it is
+            no heading to anybody. */}
+        <h1 className="pbk-text pbk-words">Subscribe to Your local bakery</h1>
+        <p className="pbk-text pbk-words">
+          Enter your email to join the list. We’ll send you a welcome message, and every email has a one-press
+          unsubscribe link.
+        </p>
 
-        <div className="s-field" style={{ marginTop: 22 }}>
-          <span className="s-label pbk-text" style={{ width: 132 }}>
-            &nbsp;
-          </span>
-          {/* &nbsp; so the box gets the same line box the real input gets from
-              its 15px type — without it an empty div collapses to padding
-              alone and the skeleton is shorter than the form it precedes,
-              which is a jump at exactly the moment content arrives. */}
-          <div className="s-input pbk-fill">&nbsp;</div>
-        </div>
+        {["Your name (optional)", "Email address"].map((words) => (
+          <div className="s-field" key={words}>
+            <span className="s-label pbk-text pbk-words">{words}</span>
+            {/* &nbsp; so the box gets the same line box the real input gets
+                from its 15px type; an empty div collapses to its padding. */}
+            <div className="s-input pbk-fill">&nbsp;</div>
+          </div>
+        ))}
 
-        <div className="s-field">
-          <span className="s-label pbk-text" style={{ width: 96 }}>
-            &nbsp;
-          </span>
-          {/* &nbsp; so the box gets the same line box the real input gets from
-              its 15px type — without it an empty div collapses to padding
-              alone and the skeleton is shorter than the form it precedes,
-              which is a jump at exactly the moment content arrives. */}
-          <div className="s-input pbk-fill">&nbsp;</div>
-        </div>
+        <div className="stg-button s-go pbk-fill">Subscribe</div>
 
-        <div className="s-button pbk-fill">&nbsp;</div>
-
-        <div className="s-fine pbk-text" style={{ width: "88%", marginTop: 18 }}>
-          &nbsp;
-        </div>
+        <p className="s-fine pbk-text pbk-words" style={{ marginTop: 18, marginBottom: 0 }}>
+          You can unsubscribe at any time using the link in any email we send.
+        </p>
       </div>
     </div>
   );

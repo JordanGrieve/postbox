@@ -3,6 +3,7 @@ import { cache } from "react";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { workspaces } from "@/db/schema";
+import { isUnpaid } from "./pricing";
 import { entitlement, type Entitlement } from "./trial";
 
 /**
@@ -58,10 +59,11 @@ async function _getWorkspaceEntitlement(
 
   if (!ws) return null;
 
-  // Only counted for trials. A paid plan's limits are not enforced by refusing
-  // to send — an overage is a conversation, not a wall — and counting on every
-  // send would put two aggregate queries on the hot path for no benefit.
-  if (ws.plan !== "trial") {
+  // Only counted for trials and beta testers. A paid plan's limits are not
+  // enforced by refusing to send — an overage is a conversation, not a wall —
+  // and counting on every send would put two aggregate queries on the hot path
+  // for no benefit.
+  if (!isUnpaid(ws.plan)) {
     return entitlement(ws, { tickets: 0, subscribers: 0 }, new Date());
   }
 

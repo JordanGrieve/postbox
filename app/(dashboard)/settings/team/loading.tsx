@@ -5,61 +5,47 @@ import "../../../skeleton.css";
  * beside it, the "N people" heading over the member rows, and the Postbox
  * access group with its one row (the link to the access log).
  *
- * The rows have no right-hand block: the only thing the page puts there is a
+ * ONE member row since 10 Dec 2026. It drew three, but most workspaces are
+ * one person, and every row too many pushed the group below 75px down and
+ * back up again. A second member arriving pushes it once.
+ *
+ * The row has no right-hand block: the only thing the page puts there is a
  * Remove button, and only the owner sees it, on rows other than their own.
  * The "Add someone" notice is left out too; it only appears on a full plan.
- * (Until 21 Nov 2026 this drew a subtitle, a ticket-count pill on each row and
- * a 96px invite form, none of which the page had shown for some time.)
  */
 export default function TeamLoading() {
   return (
     <div className="stg-wrap pbk" role="status" aria-busy="true" aria-label="Loading team">
       <header className="stg-head stg-head--action" aria-hidden>
-        <div className="stg-title pbk-text" style={{ width: 68 }}>
-          &nbsp;
-        </div>
-        <span className="stg-button pbk-fill" style={{ width: 150 }} />
+        <div className="stg-title pbk-text pbk-words">Team</div>
+        <span className="stg-button pbk-fill">Add new member</span>
       </header>
 
       <section className="stg-section" aria-hidden>
-        <div className="stg-section-title pbk-text" style={{ width: 90 }}>
-          &nbsp;
-        </div>
+        <div className="stg-section-title pbk-text pbk-words">1 person</div>
         <ul className="stc-list">
-          {[172, 204, 158].map((w, i) => (
-            <li className="stc-row" key={i}>
-              <span className="stc-avatar pbk-fill" />
-              <span className="stc-person">
-                <span className="stc-name pbk-text" style={{ width: w, maxWidth: "100%" }}>
-                  &nbsp;
-                </span>
-                <span className="stc-email pbk-text" style={{ width: 120, maxWidth: "100%" }}>
-                  &nbsp;
-                </span>
-              </span>
-            </li>
-          ))}
+          <li className="stc-row">
+            <span className="stc-avatar pbk-fill" />
+            <span className="stc-person">
+              <span className="stc-name pbk-text pbk-words">hello@your-business.co.uk · Owner</span>
+              <span className="stc-email pbk-text pbk-words">Has signed in</span>
+            </span>
+          </li>
         </ul>
       </section>
 
       <div className="stg-biz-group" aria-hidden>
-        <div className="stg-biz-heading pbk-text" style={{ width: 130 }}>
-          &nbsp;
-        </div>
+        <div className="stg-biz-heading pbk-text pbk-words">Postbox access</div>
         <div className="stg-biz">
           <div className="stg-biz-row">
-            <div className="stg-biz-label pbk-text" style={{ width: 96 }}>
-              &nbsp;
-            </div>
+            <div className="stg-biz-label pbk-text pbk-words">Access log</div>
             <div className="stg-biz-body">
-              <span className="stg-biz-value pbk-text" style={{ width: 300, maxWidth: "100%" }}>
-                &nbsp;
+              <span className="stg-biz-value pbk-text pbk-words">
+                Every time someone from Postbox opened your workspace
               </span>
             </div>
             <div className="stg-biz-side">
-              <span className="stg-biz-action pbk-text" style={{ width: 52 }}>
-                &nbsp;
-              </span>
+              <span className="stg-button stg-button--tertiary pbk-fill">View</span>
             </div>
           </div>
         </div>

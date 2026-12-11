@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { resolveScales } from "./css-source";
 
 /**
  * Two interaction states that were missing on 27 Sep 2026, and the reason each
@@ -17,7 +18,7 @@ import { join } from "node:path";
  *     half and the animation silently stops existing again.
  */
 
-const read = (...p: string[]) => readFileSync(join(process.cwd(), ...p), "utf8");
+const read = (...p: string[]) => resolveScales(readFileSync(join(process.cwd(), ...p), "utf8"));
 
 const copyButton = read("components", "CopyButton.tsx");
 const globals = read("app", "globals.css");
@@ -25,25 +26,30 @@ const mail = read("app", "mail.css");
 
 describe("the copy button's hover state", () => {
   it("is styled by a class, not a style attribute", () => {
-    // A caller may pass its own class (the settings rows do); the default is
-    // still the .pb-copy class, never a style attribute.
-    expect(copyButton).toMatch(/className=\{className \?\? `pb-copy/);
+    // It is the shared button since 10 Dec 2026 (components/Button.tsx).
+    expect(copyButton).toMatch(/<Button\b/);
     expect(
       copyButton,
       "CopyButton is back on inline styles. A style attribute cannot express " +
         ":hover, so this is not a formatting preference — it is the hover " +
-        "state going away again. See app/globals.css .pb-copy.",
+        "state going away again. See app/globals.css .stg-button.",
     ).not.toMatch(/style=\{\{/);
   });
 
-  it("globals.css gives .pb-copy a hover", () => {
-    expect(globals).toMatch(/\.pb-copy:hover\s*\{/);
+  it("globals.css gives each of the three buttons a hover", () => {
+    const enabled = ':hover:not(:disabled, [aria-disabled="true"])';
+    for (const c of [".stg-button", ".stg-button--secondary", ".stg-button--tertiary"]) {
+      expect(globals, `${c} has no hover`).toContain(`\n${c}${enabled} {`);
+    }
   });
 
   it("the copied confirmation outranks the hover", () => {
     // Both selectors, or hovering a button that has just said "Copied" repaints
-    // it to the neutral hover colours and takes the answer away.
-    expect(globals).toContain(".pb-copy[data-copied]:hover");
+    // it to the neutral hover colours and takes the answer away. And after the
+    // secondary's own hover, which is as specific: the later one wins.
+    const copied = globals.indexOf('.stg-button[data-copied]:hover:not(:disabled, [aria-disabled="true"])');
+    expect(copied).toBeGreaterThan(globals.indexOf(".stg-button--secondary:hover"));
+    expect(copyButton).toContain("data-copied={copied || undefined}");
   });
 });
 

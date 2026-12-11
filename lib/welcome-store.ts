@@ -140,6 +140,19 @@ export async function getWelcomeEmail(
 }
 
 /**
+ * Whether the welcome email is switched on, without its body and products: a
+ * workspace that never saved one gets the default's answer.
+ */
+export async function welcomeEmailEnabled(workspaceId: number): Promise<boolean> {
+  const [row] = await db
+    .select({ enabled: welcomeEmails.enabled })
+    .from(welcomeEmails)
+    .where(eq(welcomeEmails.workspaceId, workspaceId))
+    .limit(1);
+  return row?.enabled ?? DEFAULT_WELCOME.enabled;
+}
+
+/**
  * Create or replace this workspace's welcome email.
  *
  * The workspace predicate is the conflict target, so a concurrent save cannot

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { ButtonLink } from "@/components/Button";
 import { redirect } from "next/navigation";
 import { resolveViewer } from "@/lib/viewer";
 import IssuesImportFlow from "./IssuesImportFlow";
@@ -22,9 +22,9 @@ export default async function ImportIssuesPage() {
     <div className="pbm-page pb-scroll">
       <div className="nw">
         <header className="nw-head">
-          <Link prefetch={false} className="stg-button stg-button--secondary nw-back" href="/newsletters">
+          <ButtonLink variant="secondary" href="/newsletters">
             ← Newsletters
-          </Link>
+          </ButtonLink>
           <div className="nw-head-row">
             <div className="nw-head-text">
               <h1 className="nw-title">Import past newsletters</h1>

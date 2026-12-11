@@ -20,10 +20,11 @@ import { PLANS, planById } from "@/lib/pricing";
  * of the money. The console says so on screen; do not quietly promote it to
  * "revenue" somewhere else.
  *
- * Three states are counted apart rather than averaged in, because each one is
+ * Four states are counted apart rather than averaged in, because each one is
  * a different sentence to say out loud:
  *
  *  • TRIAL — worth nothing yet, and correctly so. Never in the MRR.
+ *  • BETA — a beta tester: free, no end date, its own limits. Never in the MRR.
  *  • COMPED — a paid plan with no Stripe subscription. lib/trial.ts treats
  *    that as free-forever by decision (the pilot client, anything predating
  *    billing, an operator grant). Entitled to everything, billed nothing, so
@@ -40,11 +41,14 @@ export type BillingRow = {
   currentPeriodEnd: Date | null;
 };
 
-/** Which of the four money states one workspace is in. */
-export type BillingState = "trial" | "paying" | "comped" | "lapsed";
+/** Which of the five money states one workspace is in. */
+export type BillingState = "trial" | "beta" | "paying" | "comped" | "lapsed";
 
 export function billingState(row: BillingRow, now: Date): BillingState {
   if (row.plan === "trial") return "trial";
+  // Before the comped test, which a beta tester would otherwise pass: no
+  // subscription, but not a plan given away.
+  if (row.plan === "beta") return "beta";
   // A paid plan that never met Stripe is comped, not broken. Same rule as
   // lib/trial.ts — if the two ever disagree, that file is the authority.
   if (row.stripeSubscriptionId === null) return "comped";
@@ -59,7 +63,7 @@ export function billingState(row: BillingRow, now: Date): BillingState {
 export type PlanRollupRow = {
   plan: PlanState;
   label: string;
-  /** Monthly list price in whole pounds. Null for the trial, which has none. */
+  /** Monthly list price in whole pounds. Null for the trial and beta, which have none. */
   price: number | null;
   /** Every workspace entitled to this plan, whatever it is paying. */
   workspaces: number;
@@ -88,6 +92,7 @@ export function planRollup(rows: BillingRow[], now: Date): PlanRollup {
   // pricing tier stops being noticed; a row of zeroes is information.
   const order: { plan: PlanState; label: string; price: number | null }[] = [
     { plan: "trial", label: "Trial", price: null },
+    { plan: "beta", label: "Beta", price: null },
     ...[...PLANS]
       .sort((a, b) => a.price - b.price)
       .map((p) => ({ plan: p.id as PlanState, label: p.name, price: p.price })),
@@ -138,10 +143,12 @@ export function planRollup(rows: BillingRow[], now: Date): PlanRollup {
  * this column — "Growth, not paid since 2 August" is the one they want.
  */
 export function describePlan(row: BillingRow, now: Date): string {
-  const name = row.plan === "trial" ? "Trial" : (planById(row.plan)?.name ?? row.plan);
+  if (row.plan === "trial") return "Trial";
+  if (row.plan === "beta") return "Beta";
+  const name = planById(row.plan)?.name ?? row.plan;
   switch (billingState(row, now)) {
     case "trial":
-      return "Trial";
+    case "beta":
     case "comped":
       return `${name} · comped`;
     case "lapsed":

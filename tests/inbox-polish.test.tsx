@@ -2,6 +2,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { readCss } from "./css-source";
 
 /*
   Jordan's inbox review, 17 Nov 2026. One guard per item, so none of them
@@ -10,7 +11,7 @@ import { join } from "node:path";
 */
 
 const ROOT = join(__dirname, "..");
-const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
+const read = (p: string) => (p.endsWith(".css") ? readCss(p) : readFileSync(join(ROOT, p), "utf8"));
 const MAIL = read("app/mail.css");
 
 function rule(css: string, selector: string): string {
@@ -36,8 +37,8 @@ describe("inbox review, 17 Nov 2026", () => {
   });
 
   it("the modal scrim is a neutral ink wash, not the old indigo", () => {
-    const m = MAIL.match(/--pbm-scrim:\s*rgba\(\s*(\d+),\s*(\d+),\s*(\d+)/);
-    expect(m, "--pbm-scrim unreadable").not.toBeNull();
+    const m = MAIL.match(/\.pbm-rail-scrim \{[^}]*background:\s*rgba\(\s*(\d+),\s*(\d+),\s*(\d+)/);
+    expect(m, "the scrim's colour is unreadable").not.toBeNull();
     const [r, g, b] = m!.slice(1).map(Number);
     expect(r, "scrim is tinted").toBe(g);
     expect(g, "scrim is tinted").toBe(b);

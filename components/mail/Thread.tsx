@@ -10,6 +10,7 @@ import {
   useLocalDraft,
   type DraftScope,
 } from "@/lib/use-local-draft";
+import { Button } from "@/components/Button";
 import LiveRegion from "@/components/LiveRegion";
 import DraftConflict from "@/components/DraftConflict";
 import { useTipDismiss } from "@/lib/use-tip-dismiss";
@@ -493,15 +494,14 @@ export default function Thread({
               the icon changing alongside, so it is a plain button and the
               name alone says which state the conversation is in.
             */}
-            <button
-              type="button"
-              className="pbm-done-btn"
+            <Button
+              variant="secondary"
               onClick={() => void toggleDone()}
               aria-disabled={busy || sending || undefined}
             >
               <Icon name={done ? "mail" : "check"} size={15} strokeWidth={2.2} />
               {done ? "Reopen" : "Mark as done"}
-            </button>
+            </Button>
             <button
               type="button"
               className="pbm-icon-btn"
@@ -684,9 +684,7 @@ export default function Thread({
                 </p>
               )}
               {/* aria-disabled for the reason the Done button gives. */}
-              <button
-                type="button"
-                className="pbm-send"
+              <Button
                 onClick={() => void sendReply()}
                 aria-disabled={!canSend || undefined}
                 // Ctrl/⌘+Enter, said where the person looks for "how do I
@@ -697,7 +695,7 @@ export default function Thread({
                 <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden focusable="false">
                   <path d="M3.5 11.8L20 4.5l-7.3 16.5-2.2-6.6-7-2.6z" fill="currentColor" />
                 </svg>
-              </button>
+              </Button>
             </div>
           </div>
         </div>

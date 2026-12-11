@@ -13,7 +13,7 @@
     border: 0 solid;
   }
   html, :host {
-    line-height: 1.5;
+    line-height: var(--lh-normal);
     -webkit-text-size-adjust: 100%;
     tab-size: 4;
     font-family: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
@@ -44,11 +44,12 @@
     font-family: var(--font-mono);
     font-size: 1em;
   }
+  /* Smaller than the text it is in, but never under the 12px floor. */
   small {
-    font-size: 80%;
+    font-size: max(var(--fs-xs), 80%);
   }
   sub, sup {
-    font-size: 75%;
+    font-size: max(var(--fs-xs), 75%);
     line-height: 0;
     position: relative;
     vertical-align: baseline;
@@ -98,10 +99,10 @@
     font-weight: bolder;
   }
   :where(select:is([multiple], [size])) optgroup option {
-    padding-inline-start: 20px;
+    padding-inline-start: var(--space-20);
   }
   ::file-selector-button {
-    margin-inline-end: 4px;
+    margin-inline-end: var(--space-4);
   }
   ::placeholder {
     opacity: 1;
@@ -134,7 +135,7 @@
     padding-block: 0;
   }
   ::-webkit-calendar-picker-indicator {
-    line-height: 1;
+    line-height: var(--lh-none);
   }
   :-moz-ui-invalid {
     box-shadow: none;
@@ -165,9 +166,8 @@
   colour, which is what makes a theme cost one token block rather than a
   stylesheet.
 
-  The legacy aliases at the end of each block keep the pre-pivot component tree
-  rendering while it is migrated off inline styles. Delete them once no file
-  references --ink, --panel, --app-bg or --sidebar-bg.
+  The fixed scales (type, spacing, radius, motion, layers) are in their own
+  :root block below the palettes, with the tokens that read another token.
 */
 /*
  * The light palette, and the ONLY place it is written down.
@@ -207,13 +207,10 @@
    * this was near-black. Text stays the near-black it was.
    */
   /* surfaces */
-  --page-grad: linear-gradient(#f3f2ee, #f3f2ee);
-  --screen-grad: linear-gradient(#f3f2ee, #f3f2ee);
   --surface: #ffffff;
   --surface-2: #f3f2ee;
   --surface-3: #ecebe6;
   --sel: #ffffff;
-  --glass: rgba(255, 255, 255, 0.92);
 
   /* lines */
   --border: #e4e2dc;
@@ -257,12 +254,11 @@
      light is the tight one because the chip lifts a pale ground toward a
      mid-tone ink. 4.81:1 now, against the palest ground it is painted on. */
   --accent-text: #174a33;
-  --accent-strong: #174a33;
   --accent-soft: #e4eee8;
   --accent-chip: #dde9e2;
   --accent-line: #bfd3c6;
   /* The rear message in the logo mark (components/Logo.tsx). It used to be
-     --accent-strong, which is now the same near-black as the front one. */
+     the accent, which is now the same near-black as the front one. */
   --mark-rear: #8a8a8a;
     /* Both stops carry white text (buttons, the send control, the nav's active
      row), so both have to clear 4.5:1 against white — measured, not judged.
@@ -274,16 +270,6 @@
   /* No glow. A coloured halo behind a button was most of the "generated"
      look; transparent keeps every box-shadow that reads it valid. */
   --glow: rgba(0, 0, 0, 0);
-  --hero-grad: linear-gradient(#ecebe6, #ecebe6);
-  /*
-   * The Postbox Pro card. Points at the accent rather than carrying its own
-   * purple: this was the ONE gradient in the product defined only here and
-   * never overridden per theme, so the card stayed violet while somebody on
-   * Ocean or Forest watched every other surface change around it.
-   *
-   * --accent-grad is per-theme, so one indirection fixes every theme.
-   */
-  --pro-grad: var(--accent-grad);
   --pro-shadow: rgba(0, 0, 0, 0.12);
 
   /*
@@ -310,11 +296,6 @@
     ink chosen for a light column.
   */
   --nav: #f3f2ee;
-  /* The inset inside the nav — the search field. Deliberately barely there,
-     as it is in dark: the field reads as a well in the column rather than a
-     box on it. */
-  --nav-deep: #ecebe6;
-
   /*
     The dark brand panel. FIXED in both themes, on purpose.
 
@@ -334,8 +315,6 @@
     A fixed surface needs fixed ink, or it is only half fixed.
   */
   --brand-panel-fg: #fafafa;
-  --brand-panel-pill-fg: #e5e5e5;
-  --brand-panel-pill-bg: rgba(255, 255, 255, 0.12);
   /*
     The grounds of the email looks, for the drawings of them on the welcome
     screen's Look picker (LookPicture). FIXED in both themes for the same
@@ -344,12 +323,15 @@
     the canvases and paper in lib/newsletter.ts's palettes. Decorative only:
     nothing is ever read off them.
   */
-  --email-journal-canvas: #f1ebdf;
   --email-journal-paper: #fbf8f2;
   --email-light-canvas: #efefec;
   --email-postcard-canvas: #ebe2d4;
   --email-card: #ffffff;
   --email-ink: #26221d;
+  /* And in the product shot's email. */
+  --email-text: #1a1a1a;
+  --email-muted: #55526a;
+  --email-line: #e6e4ee;
   /* A client's brand colour, drawn as DEFAULT_EMAIL_ACCENT: the colour an
      email gets when its sender has not picked one. Not --accent, which turns
      light green in the dark theme and would draw Poster's block washed out. */
@@ -365,39 +347,26 @@
    * it. That is the reason these tokens exist at all.
    *
    * They are close to the page's own --text and --muted here, and that is the
-   * point of a light nav, but they are NOT aliases: the ground is --nav and
-   * --nav-deep, not --surface, so they are measured against those. The values
+   * point of a light nav, but they are NOT aliases: the ground is --nav,
+   * not --surface, so they are measured against that. The values
    * below carry those measurements.
    */
   --nav-fg: #0a0a0a;
-  /* 8.79:1 on --nav and 8.1:1 on --nav-deep. This ink is used at 11px in
-     the search field's placeholder, so it gets the full AAA bar. */
+  /* 8.79:1 on --nav: small text, so it gets the full AAA bar. */
   --nav-muted: #454545;
   /* The active row is a soft grey with dark ink, as in the mockup (19 Nov
      2026); the count beside it carries the green. Was solid ink with white
      text. */
   --nav-active-bg: #e6e4de;
   --nav-active-fg: #0a0a0a;
-  /*
-   * The dot beside an active nav row. It was USED by app/admin.css and defined
-   * nowhere, which does not fail loudly: an undefined var() makes the whole
-   * declaration invalid at computed-value time, so the rule resolved to
-   * nothing and the active dot kept the muted grey of an inactive one. The
-   * "you are here" marker simply did not mark anything.
-   *
-   * An indirection rather than a literal, same as --pro-grad below:
-   * --nav-active-fg is per-theme, so one line follows both, and the dot
-   * matching the label it sits beside is what it always should have been.
-   */
-  --nav-active-dot: var(--nav-active-fg);
   /* The hairline and chip ground knocked out of the nav — a folder's hover,
      the count pill, the divider. It was a fixed white 8% because the column
      was always dark; on a pale column white-on-white is nothing at all. */
   --nav-line: rgba(10, 10, 10, 0.08);
   /* The count pill: the mockup's green with white, 10:1. */
   --nav-badge-on: #174a33;
-  /* The count is 11px, so it gets the full AAA bar for small text rather
-     than the large-text concession. */
+  /* The count is small text, so it gets the full AAA bar rather than the
+     large-text concession. */
   --nav-badge-fg: #ffffff;
 
   /*
@@ -462,17 +431,6 @@
      "Delivered" and "Saved", which are the words somebody looks for when
      they want to know an action worked. */
   --ok-fg: #195838;
-  /*
-   * The success GROUND. Same story as --nav-active-dot: used by .pba-pill-ok
-   * and .pba-banner-ok in app/admin.css, defined nowhere, so both rendered
-   * their background as nothing at all while the ink beside it worked — the
-   * silent half of an invalid var().
-   *
-   * Points at --tag-a-bg because that is the green wash every theme already
-   * defines and already pairs with green ink, so this cannot drift from the
-   * palette it belongs to.
-   */
-  --ok-bg: var(--tag-a-bg);
   --warn-bg: #fff3e2;
   /* Deepened 30 Aug. On --warn-bg these measured 2.68:1 and 2.52:1 — roughly
      half the 4.5 AA needs, in the LIGHT theme only. They carry every warning
@@ -483,17 +441,14 @@
   --warn-fg: #6c4600;
   --pdf-bg: #ffe9ee;
   --pdf-fg: #802f40;
-  --star: #ffb627;
-  --star-off: #d4d4d4;
 
   /* tags */
   --tag-a-bg: #eaf7ef;
   /* Label-chip ink, deepened to clear AA on its own chip ground. Measured in
      the light palette: green was 3.07:1, amber 2.68:1, purple 4.49:1 — the
      chips read as decoration but they carry the label's NAME, which is the
-     only thing distinguishing one from another. These three are also reused
-     as status ink (--contact-fg, --email-fg, --order-fg), so the same fix
-     covers "Delivered" on white, which measured 3.38:1.
+     only thing distinguishing one from another. "Delivered" on white
+     takes the same green, and measured 3.38:1.
 
      Targeted at 4.6 rather than exactly 4.5: a value sitting on the line
      drops below it the next time a chip background is nudged. The dark
@@ -507,29 +462,6 @@
   --tag-c-bg: #fff3e2;
   --tag-c-fg: #6c4600;
 
-  /* legacy aliases — remove with the inline-style migration */
-  --app-bg: var(--surface-2);
-  --sidebar-bg: var(--surface-3);
-  --panel: var(--surface);
-  --ink: var(--text);
-  --ink-2: var(--text-2);
-  --ink-3: var(--text-3);
-  --muted-3: var(--muted-2);
-  --order-fg: var(--tag-c-fg);
-  --order-bg: var(--tag-c-bg);
-  --order-dot: var(--tag-c-fg);
-  --email-fg: var(--tag-b-fg);
-  --email-bg: var(--tag-b-bg);
-  --email-dot: var(--tag-b-fg);
-  --contact-fg: var(--tag-a-fg);
-  --contact-bg: var(--tag-a-bg);
-  --contact-dot: var(--tag-a-fg);
-  --open-fg: var(--ok-fg);
-  --open-dot: var(--ok-fg);
-  --progress-fg: var(--warn-fg);
-  --progress-dot: var(--warn-fg);
-  --closed-fg: var(--muted);
-  --closed-dot: var(--muted);
 }
 
 /*
@@ -549,10 +481,7 @@
   --accent: #8fd4ac;
   --on-accent: #0a0a0a;
   --accent-grad: linear-gradient(#8fd4ac, #8fd4ac);
-  --hero-grad: linear-gradient(#262626, #262626);
   --pro-shadow: rgba(0, 0, 0, 0.4);
-  --page-grad: linear-gradient(#0a0a0a, #0a0a0a);
-  --screen-grad: linear-gradient(#0a0a0a, #0a0a0a);
   --surface: #171717;
   --surface-2: #0a0a0a;
   /* Opaque, where it was a 5% white wash. A wash lifted the ground toward
@@ -560,7 +489,6 @@
      card), and muted text had to be retuned twice for it. */
   --surface-3: #262626;
   --sel: #262626;
-  --glass: rgba(23, 23, 23, 0.94);
   --border: rgba(255, 255, 255, 0.1);
   --border-soft: rgba(255, 255, 255, 0.06);
   --border-strong: rgba(255, 255, 255, 0.2);
@@ -591,8 +519,6 @@
      cards and chips, so it is measured on --surface-3 as well as the page. */
   --muted-2: #bababa;
   --accent-text: #8fd4ac;
-  /* Stated, not inherited: :root's value is the light accent. */
-  --accent-strong: #8fd4ac;
   --accent-soft: #16261d;
   --accent-chip: #1b2e23;
   --accent-line: #2c4a39;
@@ -606,7 +532,6 @@
     It is not any more: light has a pale column, and inherited ink
     chosen for it would be dark-on-dark here.
   */
-  --nav-deep: #171717;
   --nav-fg: #fafafa;
   --nav-muted: #b5b5b5;
   --nav-active-bg: #fafafa;
@@ -637,7 +562,6 @@
   --warn-fg: #f6cd8b;
   --pdf-bg: rgba(255, 95, 126, 0.18);
   --pdf-fg: #ffb7c5;
-  --star-off: #525252;
   --tag-a-bg: rgba(46, 158, 104, 0.18);
   --tag-a-fg: #7ee0b2;
   --tag-b-bg: rgba(255, 255, 255, 0.1);
@@ -662,10 +586,7 @@
     --accent: #8fd4ac;
     --on-accent: #0a0a0a;
     --accent-grad: linear-gradient(#8fd4ac, #8fd4ac);
-    --hero-grad: linear-gradient(#262626, #262626);
     --pro-shadow: rgba(0, 0, 0, 0.4);
-    --page-grad: linear-gradient(#0a0a0a, #0a0a0a);
-    --screen-grad: linear-gradient(#0a0a0a, #0a0a0a);
     --surface: #171717;
     --surface-2: #0a0a0a;
     /* Opaque, where it was a 5% white wash. A wash lifted the ground toward
@@ -673,7 +594,6 @@
        card), and muted text had to be retuned twice for it. */
     --surface-3: #262626;
     --sel: #262626;
-    --glass: rgba(23, 23, 23, 0.94);
     --border: rgba(255, 255, 255, 0.1);
     --border-soft: rgba(255, 255, 255, 0.06);
     --border-strong: rgba(255, 255, 255, 0.2);
@@ -704,8 +624,6 @@
        cards and chips, so it is measured on --surface-3 as well as the page. */
     --muted-2: #bababa;
     --accent-text: #8fd4ac;
-    /* Stated, not inherited: :root's value is the light accent. */
-    --accent-strong: #8fd4ac;
     --accent-soft: #16261d;
     --accent-chip: #1b2e23;
     --accent-line: #2c4a39;
@@ -719,7 +637,6 @@
       It is not any more: light has a pale column, and inherited ink
       chosen for it would be dark-on-dark here.
     */
-    --nav-deep: #171717;
     --nav-fg: #fafafa;
     --nav-muted: #b5b5b5;
     --nav-active-bg: #fafafa;
@@ -750,7 +667,6 @@
     --warn-fg: #f6cd8b;
     --pdf-bg: rgba(255, 95, 126, 0.18);
     --pdf-fg: #ffb7c5;
-    --star-off: #525252;
     --tag-a-bg: rgba(46, 158, 104, 0.18);
     --tag-a-fg: #7ee0b2;
     --tag-b-bg: rgba(255, 255, 255, 0.1);
@@ -760,8 +676,174 @@
   }
 }
 
+/*
+  ── TOKENS THAT READ ANOTHER TOKEN ──
+  On [data-theme] as well as :root, because a var() inside a custom property
+  is worked out on the element that declares it. Declared on :root alone, these
+  kept the page's palette inside the operator console, whose wrapper carries
+  data-theme="dark" on a page that may be light: the "On" pill was pale green
+  ink on the light theme's pale green, 1.34:1 (10 Dec 2026).
+*/
+:root,
+[data-theme] {
+  --app-bg: var(--surface-2);
+  --panel: var(--surface);
+  --ink: var(--text);
+  --ink-2: var(--text-2);
+  /* The plan card is the accent, so it changes with the theme. */
+  --pro-grad: var(--accent-grad);
+  /* The dot beside an active nav row takes its label's ink. */
+  --nav-active-dot: var(--nav-active-fg);
+  --ok-bg: var(--tag-a-bg);
+
+  /* Elevation. --shadow, --shadow-2 and --pro-shadow are the colours. */
+  --elev-hairline: 0 1px 2px var(--shadow);
+  --elev-float: 0 6px 20px var(--shadow);
+  --elev-lift: 0 10px 22px var(--shadow-2);
+  --elev-card: 0 1px 2px var(--shadow), 0 18px 44px -26px var(--shadow-2);
+  --elev-pro: 0 8px 18px var(--pro-shadow);
+  --elev-inset: inset 0 0 0 1px var(--border);
+}
+
+/*
+  ── THE SCALES (10 Dec 2026) ──
+  Jordan: "ensure all variables are used and no hard coded values", and "no
+  text below 12px". STYLE-GUIDE.md §3 and §4 say which to use where.
+  tests/design-tokens.test.ts fails on a literal that should be one of these,
+  on one nobody uses, and on a var() nothing declares.
+
+  The same in both themes, so on :root only. A @media condition cannot read a
+  var(), so widths stay written out there.
+*/
 :root {
-  --font-mono: var(--font-spline-mono), ui-monospace, monospace;
+  /* Type. rem, so a reader's font size moves it. --fs-xs is the floor: 12px. */
+  --fs-xs: 0.75rem; /* 12: meta, chips, counts */
+  --fs-sm: 0.8125rem; /* 13: buttons, secondary text */
+  --fs-md: 0.875rem; /* 14: body, card titles, nav rows */
+  --fs-lg: 0.9375rem; /* 15: marketing body, sub-headings */
+  --fs-xl: 1rem; /* 16 */
+  --fs-2xl: 1.0625rem; /* 17 */
+  --fs-3xl: 1.125rem; /* 18: modal titles */
+  --fs-4xl: 1.25rem; /* 20: page titles */
+  --fs-5xl: 1.375rem; /* 22 */
+  --fs-6xl: 1.5rem; /* 24 */
+  --fs-7xl: 1.625rem; /* 26 */
+  --fs-price: 2.5rem;
+  /* Public pages, which grow with the window. */
+  --fs-section-xs: clamp(1.375rem, 2.8vw, 1.75rem);
+  --fs-section-sm: clamp(1.375rem, 3vw, 1.875rem);
+  --fs-section: clamp(1.625rem, 3.4vw, 2.125rem);
+  --fs-title-sm: clamp(1.75rem, 5vw, 2.375rem);
+  --fs-title: clamp(1.875rem, 4.4vw, 2.75rem);
+  --fs-hero: clamp(2.375rem, 6.4vw, 4rem);
+
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fw-bold: 700;
+  --fw-heavy: 800;
+
+  --lh-none: 1;
+  --lh-tight: 1.3;
+  --lh-heading: 1.35;
+  --lh-snug: 1.4;
+  --lh-normal: 1.5;
+  --lh-body: 1.55;
+  --lh-relaxed: 1.6;
+  --lh-loose: 1.65;
+  --lh-prose: 1.7;
+
+  /* Spacing, named for its px. The even steps are the scale; the odd ones are
+     what older screens were drawn with, so don't reach for them in new work. */
+  --space-2: 2px;
+  --space-3: 3px;
+  --space-4: 4px;
+  --space-5: 5px;
+  --space-6: 6px;
+  --space-7: 7px;
+  --space-8: 8px;
+  --space-9: 9px;
+  --space-10: 10px;
+  --space-11: 11px;
+  --space-12: 12px;
+  --space-13: 13px;
+  --space-14: 14px;
+  --space-15: 15px;
+  --space-16: 16px;
+  --space-18: 18px;
+  --space-20: 20px;
+  --space-22: 22px;
+  --space-24: 24px;
+  --space-26: 26px;
+  --space-28: 28px;
+  --space-30: 30px;
+  --space-32: 32px;
+  --space-40: 40px;
+  --space-48: 48px;
+  --space-56: 56px;
+  --space-64: 64px;
+  --space-72: 72px;
+
+  /* Corners, named for their px. 10 buttons, 14 rows, 20 cards. */
+  --radius-2: 2px;
+  --radius-3: 3px;
+  --radius-4: 4px;
+  --radius-6: 6px;
+  --radius-7: 7px;
+  --radius-8: 8px;
+  --radius-9: 9px;
+  --radius-10: 10px;
+  --radius-11: 11px;
+  --radius-12: 12px;
+  --radius-13: 13px;
+  --radius-14: 14px;
+  --radius-16: 16px;
+  --radius-18: 18px;
+  --radius-20: 20px;
+  --radius-22: 22px;
+  --radius-24: 24px;
+  --radius-26: 26px;
+  --radius-28: 28px;
+  --radius-pill: 999px;
+
+  /* Motion */
+  --dur-fast: 160ms; /* hover, colour */
+  --dur-base: 220ms; /* sheet, drawer */
+  --dur-slow: 320ms; /* a section opening */
+  --dur-slower: 360ms; /* the contact rail */
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* What dims the page under something. */
+  --scrim-drawer: rgba(38, 34, 29, 0.42);
+  --scrim-sheet: rgba(0, 0, 0, 0.5);
+  --scrim-modal: rgba(0, 0, 0, 0.55);
+  --scrollbar-thumb: #e2dbcf;
+
+  /* The impersonation pill: the same in every theme (STYLE-GUIDE.md §2), in
+     amber, and in pink when the visit is not being recorded. */
+  --pill-bg: #2b1608;
+  --pill-fg: #ffe7c4;
+  --pill-strong: #ffffff;
+  --pill-muted: #d9b98d;
+  --pill-edge: #f5a623;
+  --pill-edge-hover: #ffbe4d;
+  --pill-wash: rgba(245, 166, 35, 0.14);
+  --pill-shadow: rgba(0, 0, 0, 0.35);
+  --pill-alarm-bg: #4a0f16;
+  --pill-alarm-fg: #ffd8de;
+  --pill-alarm-muted: #f0a9b5;
+  --pill-alarm-edge: #ff94a8;
+  --pill-alarm-edge-hover: #ffadbc;
+  --pill-alarm-wash: rgba(255, 148, 168, 0.16);
+
+  /* The product shot's macOS buttons. */
+  --mac-close: #ff5f57;
+  --mac-min: #febc2e;
+  --mac-zoom: #28c840;
+  --mac-edge: rgba(0, 0, 0, 0.18);
+}
+
+:root {
+  --font-mono: var(--font-spline-mono, ui-monospace), ui-monospace, monospace;
 }
 
 * {
@@ -778,6 +860,39 @@ body {
   color: var(--ink);
   font-family: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+/*
+  ── WHAT SITS ON TOP OF WHAT (10 Dec 2026) ──
+  Every z-index in app/ and components/ is one of these, so the order is read
+  here and not worked out from numbers in eight files. The impersonation
+  pill was 200 and the drawer 60, so the pill sat on top of the open menu;
+  Jordan: "top right when spectating should be behind modals".
+
+  Two rules of the order:
+  - the pill is over the trial banner: an operator must not lose sight of
+    whose data they are in because a billing notice covered it;
+  - anything that covers the page (the drawer, a sheet, their scrims) is over
+    both. The page under it is inert, so the pill is out of use anyway.
+
+  A real modal is a <dialog> in the browser's top layer, above all of these.
+  tests/z-index.test.ts holds the order and that nothing writes a number.
+*/
+:root {
+  --z-raised: 1; /* over its own siblings, inside one component */
+  --z-sticky: 2; /* a bar that sticks inside a page */
+  --z-site-menu: 29; /* the public site's phone menu, under its header */
+  --z-header: 30; /* the public header, the console's tab strip */
+  --z-menu: 40; /* a dropdown or tooltip */
+  --z-menu-point: 41; /* the point joining a tooltip to its button */
+  --z-topbar: 50; /* the signed-in phone bar */
+  --z-trial: 60;
+  --z-pill: 70; /* "you are inside a client's workspace" */
+  --z-drawer-scrim: 80;
+  --z-drawer: 81;
+  --z-sheet-scrim: 90;
+  --z-sheet: 91;
+  --z-skip-link: 100;
 }
 
 /*
@@ -820,45 +935,34 @@ body {
   */
   html .pba-tab,
   html .pba-input,
-  html .pba-btn,
   html .st-day,
   html .st-chip,
   html .st-seg-btn,
   html .nl-token,
   html .nl-seg-btn,
-  html .nl-queue,
-  html .nl-unqueue,
   html .nl-summary,
   html .sti-mode,
-  html .sti-download,
-  html .pbf-btn,
   html .pbf-input,
   html .pbl-link {
-    min-height: 44px;
+    min-height: var(--tap-min, 44px);
   }
   html .stg-link {
     display: inline-flex;
     align-items: center;
-    min-height: 44px;
+    min-height: var(--tap-min, 44px);
   }
   /* The stragglers the 44px sweep named after the list above landed. */
-  html .nl-input,
-  html .nl-secondary,
-  html .sti-field button,
-  html .sti-code-copy button {
-    min-height: 44px;
-  }
-  html .pbn-del {
-    min-width: 44px;
+  html .nl-input {
+    min-height: var(--tap-min, 44px);
   }
   html .pba-root summary {
     display: flex;
     align-items: center;
-    min-height: 44px;
+    min-height: var(--tap-min, 44px);
   }
   html .pbm-icon-btn {
-    width: 44px;
-    height: 44px;
+    width: var(--tap-min, 44px);
+    height: var(--tap-min, 44px);
   }
   /*
     The switch keeps its 48x28 drawing — a 44px-tall toggle looks like a
@@ -876,16 +980,11 @@ body {
   }
 
 /*
-  Bare links read --accent-text, NOT --accent-strong.
-
-  --accent-strong is the deep, behind-the-front-plate accent: every theme sets
-  it darker than --accent. That reads on a white card and disappears on a
-  dark one — it scored 2.2:1 in dark against its own surface — so a "darker
-  than accent" token is the wrong contract for body text.
+  Bare links read --accent-text, not --accent.
 
   --accent-text is the token that exists for accent-as-foreground, is set in
-  every theme, and clears contrast on both surfaces. Same choice .psb-empty a and
-  .psb-back already make by hand in subscribers.css.
+  every theme, and clears contrast on both surfaces. Same choice .psb-empty a
+  already makes by hand in subscribers.css.
 
   Hover shifts to an underline rather than to --accent, which is a mid-tone in
   every palette and drops to ~3:1 on the dark grounds — a hover state should
@@ -945,8 +1044,8 @@ input:focus {
   height: 10px;
 }
 ::-webkit-scrollbar-thumb {
-  background: #e2dbcf;
-  border-radius: 20px;
+  background: var(--scrollbar-thumb);
+  border-radius: var(--radius-20);
   border: 3px solid transparent;
   background-clip: content-box;
 }
@@ -982,9 +1081,9 @@ input:focus-visible,
 textarea:focus-visible,
 summary:focus-visible,
 [tabindex]:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--accent, #d6552f));
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
-  border-radius: 6px;
+  border-radius: var(--radius-6);
 }
 
 /* ───────────────────────────────────────────────────────────────
@@ -1024,7 +1123,7 @@ summary:focus-visible,
   flex: 0 0 222px;
   display: flex;
   flex-direction: column;
-  padding: 16px 14px;
+  padding: var(--space-16) var(--space-14);
   overflow-y: auto;
 }
 
@@ -1052,23 +1151,14 @@ summary:focus-visible,
     left: 0;
     right: 0;
     height: 56px;
-    z-index: 50;
+    z-index: var(--z-topbar);
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 0 14px;
+    gap: var(--space-12);
+    padding: 0 var(--space-14);
     /*
-     * --nav, not --sidebar-bg.
-     *
-     * --sidebar-bg is a compatibility alias for --surface-3, and --surface-3
-     * is rgba(255,255,255,0.05) in the dark themes — very nearly transparent.
-     * This bar is position:fixed, so the page scrolled straight through it and
-     * the workspace name collided with whatever happened to be passing
-     * underneath.
-     *
-     * --nav is the navigation surface: opaque, and defined in both themes.
-     * The bar now matches the drawer it opens instead of being a window onto
-     * the content.
+     * --nav: opaque in both themes, so a page scrolling under this fixed
+     * bar does not show through it, and the bar matches the drawer it opens.
      */
     background: var(--nav);
     border-bottom: 1px solid var(--border);
@@ -1079,7 +1169,7 @@ summary:focus-visible,
     top: 0;
     bottom: 0;
     left: 0;
-    z-index: 60;
+    z-index: var(--z-drawer);
     width: min(82vw, 300px);
     flex-basis: auto;
     transform: translateX(-100%);
@@ -1093,8 +1183,8 @@ summary:focus-visible,
     */
     visibility: hidden;
     transition:
-      transform 0.22s ease,
-      visibility 0s linear 0.22s;
+      transform var(--dur-base) ease,
+      visibility 0s linear var(--dur-base);
     /* No halo beside the open drawer (it was a warm brown left from an old
        palette); the scrim sets it apart. 17 Nov 2026. */
     box-shadow: none;
@@ -1103,7 +1193,7 @@ summary:focus-visible,
     transform: translateX(0);
     visibility: visible;
     transition:
-      transform 0.22s ease,
+      transform var(--dur-base) ease,
       visibility 0s;
   }
 
@@ -1131,8 +1221,8 @@ summary:focus-visible,
     display: block;
     position: fixed;
     inset: 0;
-    z-index: 55;
-    background: rgba(38, 34, 29, 0.42);
+    z-index: var(--z-drawer-scrim);
+    background: var(--scrim-drawer);
   }
 }
 
@@ -1180,84 +1270,80 @@ summary:focus-visible,
 .home-cta-note,
 .pbf-hint,
 .st-summary-row dd {
-  line-height: 1.5;
+  line-height: var(--lh-normal);
 }
 
-/* ── The standard button ──────────────────────────────────────
-   Lives here rather than in settings.css because it is not a Settings
-   button: it is THE button, and the newsletter composer needed it on
-   11 Sep 2026. The name is unchanged on purpose — .stg-button is what
-   STYLE-GUIDE.md names, what nine screens already carry, and renaming it
-   would be a hundred-line diff to say the same thing.
+/* ── THE BUTTONS ──────────────────────────────────────────────
+   Primary, secondary, tertiary, and that's it (Jordan, 10 Dec 2026). Drawn
+   here, put on the page by components/Button.tsx and by nothing else
+   (tests/button-component.test.tsx). The name is from Settings, where the
+   first one was; it is everybody's now.
 
-   Jordan on 10 Sep 2026, pointing at the Forms page's Create:
-   "this should be the main style guide button". Accent gradient, white ink
-   (7:1 on both stops, guarded in tests/contrast-tokens.test.ts), radius 10,
-   700, 44px. .pbf-btn--primary on Forms is the same drawing. --wide is the
-   full-width, slightly taller form for a form's one committing action.
+   One size for all three: 44px, radius 10, 0.8125rem bold. Only the colours
+   differ, and every pair is measured in both palettes
+   (tests/contrast-tokens.test.ts).
 */
 .stg-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 44px;
-  padding: 0 18px;
+  gap: var(--space-8);
+  min-height: var(--tap-min, 44px);
+  padding: var(--space-6) var(--space-18);
   background: var(--accent-grad);
   border: 1px solid transparent;
-  border-radius: 10px;
+  border-radius: var(--radius-10);
   color: var(--on-accent);
   cursor: pointer;
   font: inherit;
-  font-size: 0.8125rem;
-  font-weight: 700;
-  transition: box-shadow 140ms ease;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
+  line-height: var(--lh-snug);
+  text-align: center;
+  text-decoration: none;
+  transition: background var(--dur-fast) ease, border-color var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 
-/*
-  ── THE SECONDARY BUTTON ──
+/* Towards the page's own ink: darker under white text in light, lighter
+   under black text in dark, so the words only ever gain contrast. */
+.stg-button:hover:not(:disabled, [aria-disabled="true"]) {
+  background: color-mix(in srgb, var(--accent) 78%, var(--text));
+}
 
-  STYLE-GUIDE.md has described this since 11 Sep 2026 — "Quiet: --surface-3
-  ground, --text ink" — and no such class was ever written. So every screen
-  that needed a second, less important action invented something: the newsletter
-  composer's "Send me a test first" was an underlined link-button sitting beside
-  a solid primary, which reads as a footnote rather than the other half of a
-  pair of choices.
-
-  One class, both themes, no new colours: --surface-3 and --text are per-palette
-  and already measured against each other, so this is AAA in light and dark
-  without a second definition. The border is what separates it from the page —
-  a quiet button with no border and no fill is a link.
-
-  Use it for the second action in a pair. Destructive still gets its own
-  treatment (--pdf-fg on --pdf-bg); this is not that.
-*/
+/* Secondary: the other half of a pair. The border is what separates it from
+   the page; a quiet button with no border and no fill is the tertiary one. */
 .stg-button--secondary {
   background: var(--surface-3);
   border-color: var(--border-strong);
   color: var(--text);
 }
 
+/* It fills with the accent under the pointer (Jordan, 17 Nov 2026, of the
+   console's quiet buttons: "these buttons need a better hover state — the
+   create workspace is perfect"). */
 .stg-button--secondary:hover:not(:disabled, [aria-disabled="true"]) {
-  /* No glow: the glow is the primary's, and two glowing buttons side by side
-     say the choice is between two equally-weighted things. */
-  box-shadow: none;
-  border-color: var(--text-3);
-  background: var(--surface-2);
+  background: var(--accent-grad);
+  border-color: transparent;
+  color: var(--on-accent);
+}
+
+/* Tertiary: text only. Same height, so its target is the same 44px. */
+.stg-button--tertiary {
+  padding-inline: var(--space-12);
+  background: transparent;
+  color: var(--accent-text);
+}
+
+.stg-button--tertiary:hover:not(:disabled, [aria-disabled="true"]) {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
 }
 
 /*
-  ── THE DESTRUCTIVE BUTTON ──
-
-  The guide's "Destructive: --pdf-fg ink on --pdf-bg", as a class. Until
-  17 Nov 2026 each confirm step drew its own: .pbm-confirm-btn--danger in the
-  label manager (30px, radius 12), .nl-confirm-btn--danger in the newsletter
-  list and the abort panel (radius 9, 7px padding). Jordan: "these buttons
-  don't conform to any we have done so far … make them reusable". Same box as
-  every other .stg-button; the pair --pdf-fg / --pdf-bg is already measured
-  per palette.
-
-  Hover strengthens the border rather than glowing or filling: the action
-  must look different from the primary, not more inviting than it.
+  ── tone="danger" ──
+  Not a fourth button: the destructive ink on one of the three. STYLE-GUIDE §5
+  wants a destructive verb to look different from the safe answer beside it.
+  Filled when it is the primary (the modal's yes), ink alone on the other two,
+  and hover never makes it more inviting than the primary.
 */
 .stg-button--danger {
   background: var(--pdf-bg);
@@ -1265,22 +1351,24 @@ summary:focus-visible,
   color: var(--pdf-fg);
 }
 
-.stg-button--danger:hover:not(:disabled, [aria-disabled="true"]) {
-  box-shadow: none;
-  border-color: var(--pdf-fg);
+.stg-button--secondary.stg-button--danger {
+  background: var(--surface-3);
+  border-color: var(--border-strong);
 }
 
+.stg-button--tertiary.stg-button--danger {
+  background: transparent;
+}
+
+.stg-button--danger.stg-button:hover:not(:disabled, [aria-disabled="true"]) {
+  background: var(--pdf-bg);
+  border-color: var(--pdf-fg);
+  color: var(--pdf-fg);
+}
+
+/* Fills its container. */
 .stg-button--wide {
   width: 100%;
-  /* The same cap as .stg-field, so on desktop the button ends where the
-     field above it ends. Full width on a phone, where the cap never bites. */
-  max-width: 460px;
-  min-height: 48px;
-  font-size: 0.875rem;
-}
-
-.stg-button:hover:not(:disabled, [aria-disabled="true"]) {
-  box-shadow: 0 4px 14px var(--glow);
 }
 
 /* aria-disabled looks the same as disabled. It is how a busy or not-yet
@@ -1293,6 +1381,45 @@ summary:focus-visible,
   opacity: 0.5;
 }
 
+/* The ring is the global one. Its 6px radius is not this shape's. */
+.stg-button:focus-visible {
+  border-radius: var(--radius-10);
+}
+
+/* CopyButton, just copied. After the hovers, and naming its own, because the
+   answer outranks the pointer: a button that repaints to its hover colours
+   the moment it says "Copied" has taken the answer away again. */
+.stg-button[data-copied],
+.stg-button[data-copied]:hover:not(:disabled, [aria-disabled="true"]) {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-text);
+}
+
+/* Windows' contrast themes repaint every fill, so the three are told apart by
+   their outline: thick, thin, and none with an underline. */
+@media (forced-colors: active) {
+  .stg-button {
+    border: 2px solid CanvasText;
+  }
+  .stg-button--secondary {
+    border-width: 1px;
+  }
+  .stg-button--tertiary {
+    border-color: Canvas;
+    text-decoration: underline;
+  }
+  .stg-button:hover:not(:disabled, [aria-disabled="true"]) {
+    border-color: Highlight;
+  }
+  .stg-button:disabled,
+  .stg-button[aria-disabled="true"] {
+    border-color: GrayText;
+    color: GrayText;
+    opacity: 1;
+  }
+}
+
 /*
   ── THE MODAL ──
 
@@ -1302,14 +1429,15 @@ summary:focus-visible,
   invite. These rules were the console's .pba-modal, moved here unchanged in
   substance so that every surface gets them.
 
-  The dialog has no padding and its inner box scrolls, so long content
-  scrolls inside the modal instead of growing it past the viewport. A click
+  The dialog has no padding and its inner box scrolls, under a heading and
+  cross that do not, so long content scrolls inside the modal instead of
+  growing it past the viewport. A click
   on the dialog's own box can then only be a click on the backdrop, which is
   how Modal.tsx tells them apart.
 */
 .pb-modal {
   width: min(600px, calc(100vw - 32px));
-  max-height: calc(100vh - 48px);
+  max-height: calc(100dvh - 48px);
   /*
     The browser centres a modal dialog with margin: auto. The reset at the
     top of this file zeroes every margin, which pinned the console's modal
@@ -1318,7 +1446,7 @@ summary:focus-visible,
   margin: auto;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: 22px;
+  border-radius: var(--radius-22);
   background: var(--surface-2);
   color: var(--text);
   /*
@@ -1327,6 +1455,19 @@ summary:focus-visible,
     the black circle". The backdrop and the border already set it apart.
   */
   box-shadow: none;
+  /* The browser gives a dialog overflow: auto. The inner box is the scroller
+     here, and as a sheet the ground below (::after) must not be clipped. */
+  overflow: visible;
+}
+
+/*
+  The heading and cross stay put and the inner box under them scrolls
+  (10 Dec 2026; they used to scroll away, taking the cross with them).
+  Only while open: see "display: flex ONLY while open" below.
+*/
+.pb-modal[open] {
+  display: flex;
+  flex-direction: column;
 }
 
 .pb-modal[data-size="sm"] {
@@ -1334,7 +1475,7 @@ summary:focus-visible,
 }
 
 .pb-modal::backdrop {
-  background: rgba(0, 0, 0, 0.55);
+  background: var(--scrim-modal);
 }
 
 /* The page behind an open modal does not scroll, so its scrollbar does not
@@ -1371,30 +1512,44 @@ html:has(.pb-modal[open]) {
 }
 
 .pb-modal-inner {
-  max-height: calc(100vh - 50px);
+  flex: 0 1 auto;
+  min-height: 0;
   overflow-y: auto;
+  /* The dialog no longer clips, so its rounded bottom corners are said here. */
+  border-radius: 0 0 calc(var(--radius-22) - 1px) calc(var(--radius-22) - 1px);
   /* Scrolling to the end of the modal stops there rather than carrying on
      into the page behind (Jordan, 22 Nov 2026: "i can scroll behind it"). */
   overscroll-behavior: contain;
-  padding: 20px 22px 22px;
+  padding: var(--space-6) var(--space-22) var(--space-22);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-14);
 }
 
 .pb-modal-head {
+  flex: none;
+  padding: var(--space-20) var(--space-22) var(--space-8);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 .pb-modal-title {
-  font-size: 1.125rem;
-  font-weight: 800;
+  font-size: var(--fs-3xl);
+  font-weight: var(--fw-heavy);
   letter-spacing: -0.01em;
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+/*
+  On a phone the heading takes the first focus when the sheet was opened by a
+  touch (components/Modal.tsx). It is not a control, so a ring round it would
+  point at nothing; opened from a keyboard, the cross has focus and the ring.
+*/
+.pb-modal-title:focus {
+  outline: none;
 }
 
 /* 44px. The cross is drawn, not a glyph, so it is the same shape in every
@@ -1406,11 +1561,11 @@ html:has(.pb-modal[open]) {
   display: grid;
   place-items: center;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-12);
   background: var(--surface-3);
   color: var(--text);
   cursor: pointer;
-  transition: background 160ms ease, color 160ms ease, border-color 160ms ease;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease, border-color var(--dur-fast) ease;
 }
 
 .pb-modal-close:hover {
@@ -1441,16 +1596,16 @@ html:has(.pb-modal[open]) {
 .pb-confirm-body {
   max-width: 46ch;
   color: var(--text-2);
-  font-size: 0.84375rem;
-  line-height: 1.55;
+  font-size: var(--fs-md);
+  line-height: var(--lh-body);
 }
 .pb-confirm-body p {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-8);
 }
 .pb-confirm-acts {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 /*
@@ -1468,13 +1623,13 @@ html:has(.pb-modal[open]) {
     max-height: 88dvh;
     margin: auto 0 0;
     border-bottom: none;
-    border-radius: 26px 26px 0 0;
-    flex-direction: column;
-    transition: transform 220ms ease;
+    border-radius: var(--radius-26) var(--radius-26) 0 0;
+    transition: transform var(--dur-base) ease;
   }
 
   /*
-    display: flex ONLY while open. It was on the rule above, and an author
+    display: flex ONLY while open (the rule is at the top of THE MODAL, for
+    every width since 10 Dec 2026). It was on the rule above, and an author
     display beats the browser's own "dialog:not([open]) { display: none }",
     so on a phone every CLOSED modal was drawn on the page: the access log's
     explainer over its own button (Jordan, 17 Nov 2026: "the text, not a
@@ -1482,10 +1637,6 @@ html:has(.pb-modal[open]) {
     admin accounts table. Desktop never set display, so it was never seen
     there. See also the :not([open]) rule after this block.
   */
-  .pb-modal[open] {
-    display: flex;
-  }
-
   .pb-modal[open] {
     animation: pb-sheet-up 220ms ease;
   }
@@ -1495,12 +1646,34 @@ html:has(.pb-modal[open]) {
     transition: none;
   }
 
+  /*
+    The sheet's ground carries on below the screen. Pulled up, it gives 28px
+    (RUBBER_BAND_LIMIT_PX in lib/sheet-drag.ts), and the page showed through
+    the gap under it (Jordan, 10 Dec 2026). A fixed box's overflow adds no
+    scroll. Same border as the sides of the sheet.
+  */
+  .pb-modal::after {
+    content: "";
+    position: absolute;
+    /* 1px up, so a sheet on a fraction of a pixel shows no seam. */
+    top: calc(100% - 1px);
+    left: -1px;
+    right: -1px;
+    height: 50vh;
+    border: solid var(--border);
+    border-width: 0 1px;
+    background: inherit;
+    pointer-events: none;
+  }
+
+  .pb-modal .pb-modal-head {
+    padding-top: var(--space-4);
+  }
+
   .pb-modal .pb-modal-inner {
-    max-height: none;
     flex: 1 1 auto;
-    min-height: 0;
-    padding-top: 4px;
-    padding-bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+    border-radius: 0;
+    padding-bottom: calc(var(--space-22) + env(safe-area-inset-bottom, 0px));
   }
 
   /*
@@ -1518,19 +1691,33 @@ html:has(.pb-modal[open]) {
     height: var(--tap-min, 44px);
     cursor: grab;
     touch-action: none;
-    border-radius: 26px 26px 0 0;
+    border-radius: var(--radius-26) var(--radius-26) 0 0;
   }
 
   .pb-sheet-grip::before {
     content: "";
     width: 44px;
     height: 5px;
-    border-radius: 3px;
+    border-radius: var(--radius-3);
     background: var(--border-strong);
   }
 
   .pb-sheet-grip[data-dragging] {
     cursor: grabbing;
+  }
+
+  /*
+    The ring goes round the bar, not round the strip. The strip is the full
+    width of the sheet with the heading straight under it, so its ring drew a
+    green line through the title (Jordan, 10 Dec 2026: "it's going through
+    the line").
+  */
+  .pb-sheet-grip:focus-visible {
+    outline: none;
+  }
+  .pb-sheet-grip:focus-visible::before {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 6px;
   }
 }
 
@@ -1553,59 +1740,6 @@ html:has(.pb-modal[open]) {
 }
 
 /*
-  ── THE COPY BUTTON ──
-
-  components/CopyButton.tsx. Every value on the Install page a client has to
-  paste somewhere else carries one.
-
-  It was a style object until 27 Sep 2026, which is why it was the only control
-  on that page with no hover state — a style attribute cannot express :hover,
-  so there was no value anyone could have changed to add one. Jordan, pointing
-  at the two "Copy address" buttons: "should have a hover state".
-
-  The hover is .sti-code-more's, deliberately: that button sits shoulder to
-  shoulder with this one above the code block, and two neighbours that light up
-  differently read as two different kinds of thing.
-
-  Heights stay 34/30 as they were. `html .sti-field button` above clamps both
-  to 44px for 2.5.5; this is the drawing, that is the target.
-*/
-.pb-copy {
-  height: 34px;
-  padding: 0 14px;
-  flex: 0 0 auto;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  color: var(--text-2);
-  font-size: 0.78125rem;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background 160ms ease, border-color 160ms ease, color 160ms ease;
-}
-
-.pb-copy--compact {
-  height: 30px;
-  padding: 0 11px;
-}
-
-.pb-copy:hover {
-  background: var(--surface-2);
-  border-color: var(--border-strong);
-  color: var(--text);
-}
-
-/* The confirmation outranks the pointer: a button that repaints to its hover
-   colours the moment it says "Copied" has taken the answer away again. */
-.pb-copy[data-copied],
-.pb-copy[data-copied]:hover {
-  background: var(--accent-soft);
-  border-color: var(--accent-line);
-  color: var(--accent-text);
-}
-
-/*
   "Skip to main content", the first stop on every page (app/layout.tsx;
   28 Nov 2026). Off screen until it has keyboard focus, then a 44px chip at
   the top left, over everything. Off screen rather than clipped, so the
@@ -1613,25 +1747,25 @@ html:has(.pb-modal[open]) {
 */
 .pb-skip {
   position: fixed;
-  top: 8px;
-  left: 8px;
-  z-index: 1000;
+  top: var(--space-8);
+  left: var(--space-8);
+  z-index: var(--z-skip-link);
   display: inline-flex;
   align-items: center;
   min-height: var(--tap-min, 44px);
-  padding: 0 16px;
+  padding: 0 var(--space-16);
   border: 1px solid var(--border-strong);
-  border-radius: 10px;
+  border-radius: var(--radius-10);
   background: var(--surface);
   color: var(--text);
-  font-size: 0.84375rem;
-  font-weight: 700;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-bold);
   transform: translateY(-200%);
 }
 .pb-skip:focus,
 .pb-skip:focus-visible {
   transform: none;
-  outline: 2px solid var(--focus-ring, var(--accent));
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -1658,7 +1792,7 @@ html:has(.pb-modal[open]) {
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
   textarea,
   select {
-    font-size: 1rem !important;
+    font-size: var(--fs-xl) !important;
   }
 }
 

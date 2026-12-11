@@ -6,6 +6,7 @@ import { recordOperatorAction } from "@/lib/operator-actions";
 import { outboundStatus } from "@/lib/outbound-gate-store";
 import { cancelCampaignSchedule, getCampaign, scheduleCampaign } from "@/lib/campaign-send";
 import { parseScheduleTime } from "@/lib/campaign-schedule";
+import { describeNewsletterCap } from "@/lib/newsletter-cap";
 import { mailableSender } from "@/lib/newsletter";
 import { runCampaignSweep } from "@/lib/campaign-sweep-run";
 import type { SweepSummary } from "@/lib/campaign-cron";
@@ -146,6 +147,25 @@ export async function POST(
   if (result === null) return json({ error: "Not found" }, { status: 404 });
 
   if ("error" in result) {
+    // A beta tester's month is full. 402, like the other refusals a plan lifts.
+    if (result.error === "newsletter_cap") {
+      return json(
+        {
+          error: describeNewsletterCap({
+            cap: result.cap,
+            used: result.used,
+            when: when.when,
+          }),
+        },
+        { status: 402 },
+      );
+    }
+    if (result.error === "busy") {
+      return json(
+        { error: "Another newsletter was being scheduled at the same moment. Try again." },
+        { status: 409 },
+      );
+    }
     if (result.error === "no_recipients") {
       // The guard that matters most. A campaign armed with no queued rows
       // would be promoted, drain instantly, and be reported as sent to an

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Button } from "@/components/Button";
 import Modal from "@/components/Modal";
 
 /**
@@ -28,14 +29,9 @@ export default function InviteMember({
 
   return (
     <>
-      <button
-        type="button"
-        className="stg-button"
-        aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
-      >
+      <Button aria-haspopup="dialog" onClick={() => setOpen(true)}>
         Add new member
-      </button>
+      </Button>
 
       <Modal
         open={open}
@@ -57,9 +53,9 @@ export default function InviteMember({
               placeholder="name@yourbusiness.com"
             />
           </label>
-          <button className="stg-button stg-button--wide" type="submit">
+          <Button type="submit" wide>
             Send invite
-          </button>
+          </Button>
         </form>
       </Modal>
     </>

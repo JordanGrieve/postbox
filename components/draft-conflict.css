@@ -13,15 +13,15 @@
 
 .pb-draft-conflict {
   display: grid;
-  gap: 12px;
+  gap: var(--space-12);
   /* As wide as the question, not the page: the composer's column is
      1220px at 1280, and a mostly empty box reads as a banner. */
   width: fit-content;
   max-width: 100%;
   margin: 0;
-  padding: 12px;
+  padding: var(--space-12);
   border: 1px solid var(--warn-fg);
-  border-radius: 12px;
+  border-radius: var(--radius-12);
   background: var(--surface-2);
   color: var(--text);
 }
@@ -36,9 +36,9 @@
 .pb-draft-conflict-text {
   margin: 0;
   max-width: 46ch;
-  font-size: 0.8125rem;
-  font-weight: 700;
-  line-height: 1.5;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
+  line-height: var(--lh-normal);
 }
 
 /* Their own words, so pre-line: the line breaks they typed are the shape
@@ -46,11 +46,11 @@
 .pb-draft-conflict-excerpt {
   margin: 0;
   max-width: 46ch;
-  padding-left: 12px;
+  padding-left: var(--space-12);
   border-left: 3px solid var(--border-strong);
-  font-size: 0.8125rem;
-  font-weight: 500;
-  line-height: 1.5;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  line-height: var(--lh-normal);
   color: var(--text-2);
   white-space: pre-line;
   overflow-wrap: anywhere;
@@ -58,31 +58,31 @@
 
 .pb-draft-conflict-copy {
   display: grid;
-  gap: 6px;
+  gap: var(--space-6);
 }
 
 .pb-draft-conflict-label {
-  font-size: 0.75rem;
-  font-weight: 700;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
 }
 
 .pb-draft-conflict-copytext {
   width: 100%;
   min-width: min(46ch, 100%);
   min-height: var(--tap-min, 44px);
-  padding: 8px 10px;
+  padding: var(--space-8) var(--space-10);
   border: 1px solid var(--border-strong);
-  border-radius: 10px;
+  border-radius: var(--radius-10);
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 0.8125rem;
-  line-height: 1.5;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
   resize: vertical;
 }
 
 .pb-draft-conflict-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
 }

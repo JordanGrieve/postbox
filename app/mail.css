@@ -8,35 +8,8 @@
   components/mail are genuinely per-instance values (a tag's colour pair, a
   status dot).
 
-  Colours are tokens from globals.css so both themes work. The three
-  literals below are the exception and are deliberate: they sit on surfaces that
-  are dark in EVERY theme (the nav column, --accent-grad), where a token that
-  flips with the palette would be wrong. They are declared once, here.
+  Colours, sizes and spacing are tokens from globals.css.
 */
-
-.pbm {
-  /*
-    Ink on an always-dark surface: the accent gradient, and the brand mark.
-
-    NOT the nav column any more. It said "nav column" until 11 Sep 2026,
-    when --nav started following the theme — and the two rules still
-    reading this for nav text, the workspace name and the account email,
-    rendered white on a #f6f3fc column at 1.1:1. They take --nav-fg now.
-  */
-  /* The accent is near-white in dark since 11 Nov 2026, so this follows
-     the palette rather than being white. */
-  --pbm-on-dark: var(--on-accent);
-  /* The nav's hairline, per palette — see --nav-line in globals.css. This
-     alias keeps the five rules that use it spelled the way they were. */
-  --pbm-nav-line: var(--nav-line);
-  /* Overlay veil behind a drawer or sheet. An ink wash, not a palette colour —
-     it has to darken every theme, including the already-dark ones. Pure
-     black since 17 Nov 2026: it was rgba(14, 10, 28), an indigo left from the
-     purple palette, and the Labels modal opened on a purple wash. */
-  --pbm-scrim: rgba(0, 0, 0, 0.5);
-  /* Selected mail card lift. --shadow is already theme-aware. */
-  --pbm-lift: 0 10px 22px var(--shadow-2);
-}
 
 /*
   globals.css gives every focusable element a 2px ring AND `border-radius: 6px`.
@@ -46,19 +19,16 @@
 */
 .pbm-card:focus-visible,
 .pbm-folder:focus-visible {
-  border-radius: 18px;
+  border-radius: var(--radius-18);
 }
-.pbm-icon-btn:focus-visible,
-.pbm-send:focus-visible,
-.pbm-btn:focus-visible {
-  border-radius: 13px;
+.pbm-icon-btn:focus-visible {
+  border-radius: var(--radius-13);
 }
 .pbm-composer-input:focus-visible {
-  border-radius: 12px;
+  border-radius: var(--radius-12);
 }
-.pbm-account-btn:focus-visible,
-.pbm-pro-btn:focus-visible {
-  border-radius: 14px;
+.pbm-account-btn:focus-visible {
+  border-radius: var(--radius-14);
 }
 
 .pbm-sr {
@@ -101,9 +71,9 @@
     border-right: none;
   }
   .pbm .pbm-thread {
-    margin: 12px;
+    margin: var(--space-12);
     border: 1px solid var(--border);
-    border-radius: 20px;
+    border-radius: var(--radius-20);
     overflow: hidden;
   }
   /* The empty pane scrolls inside the card (see .pbm-thread--empty). */
@@ -167,7 +137,7 @@
 .pbm .pb-sidebar {
   width: 262px;
   flex: 0 0 262px;
-  padding: 26px 18px 22px;
+  padding: var(--space-26) var(--space-18) var(--space-22);
   background: var(--nav);
   /*
     The nav sets its own ink because it sets its own background.
@@ -180,7 +150,7 @@
     Fallback spelled out because an undefined var() invalidates the whole
     declaration and would put the inheritance back exactly as it was.
   */
-  color: var(--nav-fg, #f3f0ff);
+  color: var(--nav-fg);
   border-right: none;
   gap: 0;
 }
@@ -188,24 +158,24 @@
 .pbm-brand {
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 0 8px 22px;
+  gap: var(--space-11);
+  padding: 0 var(--space-8) var(--space-22);
 }
 .pbm-brand-mark {
   width: 38px;
   height: 38px;
   flex: none;
-  border-radius: 13px;
+  border-radius: var(--radius-13);
   background: var(--accent-grad);
   box-shadow: 0 4px 10px var(--glow);
-  color: var(--pbm-on-dark);
+  color: var(--on-accent);
   display: flex;
   align-items: center;
   justify-content: center;
 }
 .pbm-brand-name {
-  font-size: 1.0625rem;
-  font-weight: 800;
+  font-size: var(--fs-2xl);
+  font-weight: var(--fw-heavy);
   letter-spacing: -0.4px;
   color: var(--nav-fg);
   min-width: 0;
@@ -217,13 +187,13 @@
 .pbm-admin-link {
   display: flex;
   align-items: center;
-  gap: 7px;
-  margin-bottom: 10px;
-  min-height: 44px; /* 2.5.5 — measured 226x37 live, 8 Sep 2026 */
-  padding: 9px 14px;
-  border-radius: 12px;
-  font-size: 0.78125rem;
-  font-weight: 700;
+  gap: var(--space-7);
+  margin-bottom: var(--space-10);
+  min-height: var(--tap-min, 44px); /* 2.5.5 — measured 226x37 live, 8 Sep 2026 */
+  padding: var(--space-9) var(--space-14);
+  border-radius: var(--radius-12);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
   color: var(--nav-active-fg);
   background: var(--nav-active-bg);
 }
@@ -234,31 +204,31 @@
 .pbm-folders {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: var(--space-3);
 }
 
 .pbm-folder {
-  height: 44px;
+  height: var(--tap-min, 44px);
   flex: none;
-  border-radius: 14px;
-  padding: 0 14px;
+  border-radius: var(--radius-14);
+  padding: 0 var(--space-14);
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: var(--space-11);
   width: 100%;
   text-align: left;
   border: none;
   background: transparent;
-  color: var(--nav-muted, #a3a3a3);
+  color: var(--nav-muted);
   cursor: pointer;
-  transition: background 0.16s ease, color 0.16s ease;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 /* --nav-fg on the hover wash. It was --nav-active-fg, the ink for the FILLED
    active row: white on the light column and near-black on the dark one, so a
    hovered row's text measured about 1.1:1 in both themes. Found 20 Nov 2026
    adding Settings to this column. tests/nav-ink.test.ts guards it. */
 .pbm-folder:hover:not(:disabled) {
-  background: var(--pbm-nav-line);
+  background: var(--nav-line);
   color: var(--nav-fg);
 }
 .pbm-folder[data-active="true"] {
@@ -268,20 +238,20 @@
 .pbm-folder-label {
   flex: 1;
   min-width: 0;
-  font-size: 0.84375rem;
-  font-weight: 700;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-bold);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .pbm-folder-count {
   flex: none;
-  font-size: 0.6875rem;
-  font-weight: 800;
-  padding: 3px 8px;
-  border-radius: 8px;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-heavy);
+  padding: var(--space-3) var(--space-8);
+  border-radius: var(--radius-8);
   color: inherit;
-  background: var(--pbm-nav-line);
+  background: var(--nav-line);
 }
 .pbm-folder[data-active="true"] .pbm-folder-count {
   background: var(--nav-badge-on);
@@ -297,41 +267,41 @@
    row, and on the light sidebar it is white on near-white. */
 .pbm-folder[data-open="true"] {
   color: var(--nav-fg);
-  font-weight: 800;
+  font-weight: var(--fw-heavy);
 }
 
 .pbm-subnav {
   list-style: none;
-  margin: 0 0 4px 23px;
-  padding: 0 0 0 10px;
-  border-left: 1px solid var(--pbm-nav-line);
+  margin: 0 0 var(--space-4) 23px;
+  padding: 0 0 0 var(--space-10);
+  border-left: 1px solid var(--nav-line);
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
 }
 
 .pbm-subnav-item {
   display: flex;
   align-items: center;
   min-height: var(--tap-min, 44px);
-  padding: 0 12px;
-  border-radius: 12px;
-  font-size: 0.8125rem;
-  font-weight: 600;
+  padding: 0 var(--space-12);
+  border-radius: var(--radius-12);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
   color: var(--nav-muted);
   text-decoration: none;
-  transition: background 0.16s ease, color 0.16s ease;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 
 .pbm-subnav-item:hover {
-  background: var(--pbm-nav-line);
+  background: var(--nav-line);
   color: var(--nav-fg);
 }
 
 .pbm-subnav-item[data-active="true"] {
   background: var(--nav-active-bg);
   color: var(--nav-active-fg);
-  font-weight: 800;
+  font-weight: var(--fw-heavy);
 }
 
 /* A folder the schema cannot answer. Genuinely disabled, never a dead link,
@@ -345,23 +315,23 @@
 .pbm-account {
   position: relative;
   flex: none;
-  margin-bottom: 12px;
+  margin-bottom: var(--space-12);
 }
 .pbm-account-btn {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-10);
   width: 100%;
-  padding: 9px 12px;
-  border-radius: 14px;
+  padding: var(--space-9) var(--space-12);
+  border-radius: var(--radius-14);
   border: none;
   background: transparent;
-  color: var(--nav-muted, #a3a3a3);
+  color: var(--nav-muted);
   cursor: pointer;
   text-align: left;
 }
 .pbm-account-btn:hover {
-  background: var(--pbm-nav-line);
+  background: var(--nav-line);
 }
 .pbm-avatar {
   width: 30px;
@@ -373,8 +343,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.71875rem;
-  font-weight: 800;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-heavy);
 }
 .pbm-account-text {
   flex: 1;
@@ -383,8 +353,8 @@
 }
 .pbm-account-name {
   display: block;
-  font-size: 0.78125rem;
-  font-weight: 700;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
   color: var(--nav-fg);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -392,69 +362,43 @@
 }
 .pbm-account-role {
   display: block;
-  font-size: 0.6875rem;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
 }
 
 /* Postbox Pro — a real card shape with an honest message inside it. */
 .pbm-pro {
   flex: none;
-  border-radius: 20px;
-  padding: 16px;
+  border-radius: var(--radius-20);
+  padding: var(--space-16);
   background: var(--pro-grad);
-  box-shadow: 0 8px 18px var(--pro-shadow);
-  color: var(--pbm-on-dark);
+  box-shadow: var(--elev-pro);
+  color: var(--on-accent);
 }
 .pbm-pro-title {
-  font-size: 0.8125rem;
-  font-weight: 800;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-heavy);
 }
 .pbm-pro-body {
-  font-size: 0.71875rem;
-  line-height: 1.5;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-normal);
   opacity: 0.78;
-  margin-top: 6px;
+  margin-top: var(--space-6);
 }
 /*
-  An anchor now, not a disabled button — so it needs the centring a button did
-  for free, and must lose the opacity and not-allowed cursor that used to
-  announce it was dead.
+  The card's button: the primary, inverted. The card IS the accent (--pro-grad),
+  so an accent button on it would be invisible. --brand-panel-deep and
+  --brand-panel-fg are fixed in both themes, so it is dark with light ink in
+  each. Never a --nav token, which follows the palette: white on near-white in
+  light, about 1.1:1, until September 2026.
 */
-/*
-  ── WHY NOT --nav-deep ──
-
-  It was `--nav-deep` with `--pbm-on-dark` ink, and that was unreadable in the
-  light theme. --nav-deep follows the palette — #15122a in dark, #ebe5f7 in
-  light — while --pbm-on-dark is a fixed #fff, so in light mode this was white
-  text on near-white: about 1.1:1, on the one control in the sidebar anybody is
-  meant to press.
-
-  The CARD behind it is `--pro-grad`, the brand purple, in BOTH themes. So the
-  button cannot take a per-theme surface token at all: it does not sit on the
-  page, it sits on a fixed-colour panel. --brand-panel-deep and
-  --brand-panel-fg are the pair already declared for exactly that — a surface
-  that paints its own background and therefore carries its own ink, which is
-  the rule in STYLE-GUIDE.md §2. Both are fixed in both themes, so this is dark
-  with light ink everywhere, which is what it always looked like in dark mode.
-*/
-.pbm-pro-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-top: 12px;
-  width: 100%;
-  height: 44px;
-  border: none;
-  border-radius: 13px;
+.pbm-pro .stg-button {
+  margin-top: var(--space-12);
   background: var(--brand-panel-deep);
   color: var(--brand-panel-fg);
-  font-size: 0.75rem;
-  font-weight: 700;
-  text-decoration: none;
-  cursor: pointer;
 }
-.pbm-pro-btn:hover {
-  filter: brightness(1.12);
+.pbm-pro .stg-button:hover:not(:disabled, [aria-disabled="true"]) {
+  background: var(--brand-panel);
 }
 
 /*
@@ -464,20 +408,19 @@
 */
 .pbm-pro[data-urgent] {
   box-shadow:
-    0 8px 18px var(--pro-shadow),
-    inset 0 0 0 2px var(--pbm-on-dark);
+    var(--elev-pro), inset 0 0 0 2px var(--on-accent);
 }
 
 /* ───────────────────────────── menus ───────────────────────────── */
 
 .pbm-menu {
   position: absolute;
-  bottom: calc(100% + 6px);
+  bottom: calc(100% + var(--space-6));
   left: 0;
   right: 0;
-  z-index: 40;
-  padding: 6px;
-  border-radius: 14px;
+  z-index: var(--z-menu);
+  padding: var(--space-6);
+  border-radius: var(--radius-14);
   background: var(--surface);
   border: 1px solid var(--border);
   /* No drop shadow on anything that floats over the page: on the dark
@@ -488,17 +431,17 @@
 .pbm-menu-item {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: var(--space-9);
   width: 100%;
   /* 2.5.5. The rows were 38px, unseen because the target probe could not see
      inside the label picker (audit-probes.js, 17 Nov 2026). */
   min-height: var(--tap-min, 44px);
-  padding: 9px 10px;
+  padding: var(--space-9) var(--space-10);
   border: none;
-  border-radius: 10px;
+  border-radius: var(--radius-10);
   background: transparent;
-  font-size: 0.8125rem;
-  font-weight: 600;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
   color: var(--text-2);
   text-align: left;
   cursor: pointer;
@@ -516,26 +459,26 @@
 .pbm-bug {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-12);
 }
 .pbm-bug-label {
-  font-size: 0.84375rem;
-  font-weight: 700;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-bold);
   color: var(--text);
 }
 .pbm-bug-input {
-  font-size: 0.84375rem;
+  font-size: var(--fs-md);
 }
 .pbm-bug-error {
   margin: 0;
-  font-size: 0.8125rem;
-  font-weight: 600;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
   color: var(--pdf-fg);
 }
 .pbm-bug-done {
   margin: 0;
-  font-size: 0.84375rem;
-  line-height: 1.55;
+  font-size: var(--fs-md);
+  line-height: var(--lh-body);
   color: var(--text);
 }
 
@@ -553,10 +496,10 @@
 
 .pbm-list-head {
   flex: none;
-  padding: 22px 20px 12px;
+  padding: var(--space-22) var(--space-20) var(--space-12);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 .pbm-search {
@@ -564,13 +507,13 @@
      that was 40px — under the 44px target on desktop (journey test, 22 Nov
      2026). */
   height: 46px;
-  border-radius: 14px;
+  border-radius: var(--radius-14);
   background: var(--surface);
   border: 1px solid var(--border);
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 0 14px;
+  gap: var(--space-9);
+  padding: 0 var(--space-14);
 }
 .pbm-search-icon {
   flex: none;
@@ -582,7 +525,7 @@
   min-width: 0;
   border: none;
   background: transparent;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
   color: var(--text);
   /* The input's own box was 18px tall inside a 42px search bar, so the top and
      bottom of something that LOOKS like the target did nothing. Stretching it
@@ -592,8 +535,8 @@
 }
 
 .pbm-list-meta {
-  font-size: 0.71875rem;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
   color: var(--muted-2);
 }
 
@@ -606,17 +549,17 @@
 */
 .pbm-list-title {
   margin: 0;
-  font-size: 1.25rem;
-  font-weight: 800;
+  font-size: var(--fs-4xl);
+  font-weight: var(--fw-heavy);
   letter-spacing: -0.01em;
   color: var(--text);
 }
 .pbm-tabs {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  padding: 4px;
-  border-radius: 14px;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border-radius: var(--radius-14);
   background: var(--surface-3);
 }
 .pbm-tab {
@@ -624,13 +567,13 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  border-radius: 10px;
-  font-size: 0.8125rem;
-  font-weight: 700;
+  gap: var(--space-6);
+  border-radius: var(--radius-10);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
   color: var(--text-3);
   text-decoration: none;
-  transition: background 160ms ease, color 160ms ease;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 .pbm-tab:hover {
   color: var(--text);
@@ -638,11 +581,11 @@
 .pbm-tab[data-on] {
   background: var(--surface);
   color: var(--text);
-  box-shadow: inset 0 0 0 1px var(--border);
+  box-shadow: var(--elev-inset);
 }
 .pbm-tab-count {
-  font-size: 0.75rem;
-  font-weight: 800;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-heavy);
   color: var(--muted);
 }
 .pbm-tab[data-on] .pbm-tab-count {
@@ -654,20 +597,20 @@
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 2px 12px 18px;
+  padding: var(--space-2) var(--space-12) var(--space-18);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-6);
 }
 
 .pbm-card {
   display: block;
   flex: none;
-  border-radius: 18px;
-  padding: 13px;
+  border-radius: var(--radius-18);
+  padding: var(--space-13);
   background: transparent;
   color: inherit;
-  transition: background 0.16s ease;
+  transition: background var(--dur-fast) ease;
 }
 .pbm-card:hover {
   background: var(--surface-3);
@@ -675,17 +618,17 @@
 }
 .pbm-card[data-selected] {
   background: var(--sel);
-  box-shadow: var(--pbm-lift);
+  box-shadow: var(--elev-lift);
 }
 .pbm-card-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-8);
 }
 .pbm-card-name {
-  font-size: 0.84375rem;
-  font-weight: 700;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-bold);
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -693,14 +636,14 @@
 }
 .pbm-card-time {
   flex: none;
-  font-size: 0.6875rem;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
   color: var(--muted);
 }
 .pbm-card-preview {
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   color: var(--muted-2);
-  margin-top: 2px;
+  margin-top: var(--space-2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -708,7 +651,7 @@
 /* Two lines of what they said, like the mockup: the subject line it
    replaced was almost always "Website contact form". */
 .pbm-card .pbm-card-preview {
-  margin-top: 4px;
+  margin-top: var(--space-4);
   white-space: normal;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -717,16 +660,16 @@
 }
 /* Where it came from: "from contact form". */
 .pbm-card-from {
-  margin-top: 6px;
-  font-size: 0.75rem;
-  font-weight: 600;
+  margin-top: var(--space-6);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
   color: var(--muted-2);
 }
 .pbm-tag {
-  font-size: 0.6875rem;
-  font-weight: 700;
-  padding: 3px 8px;
-  border-radius: 7px;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+  padding: var(--space-3) var(--space-8);
+  border-radius: var(--radius-7);
 }
 .pbm-tag--order {
   background: var(--accent-chip);
@@ -738,10 +681,10 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  padding: 14px 0 4px;
-  font-size: 0.78125rem;
-  font-weight: 600;
+  gap: var(--space-12);
+  padding: var(--space-14) 0 var(--space-4);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
 }
 /* Newer / Older. The text is 15px tall on its own; the link is what gets
    tapped, so it carries the 24px rather than the words inside it. Padding
@@ -750,9 +693,9 @@
 .pbm-pager a {
   display: inline-flex;
   align-items: center;
-  min-height: var(--tap-min, 24px);
-  padding: 0 6px;
-  border-radius: 8px;
+  min-height: var(--tap-min, 44px);
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-8);
 }
 .pbm-pager-off {
   /*
@@ -769,7 +712,7 @@
 }
 .pbm-pager-pos {
   color: var(--muted-2);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 
 .pbm-empty {
@@ -777,47 +720,37 @@
   flex-direction: column;
   align-items: center;
   text-align: center;
-  padding: 54px 20px;
-  gap: 8px;
+  padding: 54px var(--space-20);
+  gap: var(--space-8);
 }
 .pbm-empty-mark {
   width: 62px;
   height: 62px;
-  border-radius: 20px;
+  border-radius: var(--radius-20);
   background: var(--accent-soft);
   color: var(--accent-text);
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 8px;
+  margin-bottom: var(--space-8);
 }
 .pbm-empty-title {
-  font-size: 0.9375rem;
-  font-weight: 800;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-heavy);
   color: var(--text);
 }
 .pbm-empty-body {
-  font-size: 0.78125rem;
-  line-height: 1.6;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-relaxed);
   color: var(--muted-2);
   max-width: 250px;
 }
-.pbm-btn {
-  margin-top: 10px;
-  display: inline-flex;
-  align-items: center;
-  height: 36px;
-  padding: 0 16px;
-  border: 1px solid var(--border);
-  border-radius: 13px;
-  background: var(--surface);
-  font-size: 0.78125rem;
-  font-weight: 700;
-  color: var(--text-2);
-  cursor: pointer;
-}
-.pbm-btn:hover {
-  color: var(--text);
+.pbm-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-8);
+  margin-top: var(--space-10);
 }
 
 /* ───────────────────────────── thread pane ─────────────────────── */
@@ -847,8 +780,8 @@
   align-items: center;
   justify-content: flex-start;
   text-align: center;
-  gap: 6px;
-  padding: 24px;
+  gap: var(--space-6);
+  padding: var(--space-24);
   overflow-x: hidden;
   overflow-y: auto;
 }
@@ -861,15 +794,15 @@
 .pbm-placeholder-title {
   /* An h1 on the thread's not-found page: no heading margin of its own. */
   margin: 0;
-  font-size: 0.9375rem;
-  font-weight: 800;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-heavy);
   color: var(--text);
 }
 .pbm-placeholder-body {
-  font-size: 0.78125rem;
+  font-size: var(--fs-sm);
   color: var(--muted-2);
   max-width: 260px;
-  line-height: 1.6;
+  line-height: var(--lh-relaxed);
 }
 
 .pbm-thread-head {
@@ -878,8 +811,8 @@
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 0 20px;
+  gap: var(--space-12);
+  padding: 0 var(--space-20);
 }
 .pbm-thread-who {
   flex: 1;
@@ -898,16 +831,16 @@
 }
 
 .pbm-thread-name {
-  font-size: 0.9375rem;
-  font-weight: 800;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-heavy);
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .pbm-thread-email {
-  font-size: 0.71875rem;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
   color: var(--muted-2);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -915,7 +848,7 @@
 }
 .pbm-thread-actions {
   display: flex;
-  gap: 8px;
+  gap: var(--space-8);
   flex: none;
 }
 
@@ -924,7 +857,7 @@
   height: 38px;
   flex: none;
   border: none;
-  border-radius: 13px;
+  border-radius: var(--radius-13);
   background: var(--accent-soft);
   color: var(--text-3);
   display: flex;
@@ -933,7 +866,7 @@
   cursor: pointer;
   /* The anchor for the tooltip below. */
   position: relative;
-  transition: background 160ms ease, color 160ms ease;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 /*
   Hover fills the button with the accent and its ink, the same as the
@@ -981,10 +914,10 @@
   top: 100%;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 40;
+  z-index: var(--z-menu);
   opacity: 0;
   visibility: hidden;
-  transition: opacity 120ms ease;
+  transition: opacity var(--dur-fast) ease;
 }
 .pbm-icon-btn[data-tip]::before {
   content: "";
@@ -992,7 +925,7 @@
   height: 7px;
   background: var(--text);
   clip-path: polygon(50% 0, 100% 100%, 0 100%);
-  z-index: 41;
+  z-index: var(--z-menu-point);
 }
 .pbm-icon-btn[data-tip]::after {
   content: attr(data-tip);
@@ -1000,18 +933,18 @@
      a hairline of page between them at fractional zoom. */
   border-top: 6px solid transparent;
   background-clip: padding-box;
-  padding: 6px 10px;
+  padding: var(--space-6) var(--space-10);
   /* A rectangle with even 6px corners. Jordan, 17 Nov 2026: "looks edgy,
      should be more rectangular". The transparent border-top above is
      subtracted from the TOP corners' vertical radius, so a plain 12px drew
      them as squashed 12x6 ellipses, which was the odd look. Vertical radii of
      12 on top (12 - 6 = 6) make all four corners the same circle. */
-  border-radius: 6px 6px 6px 6px / 12px 12px 6px 6px;
+  border-radius: var(--radius-6) var(--radius-6) var(--radius-6) var(--radius-6) / var(--radius-12) var(--radius-12) var(--radius-6) var(--radius-6);
   background-color: var(--text);
   color: var(--surface);
-  font-size: 0.75rem;
-  font-weight: 700;
-  line-height: 1.3;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+  line-height: var(--lh-tight);
   white-space: nowrap;
 }
 /* A button at the right edge of its row (the last one, and trash, which ends
@@ -1063,12 +996,12 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
 */
 .pbm-thread-subject {
   flex: none;
-  padding: 18px 20px 14px;
+  padding: var(--space-18) var(--space-20) var(--space-14);
   border-bottom: 1px solid var(--border);
 }
 .pbm-subject {
-  font-size: 1.25rem;
-  font-weight: 800;
+  font-size: var(--fs-4xl);
+  font-weight: var(--fw-heavy);
   letter-spacing: -0.5px;
   color: var(--text);
   text-wrap: pretty;
@@ -1080,10 +1013,10 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 14px 20px 16px;
+  padding: var(--space-14) var(--space-20) var(--space-16);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-14);
 }
 /* The messages, as a list (Thread.tsx, 2 Dec 2026). The rows were the
    transcript's own children; the list takes over its column and its gap, so
@@ -1091,12 +1024,12 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
 .pbm-transcript-list {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-14);
 }
 .pbm-transcript-note {
   text-align: center;
-  font-size: 0.71875rem;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
   color: var(--muted-2);
 }
 
@@ -1112,10 +1045,10 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
 }
 .pbm-bubble {
   background: var(--surface-3);
-  border-radius: 18px 18px 18px 6px;
-  padding: 13px 16px;
-  font-size: 0.84375rem;
-  line-height: 1.55;
+  border-radius: var(--radius-18) var(--radius-18) var(--radius-18) var(--radius-6);
+  padding: var(--space-13) var(--space-16);
+  font-size: var(--fs-md);
+  line-height: var(--lh-body);
   color: var(--text-2);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1123,18 +1056,18 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
 }
 .pbm-bubble-row[data-out] .pbm-bubble {
   background: var(--accent-grad);
-  border-radius: 18px 18px 6px 18px;
-  color: var(--pbm-on-dark);
+  border-radius: var(--radius-18) var(--radius-18) var(--radius-6) var(--radius-18);
+  color: var(--on-accent);
   box-shadow: 0 4px 12px var(--glow);
 }
 .pbm-bubble-foot {
-  font-size: 0.6875rem;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
   color: var(--muted);
-  margin: 6px 0 0 6px;
+  margin: var(--space-6) 0 0 var(--space-6);
 }
 .pbm-bubble-row[data-out] .pbm-bubble-foot {
-  margin: 6px 6px 0 0;
+  margin: var(--space-6) var(--space-6) 0 0;
   text-align: right;
 }
 
@@ -1151,7 +1084,7 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
 .pbm-bubble-foot[data-delivery="bounced"],
 .pbm-bubble-foot[data-delivery="failed"] {
   color: var(--pdf-fg);
-  font-weight: 700;
+  font-weight: var(--fw-bold);
 }
 
 /*
@@ -1160,13 +1093,13 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
   bounced/failed colour rule as before, for the same reason.
 */
 .pbm-bubble-meta {
-  margin: 0 6px 6px;
-  font-size: 0.75rem;
-  font-weight: 600;
+  margin: 0 var(--space-6) var(--space-6);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
   color: var(--muted);
 }
 .pbm-bubble-meta b {
-  font-weight: 800;
+  font-weight: var(--fw-heavy);
   color: var(--text-3);
 }
 .pbm-bubble-row[data-out] .pbm-bubble-meta {
@@ -1175,20 +1108,20 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
 .pbm-bubble-meta[data-delivery="bounced"],
 .pbm-bubble-meta[data-delivery="failed"] {
   color: var(--pdf-fg);
-  font-weight: 700;
+  font-weight: var(--fw-bold);
 }
 
 .pbm-composer-wrap {
   flex: none;
-  padding: 0 20px 18px;
+  padding: 0 var(--space-20) var(--space-18);
 }
 .pbm-composer {
   border: 1px solid var(--border);
-  border-radius: 22px;
-  padding: 9px 9px 9px 16px;
+  border-radius: var(--radius-22);
+  padding: var(--space-9) var(--space-9) var(--space-9) var(--space-16);
   display: flex;
   align-items: flex-end;
-  gap: 10px;
+  gap: var(--space-10);
   background: var(--surface);
   box-shadow: 0 12px 26px var(--shadow);
 }
@@ -1199,80 +1132,25 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
   background: transparent;
   resize: none;
   font-family: inherit;
-  font-size: 0.84375rem;
-  line-height: 1.5;
+  font-size: var(--fs-md);
+  line-height: var(--lh-normal);
   color: var(--text-2);
-  padding: 10px 0;
+  padding: var(--space-10) 0;
   max-height: 132px;
 }
-/*
-  "Mark as done" / "Reopen": the conversation's one decision (18 Nov 2026).
-  The quiet button's look (STYLE-GUIDE: --surface-3 ground, --text ink, a
-  border) with the accent fill on hover every button here has. 44px.
-*/
-.pbm-done-btn {
+/* "Mark as done" and "Send": one line, whatever is beside them. */
+.pbm-thread-actions .stg-button,
+.pbm-reply-foot .stg-button {
   flex: none;
-  min-height: var(--tap-min, 44px);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 14px;
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
-  background: var(--surface-3);
-  color: var(--text);
-  font: inherit;
-  font-size: 0.8125rem;
-  font-weight: 700;
   white-space: nowrap;
-  cursor: pointer;
-  transition: background 160ms ease, color 160ms ease, border-color 160ms ease;
-}
-.pbm-done-btn:hover:not(:disabled, [aria-disabled="true"]) {
-  background: var(--accent-grad);
-  border-color: transparent;
-  color: var(--on-accent);
-}
-/* aria-disabled rather than disabled since 28 Nov 2026, so pressing it does
-   not drop keyboard focus (components/mail/Thread.tsx). */
-.pbm-done-btn:disabled,
-.pbm-done-btn[aria-disabled="true"] {
-  opacity: 0.6;
-  cursor: progress;
-}
-.pbm-done-btn:focus-visible {
-  border-radius: 10px;
-}
-
-.pbm-send {
-  flex: none;
-  height: 40px;
-  padding: 0 16px;
-  border: none;
-  border-radius: 14px;
-  background: var(--accent-grad);
-  box-shadow: 0 5px 12px var(--glow);
-  color: var(--pbm-on-dark);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.8125rem;
-  font-weight: 700;
-  cursor: pointer;
-}
-.pbm-send:disabled,
-.pbm-send[aria-disabled="true"] {
-  opacity: 0.45;
-  cursor: not-allowed;
-  box-shadow: none;
 }
 .pbm-composer-foot {
-  font-size: 0.6875rem;
+  font-size: var(--fs-xs);
   color: var(--muted-2);
-  padding: 8px 8px 0;
+  padding: var(--space-8) var(--space-8) 0;
 }
 .pbm-composer-foot b {
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   color: var(--text-4);
 }
 
@@ -1285,17 +1163,17 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
 .pbm-reply-card {
   flex-direction: column;
   align-items: stretch;
-  gap: 6px;
-  padding: 12px 14px;
-  border-radius: 16px;
+  gap: var(--space-6);
+  padding: var(--space-12) var(--space-14);
+  border-radius: var(--radius-16);
 }
 .pbm-reply-label {
-  font-size: 0.75rem;
-  font-weight: 700;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
   color: var(--text-3);
 }
 .pbm-reply-card .pbm-composer-input {
-  padding: 4px 0;
+  padding: var(--space-4) 0;
   min-height: 72px;
   max-height: 200px;
 }
@@ -1303,23 +1181,18 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-12);
 }
 .pbm-reply-foot .pbm-composer-foot {
   flex: 1;
   min-width: 0;
   margin: 0;
   padding: 0;
-  line-height: 1.5;
-}
-/* 44px like every control (2.5.5); the old row's 40px button sat beside a
-   field that made up the difference. */
-.pbm-reply-foot .pbm-send {
-  min-height: var(--tap-min, 44px);
+  line-height: var(--lh-normal);
 }
 .pbm-error {
   color: var(--pdf-fg);
-  font-weight: 700;
+  font-weight: var(--fw-bold);
 }
 
 /* ───────────────────────────── contact rail ────────────────────── */
@@ -1360,8 +1233,8 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
   display: none;
   /* In step with the rail it sits behind. */
   transition:
-    opacity 360ms ease,
-    display 360ms allow-discrete;
+    opacity var(--dur-slower) ease,
+    display var(--dur-slower) allow-discrete;
 }
 .pbm-rail {
   width: 290px;
@@ -1370,20 +1243,20 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
   overflow-y: auto;
   border-left: 1px solid var(--border);
   background: var(--surface-2);
-  padding: 20px 18px 26px;
+  padding: var(--space-20) var(--space-18) var(--space-26);
   display: flex;
   flex-direction: column;
-  gap: 13px;
+  gap: var(--space-13);
   /*
     360ms, not the 220 the style guide gives sheets and drawers. Jordan,
     17 Nov 2026: "when you close this it should be a slower animation so you
     can actually see it". At 220 the column was gone before the eye found it.
   */
   transition:
-    opacity 360ms ease,
-    transform 360ms cubic-bezier(0.4, 0, 0.2, 1),
-    margin-right 360ms cubic-bezier(0.4, 0, 0.2, 1),
-    display 360ms allow-discrete;
+    opacity var(--dur-slower) ease,
+    transform var(--dur-slower) var(--ease-standard),
+    margin-right var(--dur-slower) var(--ease-standard),
+    display var(--dur-slower) allow-discrete;
 }
 /*
   On a wide screen the rail is a column, so a fade alone left the thread
@@ -1406,38 +1279,42 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
 .pbm-rail-grip {
   display: none;
 }
+/* No box of its own: the heading is a row of the rail. A phone gives it one. */
+.pbm-rail-top {
+  display: contents;
+}
 .pbm-rail-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--space-10);
   flex: none;
 }
 .pbm-rail-title {
-  font-size: 0.84375rem;
-  font-weight: 800;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-heavy);
   color: var(--text);
 }
 .pbm-rail-title--sub {
-  margin-top: 4px;
+  margin-top: var(--space-4);
 }
 /* 44px, up from 32: the one control somebody reaches for in a hurry on a
    sheet that covers the screen (2.5.5). Full-strength ink rather than --text-3
    — a muted cross on a muted square measured under 3:1 for the glyph itself
    (1.4.11), which is what "this close button is not accessible" was. */
 .pbm-rail-close {
-  width: 44px;
-  height: 44px;
+  width: var(--tap-min, 44px);
+  height: var(--tap-min, 44px);
   flex: none;
   border: none;
-  border-radius: 12px;
+  border-radius: var(--radius-12);
   background: var(--surface-3);
   color: var(--text);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background 160ms ease;
+  transition: background var(--dur-fast) ease;
 }
 /* --border-strong rather than --border-soft: soft is within a percent of
    --surface-3 in both palettes, so the hover would not be visible in either. */
@@ -1448,11 +1325,11 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
   flex: none;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 20px;
-  padding: 16px;
+  border-radius: var(--radius-20);
+  padding: var(--space-16);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-12);
 }
 .pbm-rail-card--empty {
   border-style: dashed;
@@ -1464,27 +1341,27 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
 .pbm-rail-facts {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-12);
 }
 .pbm-rail-label {
-  font-size: 0.6875rem;
-  font-weight: 700;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
   color: var(--muted);
 }
 .pbm-rail-value {
-  font-size: 0.78125rem;
-  font-weight: 700;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
   color: var(--text-2);
-  margin-top: 3px;
+  margin-top: var(--space-3);
   overflow-wrap: anywhere;
 }
 /* Anything the schema cannot answer. Italic + muted so it never reads as data. */
 .pbm-rail-void {
-  font-size: 0.71875rem;
+  font-size: var(--fs-xs);
   font-style: italic;
-  line-height: 1.5;
+  line-height: var(--lh-normal);
   color: var(--muted);
-  margin-top: 3px;
+  margin-top: var(--space-3);
 }
 
 /* ───────────────────────────── labels ──────────────────────────── */
@@ -1511,13 +1388,13 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
 .pbm-label {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-4);
   flex: none;
   max-width: 100%;
-  padding: 4px 8px;
-  border-radius: 8px;
-  font-size: 0.6875rem;
-  font-weight: 700;
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-8);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
 }
 .pbm-label-name {
   min-width: 0;
@@ -1545,8 +1422,8 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
     display: block;
     position: fixed;
     inset: 0;
-    z-index: 70;
-    background: var(--pbm-scrim);
+    z-index: var(--z-sheet-scrim);
+    background: var(--scrim-sheet);
     touch-action: none;
     overscroll-behavior: contain;
   }
@@ -1556,7 +1433,7 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
     right: 0;
     bottom: 0;
     left: auto;
-    z-index: 71;
+    z-index: var(--z-sheet);
     width: min(88vw, 320px);
     flex-basis: auto;
     /* No halo; the scrim and its left border set it apart (17 Nov 2026). */
@@ -1616,7 +1493,7 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
   .pbm .pb-sidebar {
     width: min(84vw, 300px);
     flex-basis: auto;
-    padding: 58px 16px 20px;
+    padding: 58px var(--space-16) var(--space-20);
   }
 
   .pbm-topbar {
@@ -1624,13 +1501,13 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
   }
   .pbm-burger {
     /* 44px, not 38: 2.5.5 (AAA) on the one control every phone screen has. */
-    width: 44px;
-    height: 44px;
+    width: var(--tap-min, 44px);
+    height: var(--tap-min, 44px);
     flex: none;
     display: flex;
     align-items: center;
     justify-content: center;
-    border-radius: 12px;
+    border-radius: var(--radius-12);
     border: 1px solid var(--border);
     background: var(--surface);
     color: var(--text-2);
@@ -1650,16 +1527,16 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
     on a phone, invisible.
   */
   .pbm-topbar-name {
-    font-size: 0.90625rem;
-    font-weight: 700;
-    color: var(--nav-fg, #f3f0ff);
+    font-size: var(--fs-lg);
+    font-weight: var(--fw-bold);
+    color: var(--nav-fg);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .pbm-topbar-sub {
-    font-size: 0.6875rem;
-    color: var(--nav-muted, #a3a3a3);
+    font-size: var(--fs-xs);
+    color: var(--nav-muted);
   }
 }
 
@@ -1668,7 +1545,7 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
    page and the list, in the block below), because its list is the scroller. */
 @media (min-width: 769px) and (max-width: 1024px) {
   .pbm .pb-main {
-    padding-top: 56px;
+    padding-top: var(--space-56);
   }
 }
 
@@ -1693,7 +1570,7 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
 
   .pbm-page {
     /* Clears the fixed top bar. */
-    padding-top: 56px;
+    padding-top: var(--space-56);
   }
 
   /*
@@ -1721,19 +1598,19 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
     border-right: none;
     background: var(--surface-2);
     /* Clears the fixed top bar. */
-    padding-top: 56px;
+    padding-top: var(--space-56);
   }
   .pbm-list-head {
-    padding: 14px 18px 10px;
+    padding: var(--space-14) var(--space-18) var(--space-10);
   }
   .pbm-search {
     height: 46px;
-    border-radius: 16px;
+    border-radius: var(--radius-16);
     border-color: transparent;
     box-shadow: 0 8px 18px var(--shadow-2);
   }
   .pbm-search-input {
-    font-size: 0.875rem;
+    font-size: var(--fs-md);
   }
   .pbm-list-scroll {
     /* No longer the scroller here — see .pbm-list above. */
@@ -1741,14 +1618,14 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
     overflow: visible;
     /* Breathing room below the last card, plus the home-indicator inset on
        an iPhone. (This used to clear a floating tab bar; there is none.) */
-    padding: 2px 16px calc(24px + env(safe-area-inset-bottom, 0px));
-    gap: 10px;
+    padding: var(--space-2) var(--space-16) calc(var(--space-24) + env(safe-area-inset-bottom, 0px));
+    gap: var(--space-10);
   }
   .pbm-card {
-    border-radius: 22px;
-    padding: 14px 15px;
+    border-radius: var(--radius-22);
+    padding: var(--space-14) var(--space-15);
     background: var(--surface);
-    box-shadow: 0 10px 22px var(--shadow-2);
+    box-shadow: var(--elev-lift);
   }
   .pbm-card[data-selected] {
     background: var(--sel);
@@ -1762,10 +1639,10 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
     cheap to give. #52506a: 7.6:1. #a3211a: 7.5:1.
   */
   .pbm-card-name {
-    font-size: 0.90625rem;
+    font-size: var(--fs-lg);
   }
   .pbm-card-preview {
-    font-size: 0.78125rem;
+    font-size: var(--fs-sm);
   }
 
   /*
@@ -1785,12 +1662,12 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
   .pbm-thread-head {
     height: auto;
     /* 12px at the sides, not 16: see .pbm-thread-actions below. */
-    padding: calc(14px + env(safe-area-inset-top, 0px)) 12px 10px;
+    padding: calc(var(--space-14) + env(safe-area-inset-top, 0px)) var(--space-12) var(--space-10);
     background: var(--surface);
     border-bottom: none;
     /* See .pbm-thread-actions below — the buttons take their own row. */
     flex-wrap: wrap;
-    row-gap: 8px;
+    row-gap: var(--space-8);
   }
   .pbm-back {
     display: flex;
@@ -1833,7 +1710,7 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
       320px screens still wrap, and there two right-aligned rows is the honest
       answer.
     */
-    gap: 2px;
+    gap: var(--space-2);
     /*
       ── 1.4.10 SAYS 320px, AND THIS ROW NEEDED 322 ──
       Seven 38px buttons with 8px gaps come to about 322px. At 375 that fits
@@ -1854,9 +1731,9 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
     display: none;
   }
   .pbm-thread-subject {
-    padding: 2px 16px 14px;
+    padding: var(--space-2) var(--space-16) var(--space-14);
     background: var(--surface);
-    border-radius: 0 0 26px 26px;
+    border-radius: 0 0 var(--radius-26) var(--radius-26);
     box-shadow: 0 10px 26px var(--shadow-2);
     /*
       No rule on a phone. Here the block is a rounded card lifted off the page
@@ -1866,7 +1743,7 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
     border-bottom: none;
   }
   .pbm-subject {
-    font-size: 1.0625rem;
+    font-size: var(--fs-2xl);
     letter-spacing: -0.4px;
     /*
       Long subjects clamp rather than pushing the conversation off-screen.
@@ -1910,20 +1787,17 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
     */
   }
   .pbm-transcript {
-    padding: 16px 16px 8px;
+    padding: var(--space-16) var(--space-16) var(--space-8);
   }
   .pbm-bubble-wrap {
     max-width: 86%;
   }
   .pbm-composer-wrap {
-    padding: 0 14px calc(14px + env(safe-area-inset-bottom, 0px));
+    padding: 0 var(--space-14) calc(var(--space-14) + env(safe-area-inset-bottom, 0px));
   }
   .pbm-composer {
     border-color: transparent;
     box-shadow: 0 16px 34px var(--shadow-2);
-  }
-  .pbm-send {
-    padding: 0 14px;
   }
 
   /* The ≤1180px block already made the rail an overlay; on a phone it becomes
@@ -1931,14 +1805,24 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
   .pbm-rail {
     left: 0;
     right: 0;
-    bottom: 0;
+    /*
+      40px past the bottom of the screen, with the padding and the scroll
+      padding below paying it back. Pulled up, the sheet gives 28px
+      (RUBBER_BAND_LIMIT_PX), and the page showed in the gap under it
+      (10 Dec 2026). The shared modal does this with an ::after; this one is
+      its own scroller, which would clip that.
+    */
+    bottom: -40px;
     top: 15vh;
     width: auto;
     border-left: none;
-    border-radius: 28px 28px 0 0;
+    border-radius: var(--radius-28) var(--radius-28) 0 0;
     /* No halo above the sheet; the scrim sets it apart (17 Nov 2026). */
     box-shadow: none;
-    padding: 8px 18px calc(26px + env(safe-area-inset-bottom, 0px));
+    padding: 0 var(--space-18) calc(var(--space-26) + var(--space-40) + env(safe-area-inset-bottom, 0px));
+    /* The pinned grip and heading, so a focused field is not under them. */
+    scroll-padding-top: calc(2 * var(--tap-min, 44px) + var(--space-8));
+    scroll-padding-bottom: calc(var(--space-40) + env(safe-area-inset-bottom, 0px));
     /* A pull at the top of the sheet is the sheet's to claim (ContactRail's
        touch handlers). The browser must not rubber-band or pull-to-refresh
        the page underneath for the same gesture. */
@@ -1957,11 +1841,23 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
       transform: translateY(100%);
     }
   }
+  /* The grip, heading and cross stay put while the sheet scrolls under them,
+     as in the shared modal. Edge to edge, so nothing shows beside them. */
+  .pbm-rail-top {
+    display: block;
+    position: sticky;
+    top: 0;
+    z-index: var(--z-raised);
+    flex: none;
+    margin: 0 calc(-1 * var(--space-18));
+    padding: 0 var(--space-18) var(--space-8);
+    background: var(--surface-2);
+  }
   /*
     The grab handle. It is now a real one — see components/mail/SheetGrip.tsx.
 
     The visible pill stays 44x5, drawn with a pseudo-element, while the ELEMENT
-    is 44x28. A 5px-tall drag target is not grabbable with a thumb, and this is
+    is 44px tall and as wide as the sheet. A 5px-tall drag target is not grabbable with a thumb, and this is
     the control the whole gesture depends on.
   */
   .pbm-rail-grip {
@@ -1977,7 +1873,7 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
       handle; the pill still draws centred inside it.
     */
     width: 100%;
-    height: 32px;
+    height: var(--tap-min, 44px);
     margin: 0;
     padding: 0;
     border: 0;
@@ -1997,11 +1893,19 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
     content: "";
     width: 44px;
     height: 5px;
-    border-radius: 3px;
+    border-radius: var(--radius-3);
     background: var(--border-strong);
   }
   .pbm-rail-grip[data-dragging] {
     cursor: grabbing;
+  }
+  /* The ring goes round the bar, as on the shared modal (globals.css). */
+  .pbm-rail-grip:focus-visible {
+    outline: none;
+  }
+  .pbm-rail-grip:focus-visible::before {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 6px;
   }
   .pbm-rail-grip[data-dragging]::before {
     background: var(--muted-2);
@@ -2045,15 +1949,15 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
 
 .pbm-results-head {
   flex: none;
-  padding: 22px 26px 14px;
+  padding: var(--space-22) var(--space-26) var(--space-14);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-10);
   border-bottom: 1px solid var(--border);
 }
 .pbm-results-meta {
-  font-size: 0.75rem;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
   color: var(--muted-2);
 }
 
@@ -2061,33 +1965,16 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 6px 26px 26px;
+  padding: var(--space-6) var(--space-26) var(--space-26);
 }
 
 /* The search box in its submitting form: same 42px shell, plus a button. */
 .pbm-search--go {
   max-width: 620px;
-  gap: 8px;
+  gap: var(--space-8);
 }
-.pbm-search-go {
+.pbm-search--go .stg-button {
   flex: none;
-  height: 44px;
-  padding: 0 13px;
-  border: none;
-  border-radius: 10px;
-  font-size: 0.75rem;
-  font-weight: 700;
-  cursor: pointer;
-  background: var(--accent-grad);
-  color: var(--pbm-on-dark);
-}
-.pbm-search-go:disabled {
-  cursor: default;
-  background: var(--surface-3);
-  color: var(--muted);
-}
-.pbm-search-go:focus-visible {
-  border-radius: 10px;
 }
 /* The type="search" clear affordance is a UA control that ignores our tokens
    and shows as a black cross on the dark themes. Esc clears the field instead
@@ -2097,66 +1984,66 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
 }
 
 .pbm-group {
-  padding-top: 18px;
+  padding-top: var(--space-18);
 }
 .pbm-group-head {
   display: flex;
   align-items: baseline;
-  gap: 9px;
-  padding: 0 2px 9px;
+  gap: var(--space-9);
+  padding: 0 var(--space-2) var(--space-9);
 }
 .pbm-group-title {
-  font-size: 0.75rem;
-  font-weight: 800;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-heavy);
   letter-spacing: 0.07em;
   text-transform: uppercase;
   color: var(--text-4);
 }
 .pbm-group-count {
-  font-size: 0.6875rem;
-  font-weight: 700;
-  padding: 2px 8px;
-  border-radius: 8px;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
+  padding: var(--space-2) var(--space-8);
+  border-radius: var(--radius-8);
   background: var(--accent-soft);
   color: var(--accent-text);
 }
 .pbm-group-more {
-  font-size: 0.71875rem;
-  font-weight: 500;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
   color: var(--muted-2);
 }
 .pbm-group-body {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .pbm-result {
   display: block;
-  padding: 13px 15px;
-  border-radius: 16px;
+  padding: var(--space-13) var(--space-15);
+  border-radius: var(--radius-16);
   border: 1px solid var(--border);
   background: var(--surface-2);
-  transition: border-color 0.16s ease, background 0.16s ease;
+  transition: border-color var(--dur-fast) ease, background var(--dur-fast) ease;
 }
 .pbm-result:hover {
   background: var(--surface-3);
   border-color: var(--border-strong);
 }
 .pbm-result:focus-visible {
-  border-radius: 16px;
+  border-radius: var(--radius-16);
 }
 
 .pbm-result-top {
   display: flex;
   align-items: baseline;
-  gap: 12px;
+  gap: var(--space-12);
 }
 .pbm-result-title {
   flex: 1;
   min-width: 0;
-  font-size: 0.84375rem;
-  font-weight: 700;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-bold);
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2164,29 +2051,29 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
 }
 .pbm-result-time {
   flex: none;
-  font-size: 0.6875rem;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
   color: var(--muted);
 }
 .pbm-result-line {
-  margin-top: 3px;
-  font-size: 0.75rem;
+  margin-top: var(--space-3);
+  font-size: var(--fs-xs);
   color: var(--text-4);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .pbm-result-snippet {
-  margin-top: 6px;
-  font-size: 0.78125rem;
-  line-height: 1.65;
+  margin-top: var(--space-6);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-loose);
   color: var(--text-3);
 }
 .pbm-result-chips {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-top: 9px;
+  gap: var(--space-6);
+  margin-top: var(--space-9);
   flex-wrap: wrap;
 }
 .pbm-tag--ref {
@@ -2195,8 +2082,8 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
   box-shadow: 0 0 0 1px var(--border);
 }
 .pbm-result-where {
-  font-size: 0.6875rem;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
   color: var(--muted-2);
 }
 
@@ -2204,27 +2091,27 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
 .pbm-hit {
   background: var(--accent-chip);
   color: var(--accent-text);
-  border-radius: 4px;
+  border-radius: var(--radius-4);
   padding: 0 1px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
 }
 
 /* People rows are one line, so they lay out as a row not a stack. */
 .pbm-result--person {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-12);
 }
 .pbm-result-avatar {
   flex: none;
   width: 34px;
   height: 34px;
-  border-radius: 12px;
+  border-radius: var(--radius-12);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.75rem;
-  font-weight: 800;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-heavy);
   background: var(--accent-soft);
   color: var(--accent-text);
 }
@@ -2241,22 +2128,22 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 2px;
+  gap: var(--space-2);
 }
 .pbm-result-count {
-  font-size: 0.71875rem;
-  font-weight: 700;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-bold);
   color: var(--text-4);
 }
 
 @media (max-width: 767px) {
   .pbm-results {
     /* Clears the fixed top bar, exactly as .pbm-list does. */
-    padding-top: 56px;
+    padding-top: var(--space-56);
     background: var(--surface-2);
   }
   .pbm-results-head {
-    padding: 14px 18px 12px;
+    padding: var(--space-14) var(--space-18) var(--space-12);
     border-bottom: none;
   }
   .pbm-search--go {
@@ -2264,16 +2151,16 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
   }
   .pbm-results-scroll {
     /* 116px clears the floating tab bar, as .pbm-list-scroll does. */
-    padding: 2px 16px 116px;
+    padding: var(--space-2) var(--space-16) 116px;
   }
   .pbm-result {
     border-color: transparent;
     background: var(--surface);
-    border-radius: 20px;
-    box-shadow: 0 10px 22px var(--shadow-2);
+    border-radius: var(--radius-20);
+    box-shadow: var(--elev-lift);
   }
   .pbm-result:focus-visible {
-    border-radius: 20px;
+    border-radius: var(--radius-20);
   }
 }
 
@@ -2290,8 +2177,8 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
 .pbn-form {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-bottom: 12px;
+  gap: var(--space-8);
+  margin-bottom: var(--space-12);
 }
 
 .pbn-input {
@@ -2299,65 +2186,48 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
   box-sizing: border-box;
   resize: vertical;
   min-height: 56px;
-  padding: 9px 10px;
+  padding: var(--space-9) var(--space-10);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-10);
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 0.8rem;
-  line-height: 1.5;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
 }
 
 .pbn-input:focus-visible {
   /* The ring token, not --accent: --accent deepened for AAA text and no
      longer clears 3:1 on every ground. Seen live on the notes box. */
-  outline: 2px solid var(--focus-ring, var(--accent));
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
   border-color: transparent;
 }
 
-.pbn-add {
+.pbn-save {
   align-self: flex-start;
-  /* 44px like every control: it was 31, and only appears once a note is
-     typed, so page sweeps never saw it (gap run, 22 Nov 2026). */
-  min-height: var(--tap-min, 44px);
-  padding: 6px 13px;
-  border: none;
-  border-radius: 9px;
-  /* --accent-grad, not --accent: white on the flat accent is 3.20:1 in forest
-     and 3.01:1 in slate. See the note on .pbo-go in onboarding.css. */
-  background: var(--accent-grad);
-  color: var(--on-accent);
-  font-size: 0.78125rem;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.pbn-add:hover {
-  background: var(--accent-strong);
 }
 
 .pbn-list {
   list-style: none;
-  margin: 0 0 4px;
+  margin: 0 0 var(--space-4);
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .pbn-item {
-  padding: 10px 11px;
+  padding: var(--space-10) var(--space-11);
   border: 1px solid var(--border-soft);
-  border-radius: 10px;
+  border-radius: var(--radius-10);
   background: var(--surface);
 }
 
 .pbn-body {
-  margin: 0 0 6px;
-  font-size: 0.8rem;
-  line-height: 1.55;
+  margin: 0 0 var(--space-6);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-body);
   color: var(--text-2);
   /* Staff type free text with their own line breaks; honour them. Also wraps
      an unbroken string rather than letting it widen the 290px rail. */
@@ -2369,9 +2239,9 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
   margin: 0;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-4);
   flex-wrap: wrap;
-  font-size: 0.71875rem;
+  font-size: var(--fs-xs);
   color: var(--muted-2);
 }
 
@@ -2379,32 +2249,6 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
   margin-left: auto;
 }
 
-/* Quiet until hovered. Deleting is available but should not be the most
-   eye-catching thing on a note somebody just wrote. */
-/* 24px, like the other quiet controls given one today. It clears 2.5.8 on the
-   spacing exception — nothing sits within 24px of it — but it deletes a note
-   somebody wrote by hand, and it was 30x12. Quiet is about how it LOOKS; the
-   area a thumb has to find is a separate question. */
-.pbn-del {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--tap-min, 24px);
-  border: none;
-  background: none;
-  padding: 0 6px;
-  margin-inline: -6px;
-  border-radius: 8px;
-  font: inherit;
-  font-size: 0.71875rem;
-  color: var(--muted-2);
-  cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.pbn-del:hover {
-  color: var(--warn-fg);
-}
 
 /* ── Contact rail: shared links ──────────────────────────────────
    The hostname leads. These URLs were typed by strangers into a public form
@@ -2413,17 +2257,17 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
 
 .pbl-list {
   list-style: none;
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-8);
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .pbl-item {
-  padding: 9px 11px;
+  padding: var(--space-9) var(--space-11);
   border: 1px solid var(--border-soft);
-  border-radius: 10px;
+  border-radius: var(--radius-10);
   background: var(--surface);
 }
 
@@ -2435,8 +2279,8 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
 }
 
 .pbl-host {
-  font-size: 0.8rem;
-  font-weight: 700;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
   color: var(--accent-text);
   overflow-wrap: anywhere;
 }
@@ -2450,7 +2294,7 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
    in full on hover (title) or by selecting it, without letting a long tracking
    URL push the 290px rail out of shape. */
 .pbl-url {
-  font-size: 0.71875rem;
+  font-size: var(--fs-xs);
   color: var(--muted-2);
   white-space: nowrap;
   overflow: hidden;
@@ -2458,21 +2302,20 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
 }
 
 .pbl-meta {
-  margin: 6px 0 0;
-  font-size: 0.71875rem;
+  margin: var(--space-6) 0 0;
+  font-size: var(--fs-xs);
   color: var(--muted-2);
 }
 
 /* "Open the message" — the only way from a shared link back to its thread,
-   and 84x12 before this. Exempt on spacing, given 24px anyway for the same
-   reason as .pbn-del above. */
+   and 84x12 before this. */
 .pbl-jump {
   display: inline-flex;
   align-items: center;
-  min-height: var(--tap-min, 24px);
-  padding-inline: 6px;
+  min-height: var(--tap-min, 44px);
+  padding-inline: var(--space-6);
   margin-inline: -6px;
-  border-radius: 8px;
+  border-radius: var(--radius-8);
   color: var(--muted-2);
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -2486,13 +2329,13 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
    business needs to notice, not a feature. See lib/email-typo.ts for why it
    fires so rarely. */
 .pbm-rail-warn {
-  margin: 6px 0 0;
-  padding: 8px 10px;
-  border-radius: 9px;
+  margin: var(--space-6) 0 0;
+  padding: var(--space-8) var(--space-10);
+  border-radius: var(--radius-9);
   background: var(--warn-bg);
   color: var(--warn-fg);
-  font-size: 0.75rem;
-  line-height: 1.5;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-normal);
 }
 
 /*
@@ -2510,7 +2353,7 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
 /* Clear, and the way out to workspace-wide search, side by side. */
 .pbm-empty-actions {
   display: flex;
-  gap: 8px;
+  gap: var(--space-8);
   flex-wrap: wrap;
   justify-content: center;
 }

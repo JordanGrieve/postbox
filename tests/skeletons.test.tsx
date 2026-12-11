@@ -14,6 +14,8 @@ import CardSkeleton from "../components/skeletons/CardSkeleton";
 import CentredSkeleton from "../components/skeletons/CentredSkeleton";
 import AppGround from "../components/skeletons/AppGround";
 import NewslettersLoading from "../app/(dashboard)/newsletters/loading";
+import AdminLoading from "../app/(admin)/loading";
+import NoAccessLoading from "../app/no-access/loading";
 
 /**
  * Every page has a skeleton, and every skeleton renders.
@@ -142,24 +144,28 @@ describe("every route has a skeleton", () => {
 
 describe("the shared skeletons render", () => {
   it("CardSkeleton, for the subscribe and unsubscribe flows", () => {
-    render(<CardSkeleton prefix="s" lines={3} button label="Loading" />);
+    render(
+      <CardSkeleton prefix="s" title="Title" paragraphs={["One.", "Two."]} button="Go" fine="Fine." label="Loading" />,
+    );
     const box = screen.getByLabelText("Loading");
     expect(box.getAttribute("aria-busy")).toBe("true");
     // A card, and bars inside it — not an empty shell.
     expect(box.className).toContain("s-card");
-    expect(box.querySelectorAll(".pbk-text").length).toBeGreaterThan(3);
-    expect(box.querySelector(".s-button")).toBeTruthy();
+    expect(box.querySelectorAll(".pbk-text")).toHaveLength(4);
+    expect(box.querySelector(".stg-button")).toBeTruthy();
   });
 
   it("CardSkeleton omits the button when the real page has none", () => {
-    render(<CardSkeleton prefix="u" lines={2} label="Loading" />);
-    expect(screen.getByLabelText("Loading").querySelector(".u-button")).toBeNull();
+    render(<CardSkeleton prefix="u" title="Title" paragraphs={["One."]} fine="Fine." label="Loading" />);
+    expect(screen.getByLabelText("Loading").querySelector(".stg-button")).toBeNull();
   });
 
-  it("CentredSkeleton, for sign-in and no-access", () => {
-    render(<CentredSkeleton label="Loading sign in" height={380} />);
+  it("CentredSkeleton, for sign-in and sign-up", () => {
+    render(<CentredSkeleton label="Loading sign in" />);
     const box = screen.getByLabelText("Loading sign in");
-    expect(box.querySelectorAll(".pbk-fill").length).toBeGreaterThan(1);
+    expect(box.querySelectorAll(".pbk-fill")).toHaveLength(1);
+    // The page's own lockup, so it does not change as the form arrives.
+    expect(box.textContent).toContain("Postbox");
   });
 
   it("AppGround, while a signed-in layout resolves the viewer", () => {
@@ -217,6 +223,15 @@ describe("the newsletters skeleton follows the tab", () => {
     nav.search = "";
   });
 
+  it("draws People on /subscribers, which redirects there", () => {
+    nav.search = "";
+    nav.pathname = "/subscribers";
+    const { container } = render(<NewslettersLoading />);
+    nav.pathname = "/";
+    expect(container.querySelector(".psb-list")).toBeTruthy();
+    expect(container.querySelector(".nl-ov-list")).toBeNull();
+  });
+
   /*
     In People's order, read from People.tsx itself so the next row added to
     the page fails here until the skeleton draws it too. Until 30 Nov 2026 it
@@ -247,18 +262,56 @@ describe("the newsletters skeleton follows the tab", () => {
   });
 });
 
-describe("CentredSkeleton's message shape, for /no-access", () => {
-  it("draws a heading, a paragraph, the request form and a button, and no card", () => {
-    render(<CentredSkeleton label="Loading" message />);
+describe("/no-access's skeleton", () => {
+  it("draws the heading, the paragraph, the request form and Sign out, in the page's own classes", () => {
+    render(<NoAccessLoading />);
     const box = screen.getByLabelText("Loading");
-    // Lockup mark, the form's two fields and its Send request, and Sign out:
-    // five filled boxes, none of them the old 200px card.
-    const fills = [...box.querySelectorAll<HTMLElement>(".pbk-fill")];
-    expect(fills.length).toBe(5);
-    expect(fills.every((f) => parseFloat(f.style.height || "0") <= 96)).toBe(true);
-    expect(box.querySelector(".stg-button")).toBeTruthy();
-    // Heading, four paragraph lines, two field labels and the wordmark.
-    expect(box.querySelectorAll(".pbk-text").length).toBeGreaterThanOrEqual(8);
+    // The form's two fields and its Send request, then Sign out: no card.
+    expect([...box.querySelectorAll(".pbk-fill")].map((el) => el.className.split(" ")[0])).toEqual([
+      "pbx-input",
+      "pbx-input",
+      "stg-button",
+      "stg-button",
+    ]);
+    for (const c of ["pbx-lockup", "pbx-title", "pbx-text", "pbx-form", "pbx-signout"]) {
+      expect(box.querySelector(`.${c}`), c).toBeTruthy();
+    }
+  });
+});
+
+/*
+  The console's other sections have nothing of the accounts table in them.
+  Until 10 Dec 2026 a refresh on any of them drew it, then swapped the pane.
+*/
+describe("the admin console's skeleton follows the section", () => {
+  it("draws the accounts table by default", () => {
+    nav.search = "";
+    const { container } = render(<AdminLoading />);
+    expect(container.querySelector(".pba-htitle")!.textContent).toBe("Accounts");
+    expect(container.querySelector(".pba-grid-accounts")).toBeTruthy();
+  });
+
+  it("draws another section's title over one card", () => {
+    for (const [section, title] of [
+      ["billing", "Billing"],
+      ["bugs", "Bug reports"],
+    ] as const) {
+      nav.search = `section=${section}`;
+      const { container } = render(<AdminLoading />);
+      expect(container.querySelector(".pba-htitle")!.textContent).toBe(title);
+      expect(container.querySelectorAll(".pba-card")).toHaveLength(1);
+      expect(container.querySelector(".pba-grid-accounts")).toBeNull();
+      cleanup();
+    }
+    nav.search = "";
+  });
+
+  it("has a nav row for each of the page's", () => {
+    const page = readFileSync(join(process.cwd(), "app/(admin)/admin/page.tsx"), "utf8");
+    const inPage = [...page.matchAll(/<NavRow\b[^>]*?label="([^"]+)"/g)].map((m) => m[1]);
+    expect(inPage.length).toBeGreaterThan(3);
+    const { container } = render(<AdminLoading />);
+    expect([...container.querySelectorAll(".pba-navlabel")].map((el) => el.textContent)).toEqual(inPage);
   });
 });
 
@@ -270,7 +323,7 @@ describe("skeletons are hidden from assistive technology", () => {
     elements while the real content is still arriving.
   */
   const cases = [
-    ["card", <CardSkeleton key="c" prefix="s" lines={2} label="L" />],
+    ["card", <CardSkeleton key="c" prefix="s" title="T" paragraphs={["P"]} fine="F" label="L" />],
     ["centred", <CentredSkeleton key="n" label="L" />],
     ["app ground", <AppGround key="g" label="L" />],
   ] as const;

@@ -8,6 +8,8 @@ import { resolveViewer } from "@/lib/viewer";
 import { TICKETS_PAGE_SIZE } from "@/lib/data";
 import { inboxTitle } from "@/lib/page-metadata";
 import { listMailPage, mailCounts, parseInboxView, toMailRow } from "../queries";
+// For the cards MessageList draws while a tab is switching.
+import "../../skeleton.css";
 
 /*
   "Inbox (3)": the count waiting for a reply, in the tab. mailCounts and
@@ -40,8 +42,12 @@ export default async function InboxPage({
   if (!viewer.workspace) redirect(viewer.isAdmin ? "/admin" : "/no-access");
   const workspaceId = viewer.workspace.id;
 
-  const [counts, onboarding] = await Promise.all([
+  const [counts, firstPage, onboarding] = await Promise.all([
     mailCounts(workspaceId),
+    // Page one, which is what both tabs open, beside the counts rather than
+    // after them (10 Dec 2026, "changing tab is very slow"): it always
+    // exists, so it needs no clamping.
+    page === 1 ? listMailPage(workspaceId, view, 1) : null,
     // In the Promise.all rather than awaited after it: this renders on every
     // inbox load, and neon-http gives each statement its own HTTP request, so
     // sequencing it would add a whole round trip to the page for nothing.
@@ -57,7 +63,7 @@ export default async function InboxPage({
     that still had conversations. (CodeRabbit, PR 29.)
   */
   const shownPage = Math.min(page, pageCount);
-  const rows = await listMailPage(workspaceId, view, shownPage);
+  const rows = firstPage ?? (await listMailPage(workspaceId, view, shownPage));
   const now = new Date();
   const setupOutstanding = Boolean(onboarding && !onboarding.complete);
 

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Button } from "@/components/Button";
 import MarketingNav from "@/components/marketing/MarketingNav";
 import MarketingFooter from "@/components/marketing/MarketingFooter";
 import { POSTBOX_CONTACT_KEY, PUBLIC_CONTACT_EMAIL } from "@/lib/config";
@@ -143,9 +144,9 @@ export default function ContactPage() {
                 ))}
               </div>
 
-              <button className="ct-button" type="submit">
+              <Button className="ct-send" type="submit">
                 Send
-              </button>
+              </Button>
 
               <p className="ct-fine">
                 Your message becomes a support ticket in our own Postbox

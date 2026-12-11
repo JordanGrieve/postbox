@@ -3,6 +3,7 @@ import Link from "next/link";
 import { resolveViewer } from "@/lib/viewer";
 import { listForms } from "@/lib/forms";
 import { countTicketsPerForm } from "./queries";
+import { Button } from "@/components/Button";
 import ConfirmButton from "@/components/ConfirmButton";
 import {
   createFormAction,
@@ -86,9 +87,7 @@ export default async function FormsSettingsPage() {
               maxLength={80}
               placeholder="Wholesale enquiries"
             />
-            <button className="pbf-btn pbf-btn--primary" type="submit">
-              Create
-            </button>
+            <Button type="submit">Create</Button>
           </div>
           <p className="pbf-hint">
             <Link prefetch={false} href="/settings/install">Setup steps</Link>
@@ -140,7 +139,6 @@ export default async function FormsSettingsPage() {
                       <ConfirmButton
                         label="Revoke"
                         ariaLabel={`Revoke the key for ${f.name}`}
-                        buttonClassName="pbf-btn"
                         title={`Revoke the key for ${f.name}?`}
                         confirmText="Revoke key"
                         closeLabel="Close revoke key"
@@ -166,9 +164,7 @@ export default async function FormsSettingsPage() {
                       </p>
                       <form action={regenerateFormKeyAction}>
                         <input type="hidden" name="formId" value={f.id} />
-                        <button className="pbf-btn pbf-btn--primary" type="submit">
-                          Issue a key
-                        </button>
+                        <Button type="submit">Issue a key</Button>
                       </form>
                     </div>
                   )}

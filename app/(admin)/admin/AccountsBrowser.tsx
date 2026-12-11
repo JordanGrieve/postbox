@@ -8,6 +8,7 @@ import type { WorkspaceUsage } from "./queries";
 import { describePlan } from "./billing-rollup";
 import { createClientAction } from "./actions";
 import { AccountDetails, DeletePanel, RotateKeyPanel } from "./account-panels";
+import { Button } from "@/components/Button";
 import Modal from "@/components/Modal";
 import {
   accountStatus,
@@ -279,15 +280,14 @@ export default function AccountsBrowser({
                       {w.sendingPausedAt && <Pill tone="risk">Sending paused</Pill>}
                     </div>
                     <div>
-                      <button
-                        type="button"
-                        className="pba-btn pba-btn-details"
+                      <Button
+                        variant="secondary"
                         onClick={() => setOpenId(w.id)}
                         aria-haspopup="dialog"
                         aria-label={`Details for ${w.name}`}
                       >
                         Details
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 ))}
@@ -322,9 +322,7 @@ export default function AccountsBrowser({
               placeholder="Client login email"
               className="pba-input pba-input-grow"
             />
-            <button type="submit" className="pba-btn pba-btn-primary">
-              Create workspace
-            </button>
+            <Button type="submit">Create workspace</Button>
           </form>
         </div>
       </main>

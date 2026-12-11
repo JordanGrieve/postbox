@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { Button } from "@/components/Button";
 import { getWorkspaceByApiKey } from "@/lib/data";
 import { HONEYPOT_FIELDS, SUBSCRIBER_NAME_MAX } from "@/lib/subscribe";
 
@@ -110,12 +111,12 @@ export default async function HostedSignupPage({
           ))}
         </div>
 
-        <button className="s-button" type="submit">
+        <Button className="s-go" type="submit">
           Subscribe
-        </button>
+        </Button>
       </form>
 
-      <p className="s-fine" style={{ marginTop: 18, marginBottom: 0 }}>
+      <p className="s-fine" style={{ marginTop: "var(--space-18)", marginBottom: 0 }}>
         You can unsubscribe at any time using the link in any email we send.
       </p>
     </div>

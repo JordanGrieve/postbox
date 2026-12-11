@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, useSyncExternalStore } from "react";
+import { Button } from "@/components/Button";
 import LiveRegion from "@/components/LiveRegion";
 
 /**
@@ -81,11 +82,7 @@ export default function OnboardingDismiss({
   return (
     <>
       {children}
-      <button
-        type="button"
-        className="pbo-dismiss"
-        onClick={() => writeDismissed(true)}
-      >
+      <Button variant="tertiary" className="pbo-dont-show" onClick={() => writeDismissed(true)}>
         {/*
           "Don't show this again", not "Dismiss". Dismiss suggests it comes
           back by itself, and this does not — saying so is the difference
@@ -94,7 +91,7 @@ export default function OnboardingDismiss({
           the account menu, has OnboardingRestore below.
         */}
         Don&rsquo;t show this again
-      </button>
+      </Button>
     </>
   );
 }
@@ -120,9 +117,8 @@ export function OnboardingRestore() {
   return (
     <>
       {dismissed && (
-        <button
-          type="button"
-          className="stg-button stg-button--secondary pbo-restore"
+        <Button
+          variant="secondary"
           onClick={() => {
             writeDismissed(false);
             setRestored(true);
@@ -130,7 +126,7 @@ export function OnboardingRestore() {
           }}
         >
           Show these steps in my inbox again
-        </button>
+        </Button>
       )}
       <LiveRegion className="pbo-restored" ref={said} focusable>
         {restored && !dismissed ? "These steps will show in your inbox again." : null}

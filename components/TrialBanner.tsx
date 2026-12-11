@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { ButtonLink } from "./Button";
 import { getWorkspaceEntitlement } from "@/lib/billing-query";
 import { PUBLIC_CONTACT_EMAIL } from "@/lib/config";
 import { SENDING_PAUSED_NOTICE } from "@/lib/outbound-gate";
@@ -68,9 +68,9 @@ export default async function TrialBanner({
               Your inbox is still receiving messages and nothing has been deleted.
             </span>
           </span>
-          <a className="pbt-cta" href={`mailto:${PUBLIC_CONTACT_EMAIL}`}>
+          <ButtonLink href={`mailto:${PUBLIC_CONTACT_EMAIL}`}>
             Email {PUBLIC_CONTACT_EMAIL}
-          </a>
+          </ButtonLink>
         </div>
         <TrialBannerMeasure />
       </div>
@@ -111,9 +111,9 @@ export default async function TrialBanner({
           </span>
         )}
       </span>
-      <Link prefetch={false} className="pbt-cta" href="/settings/billing">
+      <ButtonLink href="/settings/billing">
         {holdsSubscription ? "Manage billing" : notice.tone === "block" ? "Choose a plan" : "See plans"}
-      </Link>
+      </ButtonLink>
     </>
   );
 

@@ -9,7 +9,7 @@ import MarketingFooter from "@/components/marketing/MarketingFooter";
   header kept 620px, and the logo sat 42px left of the text.
 */
 const COLUMN_WIDTH = "calc(46ch + 48px)";
-const COLUMN_FONT_SIZE = "0.90625rem";
+const COLUMN_FONT_SIZE = "var(--fs-lg)";
 
 /** Shared chrome for the public legal pages. */
 export default function LegalLayout({
@@ -32,16 +32,16 @@ export default function LegalLayout({
           maxWidth: COLUMN_WIDTH,
           fontSize: COLUMN_FONT_SIZE,
           margin: "0 auto",
-          padding: "22px 24px 0",
+          padding: "var(--space-22) var(--space-24) 0",
         }}
       >
         <Link prefetch={false}
           href="/"
           /* 44px tall for 2.5.5: the lockup is 30px and this is the only
              control on the page, so it was the one under the floor. */
-          style={{ display: "inline-flex", alignItems: "center", gap: 10, minHeight: 44 }}
+          style={{ display: "inline-flex", alignItems: "center", gap: "var(--space-10)", minHeight: "var(--tap-min, 44px)" }}
         >
-          <PostboxLockup size={30} fontSize="1.125rem" color="var(--ink)" />
+          <PostboxLockup size={30} fontSize="var(--fs-3xl)" color="var(--ink)" />
         </Link>
       </header>
       <main
@@ -64,9 +64,9 @@ export default function LegalLayout({
         style={{
           maxWidth: COLUMN_WIDTH,
           margin: "0 auto",
-          padding: "28px 24px 72px",
+          padding: "var(--space-28) var(--space-24) var(--space-72)",
           fontSize: COLUMN_FONT_SIZE,
-          lineHeight: 1.7,
+          lineHeight: "var(--lh-prose)",
         }}
       >
         {/*
@@ -77,20 +77,20 @@ export default function LegalLayout({
           set as one wall of text. Scoped to the legal pages only.
         */}
         <style>{`
-          .legal-prose p { margin: 0 0 12px; }
+          .legal-prose p { margin: 0 0 var(--space-12); }
           .legal-prose p:last-child { margin-bottom: 0; }
           /* The reset strips list markers. These lists are enumerations of
              obligations and prohibitions, so the bullets carry meaning. */
-          .legal-prose ul { margin: 0 0 12px; padding-left: 22px; list-style: disc; }
-          .legal-prose ol { margin: 0 0 12px; padding-left: 22px; list-style: decimal; }
-          .legal-prose li { margin-bottom: 6px; }
+          .legal-prose ul { margin: 0 0 var(--space-12); padding-left: var(--space-22); list-style: disc; }
+          .legal-prose ol { margin: 0 0 var(--space-12); padding-left: var(--space-22); list-style: decimal; }
+          .legal-prose li { margin-bottom: var(--space-6); }
           .legal-prose li::marker { color: var(--muted); }
           /* Links in the prose are underlined: the accent is 1.65:1 against
              the body ink, so colour alone did not mark them (1.4.1). */
           .legal-prose a { text-decoration: underline; text-underline-offset: 2px; }
           .legal-prose code {
             font-family: var(--font-mono);
-            font-size: 0.92em;
+            font-size: max(var(--fs-xs), 0.92em);
             overflow-wrap: anywhere;
           }
         `}</style>
