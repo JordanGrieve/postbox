@@ -38,10 +38,7 @@ import type { ContactNoteDTO, InboxView, MailRow } from "@/components/mail/types
  * components that use it.
  */
 export type { InboxView, ContactNoteDTO };
-
-export function parseInboxView(value: string | undefined): InboxView {
-  return value === "closed" ? "closed" : "inbox";
-}
+export { parseInboxView } from "@/components/mail/types";
 
 /**
  * A literal reference to the outer ticket's id, for use inside the correlated

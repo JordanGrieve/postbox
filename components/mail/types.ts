@@ -8,9 +8,19 @@ import type { TicketSource, TicketStatus } from "@/db/schema";
 
 /**
  * The two inbox views: "To reply" is `inbox` (open conversations) and "Done"
- * is `closed`. parseInboxView in app/(dashboard)/queries.ts reads ?folder=.
+ * is `closed`. parseInboxView, below, reads ?folder=.
  */
 export type InboxView = "inbox" | "closed";
+
+/**
+ * ?folder= to a view. Any value but "closed" lands on To reply rather than on
+ * a list nobody can navigate out of. Here rather than in queries.ts since
+ * 14 Dec 2026, because the held list (HeldMessageList.tsx) reads the URL on
+ * the client and queries.ts is server-only.
+ */
+export function parseInboxView(value: string | null | undefined): InboxView {
+  return value === "closed" ? "closed" : "inbox";
+}
 
 /**
  * What a note server action answers (app/(dashboard)/tickets/[id]/
