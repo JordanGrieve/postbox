@@ -1,0 +1,130 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { eq } from "drizzle-orm";
+import { db } from "@/db";
+import { campaignRecipients, campaigns, subscribers, workspaces } from "@/db/schema";
+import { createCampaign, materialiseAudience, scheduleCampaign } from "@/lib/campaign-send";
+import { runCampaignSweep } from "@/lib/campaign-sweep-run";
+import { CAMPAIGN_FROM_ENV } from "@/lib/campaign-cron";
+import { DELIVERY_MODE_ENV } from "@/lib/deliver";
+import { testEmail, throwawayWorkspace, type ThrowawayWorkspace } from "./throwaway-workspace";
+
+/**
+ * The pass that both the cron and "Send now" run, from an armed newsletter to
+ * a sent one. Delivery is the product's own log mode, which mails nobody.
+ *
+ * Every pass here names its campaign, because without one the sweep sends
+ * whatever is due in the whole database and the dev branch is shared. It still
+ * promotes any other due campaign from scheduled to sending, as the cron does.
+ */
+
+let ws: ThrowawayWorkspace;
+let log: string[];
+
+beforeAll(async () => {
+  ws = await throwawayWorkspace("sweep");
+  await db
+    .update(workspaces)
+    .set({ postalAddress: "12 Mill Lane, Stroud, GL5 1AB" })
+    .where(eq(workspaces.id, ws.id));
+});
+
+afterAll(async () => {
+  await ws?.remove();
+});
+
+beforeEach(() => {
+  vi.stubEnv(CAMPAIGN_FROM_ENV, "news@example.com");
+  vi.stubEnv(DELIVERY_MODE_ENV, "log");
+  log = [];
+  vi.spyOn(console, "info").mockImplementation((line: unknown) => {
+    log.push(String(line));
+  });
+});
+
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+  await db.delete(campaigns).where(eq(campaigns.workspaceId, ws.id));
+  await db.delete(subscribers).where(eq(subscribers.workspaceId, ws.id));
+});
+
+/** A newsletter with one reader, armed for `at`. */
+async function armed(at: Date): Promise<{ id: number; email: string }> {
+  const email = testEmail("reader");
+  await db.insert(subscribers).values({
+    workspaceId: ws.id,
+    email,
+    status: "subscribed",
+    consentMethod: "manual",
+    consentAt: new Date(),
+  });
+  const made = await createCampaign(ws.id, {
+    name: "Saturday hours",
+    subject: "We open late on Saturdays",
+    preheader: null,
+    templateKey: "postcard",
+    body: "Hello.",
+    listId: null,
+    heroImageUrl: null,
+    heroImageAlt: null,
+    products: [],
+  });
+  if ("error" in made) throw new Error(made.error);
+  await materialiseAudience(ws.id, made.id);
+  expect(await scheduleCampaign(ws.id, made.id, at)).toMatchObject({ status: "scheduled" });
+  return { id: made.id, email };
+}
+
+async function state(id: number) {
+  const [row] = await db
+    .select({ campaign: campaigns.status, recipient: campaignRecipients.status })
+    .from(campaigns)
+    .innerJoin(campaignRecipients, eq(campaignRecipients.campaignId, campaigns.id))
+    .where(eq(campaigns.id, id));
+  return row;
+}
+
+const HOUR = 60 * 60 * 1000;
+
+describe("a pass of the send loop", () => {
+  it("takes a due newsletter all the way to sent, and mails nobody on the next pass", async () => {
+    const { id, email } = await armed(new Date(Date.now() - HOUR));
+
+    expect(await runCampaignSweep({ onlyCampaignId: id })).toMatchObject({
+      ok: true,
+      summary: { campaigns: 1, delivered: 1, failed: 0, completed: 1, errored: 0 },
+    });
+    expect(await state(id)).toEqual({ campaign: "sent", recipient: "sent" });
+
+    const mailed = () => log.filter((line) => line.includes(`to=${email}`));
+    expect(mailed()).toHaveLength(1);
+    expect(mailed()[0]).toContain(`from=${ws.name} <news@example.com>`);
+    expect(mailed()[0]).toContain("one-click unsubscribe OK");
+
+    expect(await runCampaignSweep({ onlyCampaignId: id })).toMatchObject({
+      ok: true,
+      summary: { campaigns: 0, delivered: 0 },
+    });
+    expect(mailed()).toHaveLength(1);
+  });
+
+  it("leaves one whose time has not come", async () => {
+    const { id } = await armed(new Date(Date.now() + HOUR));
+    expect(await runCampaignSweep({ onlyCampaignId: id })).toMatchObject({
+      ok: true,
+      summary: { campaigns: 0 },
+    });
+    expect(await state(id)).toEqual({ campaign: "scheduled", recipient: "queued" });
+  });
+
+  it("refuses with no marketing sender, rather than borrowing the one replies use", async () => {
+    vi.stubEnv(CAMPAIGN_FROM_ENV, "");
+    vi.stubEnv("EMAIL_FROM_ADDRESS", "replies@example.com");
+    const { id } = await armed(new Date(Date.now() - HOUR));
+    expect(await runCampaignSweep({ onlyCampaignId: id })).toMatchObject({
+      ok: false,
+      reason: "not_configured",
+    });
+    expect(await state(id)).toEqual({ campaign: "scheduled", recipient: "queued" });
+  });
+});
