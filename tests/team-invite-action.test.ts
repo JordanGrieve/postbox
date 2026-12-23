@@ -36,7 +36,6 @@ vi.mock("next/headers", () => ({ headers: vi.fn(), cookies: vi.fn() }));
 vi.mock("@clerk/nextjs/server", () => ({ auth: vi.fn(), currentUser: vi.fn() }));
 
 const h = vi.hoisted(() => {
-  const values = vi.fn(async () => undefined);
   return {
     viewer: vi.fn(),
     listTeam: vi.fn(),
@@ -47,12 +46,14 @@ const h = vi.hoisted(() => {
     renew: vi.fn(),
     invite: vi.fn(),
     checkOutbound: vi.fn(),
-    values,
-    insert: vi.fn(() => ({ values })),
+    add: vi.fn(),
   };
 });
 
-vi.mock("@/db", () => ({ db: { insert: h.insert } }));
+vi.mock("@/db", () => ({ db: {} }));
+// The insert that counts seats itself: tests/db/team-seats.test.ts runs it.
+vi.mock("@/lib/team-store", () => ({ addInviteWithinSeats: h.add }));
+type Added = Awaited<ReturnType<typeof import("@/lib/team-store").addInviteWithinSeats>>;
 vi.mock("@/lib/viewer", () => ({ resolveViewer: h.viewer }));
 vi.mock("../app/(dashboard)/settings/team/queries", () => ({ listTeam: h.listTeam }));
 vi.mock("@/lib/data", () => ({ getAgentByEmail: h.agentByEmail }));
@@ -144,6 +145,7 @@ beforeEach(() => {
     secret: RENEWED_SECRET,
   } satisfies Awaited<ReturnType<typeof import("@/lib/workspace").renewInvite>>);
   h.invite.mockResolvedValue({ sent: true });
+  h.add.mockResolvedValue("added" satisfies Added);
 });
 
 describe("seats on trial", () => {
@@ -161,7 +163,10 @@ describe("seats on trial", () => {
   it("let a trial invite a second person", async () => {
     const q = await landing(inviteTeammateAction(form({ email: "sam@opendoorbakery.co.uk" })));
     expect(q.get("error")).toBeNull();
-    expect(h.insert).toHaveBeenCalledTimes(1);
+    expect(h.add).toHaveBeenCalledTimes(1);
+    expect(h.add).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: workspace.id, limit: TRIAL_SEATS }),
+    );
   });
 
   it("leave the pricing FAQ true about moving to fewer seats", () => {
@@ -181,7 +186,19 @@ describe("seats on trial", () => {
     ] satisfies TeamMember[]);
     const q = await landing(inviteTeammateAction(form({ email: "sam@opendoorbakery.co.uk" })));
     expect(q.get("error")).toMatch(/3 people/);
-    expect(h.insert).not.toHaveBeenCalled();
+    expect(h.add).not.toHaveBeenCalled();
+  });
+});
+
+describe("losing the last seat to another invite sent at the same moment", () => {
+  it("emails nobody, and says so", async () => {
+    for (const lost of ["full", "busy"] as const satisfies readonly Added[]) {
+      h.add.mockResolvedValue(lost);
+      const q = await landing(inviteTeammateAction(form({ email: "sam@opendoorbakery.co.uk" })));
+      expect(q.get("error")).toBeTruthy();
+      expect(q.get("notice")).toBeNull();
+    }
+    expect(h.invite).not.toHaveBeenCalled();
   });
 });
 
@@ -189,10 +206,11 @@ describe("a new invite", () => {
   it("is written as a placeholder that expires in 48 hours", async () => {
     const before = Date.now();
     await landing(inviteTeammateAction(form({ email: "Sam@OpenDoorBakery.co.uk" })));
-    const row = (h.values.mock.calls[0] as unknown[])[0] as Record<string, unknown>;
+    const call = (h.add.mock.calls[0] as Parameters<typeof import("@/lib/team-store").addInviteWithinSeats>)[0];
+    const row = { email: call.email, ...call.invite };
     expect(row.email).toBe("sam@opendoorbakery.co.uk");
     expect(String(row.clerkUserId)).toMatch(/^INVITE_/);
-    const at = (row.inviteExpiresAt as Date).getTime();
+    const at = row.inviteExpiresAt.getTime();
     expect(at).toBeGreaterThanOrEqual(before + 48 * HOUR);
     expect(at).toBeLessThanOrEqual(Date.now() + 48 * HOUR);
     expect(h.invite).toHaveBeenCalledTimes(1);
@@ -208,7 +226,7 @@ describe("a new invite", () => {
   it("stores only the hash of the link's secret, and the email carries the secret", async () => {
     // The claim needs both the verified address and this secret (28 Nov 2026).
     const q = await landing(inviteTeammateAction(form({ email: "sam@opendoorbakery.co.uk" })));
-    const row = (h.values.mock.calls[0] as unknown[])[0] as Record<string, unknown>;
+    const row = (h.add.mock.calls[0] as Parameters<typeof import("@/lib/team-store").addInviteWithinSeats>)[0].invite;
     const sent = (h.invite.mock.calls[0] as unknown[])[0] as { secret: string };
     expect(sent.secret).toMatch(/^[0-9a-f]{64}$/);
     expect(row.inviteTokenHash).toBe(hashInviteSecret(sent.secret));
@@ -235,7 +253,7 @@ describe("inviting an address already pending here", () => {
     const q = await landing(inviteTeammateAction(form({ email: late.email })));
     expect(q.get("error")).toBeNull();
     expect(h.renew).toHaveBeenCalledWith(late.id, workspace.id);
-    expect(h.insert).not.toHaveBeenCalled();
+    expect(h.add).not.toHaveBeenCalled();
     // With the renewal's new secret: the previous email's link is dead.
     expect(h.invite).toHaveBeenCalledWith(
       expect.objectContaining({ to: late.email, secret: RENEWED_SECRET }),
@@ -295,7 +313,7 @@ describe("invites are rate limited per workspace", () => {
       const q = await landing(inviteTeammateAction(form({ email })));
       expect(q.get("error")).toMatch(/too many invites/i);
     }
-    expect(h.insert).not.toHaveBeenCalled();
+    expect(h.add).not.toHaveBeenCalled();
     expect(h.renew).not.toHaveBeenCalled();
     expect(h.invite).not.toHaveBeenCalled();
     expect(h.record).not.toHaveBeenCalled();

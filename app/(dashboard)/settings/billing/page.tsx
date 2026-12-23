@@ -2,25 +2,40 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { resolveViewer } from "@/lib/viewer";
 import { getWorkspaceEntitlement } from "@/lib/billing-query";
-import { BETA_LIMITS, PLANS, TRIAL_DAYS, formatPrice, planById } from "@/lib/pricing";
+import {
+  BETA_LIMITS,
+  PLANS,
+  TRIAL_DAYS,
+  TRIAL_LIMITS,
+  TRIAL_SEATS,
+  formatPrice,
+  planById,
+} from "@/lib/pricing";
 import { capResets } from "@/lib/newsletter-cap";
 import { newsletterUsage } from "@/lib/newsletter-cap-store";
 import { describeBlock } from "@/lib/trial";
 import { OPERATOR_BILLING_REFUSAL, stripeConfigured } from "@/lib/stripe";
-import { InfoRow, RowGroup, RowLink, SettingsHeader } from "../rows";
-import { ChoosePlanRow, CloseWorkspaceRow, ManageBillingButton } from "./BillingActions";
+import { InfoRow, RowGroup, SettingsHeader } from "../rows";
+import { listTeam } from "../team/queries";
+import { ChoosePlanButton, CloseWorkspaceRow, ManageBillingButton } from "./BillingActions";
+import PlanCards, { type PlanCard } from "./PlanCards";
 
 export const metadata = { title: "Billing · Settings" };
 
+const count = (n: number) => n.toLocaleString("en-GB");
+
 /**
  * Settings → Billing: what the workspace is on, how it pays, and how to
- * leave. Built to the 20 Nov 2026 design (read, then act).
+ * leave. The plans are cards since 23 Dec 2026 (PlanCards.tsx).
  *
  * Every state is derived, never written: the plan from lib/trial.ts
  * entitlement, payments from whether Stripe is configured and whether this
- * workspace has a subscription. The design draws one case — a comped workspace
- * on a deployment with no card payments — and its words are kept for exactly
- * that case; the others say what is true for them.
+ * workspace has a subscription.
+ *
+ * The cards only describe the limits. What holds a workspace to them runs on
+ * the server: seats in lib/team-store.ts, sending in lib/outbound-gate.ts,
+ * newsletters in lib/newsletter-cap-store.ts, imports in
+ * lib/subscriber-import.ts.
  *
  * Cancelling stays one click away for a paying client (Manage opens the Stripe
  * portal): a subscription that can only be cancelled by emailing us is, for a
@@ -36,7 +51,10 @@ export default async function BillingSettingsPage() {
 
   const beta = e.plan === "beta";
   const plan = e.plan === "trial" || e.plan === "beta" ? null : planById(e.plan);
-  const newsletters = beta ? await newsletterUsage(w.id, new Date()) : null;
+  const [newsletters, team] = await Promise.all([
+    beta ? newsletterUsage(w.id, new Date()) : null,
+    listTeam(w.id),
+  ]);
   const stripe = stripeConfigured();
   const paying = !e.comped && plan !== null;
   // On the 'trial' plan while its subscription is paused (lib/trial.ts). It
@@ -54,124 +72,127 @@ export default async function BillingSettingsPage() {
     </Link>
   );
 
-  let planValue: string;
-  let planNote: React.ReactNode;
-  if (e.comped) {
-    planValue = "Free";
-    planNote = (
-      <>Full access to everything, with nothing to pay. If that’s a surprise, {getInTouch} and we’ll explain.</>
-    );
-  } else if (paused) {
-    planValue = "Subscription paused";
-    planNote = null;
-  } else if (unmapped) {
-    planValue = "Subscription needs checking";
-    planNote = null;
+  /*
+    ── THE CARDS ──
+    The first is what an unpaid workspace has now; it is no plan of ours, so
+    PLANS does not hold it (lib/pricing.ts). A workspace on a plan has that
+    plan's own card marked instead.
+  */
+  const people = (allowed: number) => `${team.length} of ${allowed} people`;
+  const cards: PlanCard[] = [];
+  if (holdsSubscription) {
+    cards.push({
+      id: "current",
+      current: true,
+      name: paused ? "Subscription paused" : "Subscription needs checking",
+      price: paused ? "Paused in Stripe" : "Billed by Stripe",
+      limits: [],
+      note: paused
+        ? "Update your card, see invoices or cancel — in Stripe."
+        : "See invoices or cancel — in Stripe.",
+      action: stripe && !viewer.isAdmin ? <ManageBillingButton /> : undefined,
+    });
   } else if (beta) {
-    planValue = "Beta tester";
-    planNote = `Free, with no end date. Up to ${BETA_LIMITS.seats} people and ${BETA_LIMITS.subscribers} subscribers, and each month ${BETA_LIMITS.newslettersPerMonth} newsletters and ${BETA_LIMITS.emails.toLocaleString("en-GB")} emails.`;
-  } else if (plan) {
-    planValue = `${plan.name} — ${formatPrice(plan.price)} a month`;
-    planNote = plan.tagline;
-  } else if (e.daysLeft !== null && e.daysLeft > 0) {
-    planValue = "Free trial";
-    planNote =
-      e.daysLeft === 1
-        ? "Last day of your free trial."
-        : `${e.daysLeft} days left of your ${TRIAL_DAYS}-day free trial.`;
-  } else {
-    planValue = "Free trial — ended";
-    planNote = null;
+    cards.push({
+      id: "current",
+      current: true,
+      name: "Beta tester",
+      price: "Free",
+      limits: [
+        people(BETA_LIMITS.seats),
+        `Up to ${count(BETA_LIMITS.subscribers)} subscribers`,
+        `${newsletters?.used ?? 0} of ${BETA_LIMITS.newslettersPerMonth} newsletters this month`,
+        `${count(BETA_LIMITS.emails)} emails a month`,
+      ],
+      note: `No end date. Newsletters start again on ${capResets(new Date())}.`,
+    });
+  } else if (!plan) {
+    const left = e.daysLeft ?? 0;
+    cards.push({
+      id: "current",
+      current: true,
+      name: left > 0 ? "Free trial" : "Free trial — ended",
+      price: "Free",
+      limits: [
+        people(TRIAL_SEATS),
+        `Up to ${count(TRIAL_LIMITS.subscribers)} subscribers`,
+        `${count(TRIAL_LIMITS.tickets)} conversations`,
+        `${count(TRIAL_LIMITS.emails)} emails a month`,
+      ],
+      note:
+        left > 1
+          ? `${left} days left of your ${TRIAL_DAYS}-day free trial.`
+          : left === 1
+            ? "Last day of your free trial."
+            : undefined,
+    });
+  }
+  const mayChoose = !plan && !holdsSubscription && stripe && !viewer.isAdmin;
+  for (const p of PLANS) {
+    const current = p.id === plan?.id;
+    cards.push({
+      id: p.id,
+      name: p.name,
+      price: current && e.comped ? "Free" : `${formatPrice(p.price)} a month`,
+      current,
+      limits: [
+        current
+          ? people(p.limits.seats)
+          : p.limits.seats === 1
+            ? "1 person"
+            : `Up to ${p.limits.seats} people`,
+        p.limits.subscribers === 0
+          ? "No newsletters"
+          : `Up to ${count(p.limits.subscribers)} subscribers`,
+        `${count(p.limits.emailsPerMonth)} emails a month`,
+      ],
+      note: !current ? undefined : e.comped ? (
+        <>Nothing to pay. If that’s a surprise, {getInTouch} and we’ll explain.</>
+      ) : (
+        "Paid monthly by card. Change plan, update your card, see invoices or cancel — in Stripe."
+      ),
+      action:
+        current && paying && stripe && !viewer.isAdmin ? (
+          <ManageBillingButton />
+        ) : mayChoose ? (
+          <ChoosePlanButton id={p.id} name={p.name} />
+        ) : undefined,
+    });
   }
 
   return (
     <div className="stg-wrap">
       <SettingsHeader title="Billing" sub="What you’re on, and how to pay." />
 
-      <RowGroup title="Your plan">
-        <InfoRow label="Plan" value={planValue} note={planNote} />
-        {newsletters && (
-          <InfoRow
-            label="Newsletters this month"
-            value={`${newsletters.used} of ${newsletters.cap}`}
-            note={`Sent or scheduled. Starts again on ${capResets(new Date())}.`}
-          />
-        )}
+      <section className="stg-biz-group">
+        <h2 className="stg-biz-heading">Your plan</h2>
+        <PlanCards cards={cards} />
+        {/* An operator inside the workspace: the billing routes refuse them
+            (operatorBillingRefusal), so no card has a button that would fail. */}
+        {viewer.isAdmin ? (
+          <p className="stg-biz-note stg-biz-note--quiet">{OPERATOR_BILLING_REFUSAL}</p>
+        ) : !stripe && !e.comped ? (
+          <p className="stg-biz-note stg-biz-note--quiet">
+            We don’t take card payments just now. If you’d like to pay, {getInTouch} and
+            we’ll sort it out with you directly.
+          </p>
+        ) : null}
         {/*
           What is blocked, stated plainly — and describeBlock always goes on to
           say what still works, because somebody reading this is worried about
           their customer mail, and the true answer is that it is unaffected.
         */}
         {e.blockedReason && (
-          <InfoRow
-            label="Right now"
-            value="Newsletter sending is paused"
-            note={describeBlock(e.blockedReason)}
-            warn
-          />
+          <dl className="stg-biz">
+            <InfoRow
+              label="Right now"
+              value="Newsletter sending is paused"
+              note={describeBlock(e.blockedReason)}
+              warn
+            />
+          </dl>
         )}
-
-        {viewer.isAdmin ? (
-          // An operator inside the workspace: the billing routes refuse them
-          // (operatorBillingRefusal), so offer no button that would fail.
-          <InfoRow
-            label="Payments"
-            value={
-              paying
-                ? "Paid monthly by card"
-                : e.comped || (beta && !holdsSubscription)
-                  ? "Nothing to pay"
-                  : holdsSubscription
-                    ? paused
-                      ? "Paused"
-                      : "Plan needs checking"
-                    : "Not paying yet"
-            }
-            note={OPERATOR_BILLING_REFUSAL}
-          />
-        ) : !stripe ? (
-          <InfoRow
-            label="Payments"
-            value="Not set up yet"
-            empty
-            note="We don’t take card payments just now. If you’d like to pay, we’ll sort it out with you directly."
-            action={
-              <RowLink href="/contact" label="Get in touch about paying">
-                Get in touch
-              </RowLink>
-            }
-          />
-        ) : e.comped ? (
-          <InfoRow label="Payments" value="Nothing to pay" />
-        ) : paying ? (
-          <InfoRow
-            label="Payments"
-            value="Paid monthly by card"
-            note="Change plan, update your card, see invoices or cancel — in Stripe."
-            action={<ManageBillingButton />}
-          />
-        ) : holdsSubscription ? (
-          <InfoRow
-            label="Payments"
-            value={paused ? "Paused" : "Plan needs checking"}
-            note={
-              paused
-                ? "Update your card, see invoices or cancel — in Stripe."
-                : "See invoices or cancel — in Stripe."
-            }
-            action={<ManageBillingButton />}
-          />
-        ) : (
-          <ChoosePlanRow
-            plans={PLANS.map((p) => ({
-              id: p.id,
-              name: p.name,
-              price: p.price,
-              tagline: p.tagline,
-            }))}
-          />
-        )}
-      </RowGroup>
+      </section>
 
       {/* The close request refuses operators too; they close from the console. */}
       {!viewer.isAdmin && (

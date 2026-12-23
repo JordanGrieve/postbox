@@ -15,7 +15,6 @@ export default function ImportSubscribersLoading() {
     <div className="pbm-page pb-scroll pbk" role="status" aria-busy="true" aria-label="Loading the import">
       <div className="nw" aria-hidden>
         <header className="nw-head">
-          <div className="stg-button stg-button--secondary pbk-fill">← People</div>
           <div className="nw-head-row">
             <div className="nw-head-text">
               <div className="nw-title pbk-text pbk-words">Import subscribers</div>

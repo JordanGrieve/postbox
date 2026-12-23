@@ -462,9 +462,10 @@ const importScreen = (flow: React.ReactElement) =>
   );
 
 describe("the import screen renders", () => {
-  it("the page: back to People, one h1, the file step, a live region", async () => {
+  it("the page: one h1, the file step, a live region", async () => {
     const html = renderToStaticMarkup(await ImportSubscribersPage());
-    expect(html).toContain('href="/newsletters?tab=people"');
+    // The menu is the way back (Jordan, 23 Dec 2026).
+    expect(html).not.toContain("← People");
     expect(html.match(/<h1/g)).toHaveLength(1);
     expect(html).toContain(">Import subscribers</h1>");
     expect(html).toMatch(/<label[^>]*for="([^"]+)"[^>]*>CSV or ZIP file<\/label><input[^>]*id="\1"[^>]*type="file"/);

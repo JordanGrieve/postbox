@@ -17,7 +17,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 import {
-  ChoosePlanRow,
+  ChoosePlanButton,
   CloseWorkspaceRow,
 } from "../app/(dashboard)/settings/billing/BillingActions";
 
@@ -81,25 +81,14 @@ describe("CloseWorkspaceRow", () => {
   });
 });
 
-describe("ChoosePlanRow", () => {
+describe("ChoosePlanButton", () => {
   it("posts only the plan id and follows Stripe's URL", async () => {
     fetchMock.mockResolvedValueOnce(
       new Response(JSON.stringify({ url: "https://checkout.stripe.com/c/abc" }), { status: 200 }),
     );
-    render(
-      <dl>
-        <ChoosePlanRow
-          plans={[
-            { id: "starter", name: "Starter", price: 12, tagline: "For one inbox" },
-            { id: "growth", name: "Growth", price: 29, tagline: "Adds newsletters" },
-          ]}
-        />
-      </dl>,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Choose a plan to pay by card" }));
-    fireEvent.click(screen.getByRole("radio", { name: /Growth/ }));
+    render(<ChoosePlanButton id="growth" name="Growth" />);
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Continue to payment" }));
+      fireEvent.click(screen.getByRole("button", { name: "Choose Growth" }));
     });
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];

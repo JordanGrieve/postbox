@@ -126,7 +126,6 @@ const SETTINGS: Block[] = [".stg-head xywh", ".stg-title xyh", ".stg-biz xyw", "
 const CARD = (p: "s" | "u"): Block[] => [`.${p}-card xywh`, `.${p}-fine xyh`];
 const IMPORT: Block[] = [
   ".nw-head xywh",
-  ".nw-head > .stg-button xywh",
   ".nw-sub xyh",
   ".psb-imp-step xyw",
   ".psb-imp-step .stg-input xywh",
@@ -235,7 +234,7 @@ const PAIRS: Pair[] = [
     blocks: [...SETTINGS, ".stg-biz-status xywh", ".stg-biz-status .stg-button xywh", ".stg-biz-group:last-child xw"],
   },
   { file: `${DASH}/settings/website`, skeleton: <WebsiteLoading />, at: "/settings/website", page: "dash/website", inside: "settings", blocks: [...SETTINGS, ".stg-biz-group:last-child xw"] },
-  { file: `${DASH}/settings/billing`, skeleton: <BillingLoading />, at: "/settings/billing", page: "dash/billing-paying", inside: "settings", blocks: [...SETTINGS, ".stg-biz-group:last-child xw"] },
+  { file: `${DASH}/settings/billing`, skeleton: <BillingLoading />, at: "/settings/billing", page: "dash/billing-beta", inside: "settings", blocks: [...SETTINGS, ".stg-plans xywh", ".stg-plan xywh", ".stg-biz-group:last-child xw"] },
   {
     file: `${DASH}/settings/team`,
     skeleton: <TeamLoading />,

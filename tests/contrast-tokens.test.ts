@@ -233,6 +233,14 @@ describe("muted text clears AA in every theme", () => {
         ).toBeGreaterThanOrEqual(MIN_CONTRAST);
       }
     });
+
+    // The buttons are filled with flat --accent since 23 Dec 2026, because a
+    // gradient cannot fade. So their ink is held to that token as well.
+    it(`${palette.name} --on-accent clears AA on flat --accent`, () => {
+      const accent = parseHex(token(palette.selector, "--accent"));
+      expect(accent, `${palette.name} --accent did not parse`).not.toBeNull();
+      expect(contrastRatio(onAccent(palette.selector), accent!)).toBeGreaterThanOrEqual(MIN_CONTRAST);
+    });
   }
 
   /*
@@ -603,7 +611,8 @@ describe("muted text clears AA in every theme", () => {
         // --accent-soft and --accent-chip all match too.
         const flatAccentBg = /background(?:-color)?:\s*var\(--accent\)/.test(body);
         if (!flatAccentBg) continue;
-        const whiteInk = /color:\s*(#fff\b|#ffffff\b|white\b|var\(--on-accent\))/i.test(body);
+        // Not var(--on-accent): that pair is measured, per palette, above.
+        const whiteInk = /color:\s*(#fff\b|#ffffff\b|white\b)/i.test(body);
         if (whiteInk) {
           offenders.push(`${file}: ${block.slice(0, 60).replace(/\s+/g, " ").trim()}`);
         }
@@ -612,7 +621,7 @@ describe("muted text clears AA in every theme", () => {
 
     // The canary: a scanner that matched nothing anywhere would pass silently.
     expect(blocksScanned, "no CSS blocks were scanned").toBeGreaterThan(200);
-    expect(offenders, "white ink on flat --accent — use --accent-grad").toEqual([]);
+    expect(offenders, "white ink on flat --accent — use --on-accent").toEqual([]);
   });
 
   /*
