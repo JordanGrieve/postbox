@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { workspaces, type PlanState } from "@/db/schema";
 import { stripeClient } from "@/lib/stripe";
 import { planForPriceId } from "@/lib/stripe";
+import { closeOpenCheckouts, hasEnded } from "@/lib/checkout-session";
 import {
   claimStripeEvent,
   markStripeEventDone,
@@ -213,7 +214,14 @@ async function applyEvent(stripe: Stripe, event: Stripe.Event): Promise<void> {
       // subscription is the source of truth for period end and status, and
       // a session can complete before the subscription is fully settled.
       const sub = await currentSubscription(stripe, subscriptionId);
-      if (sub) await applySubscription(workspaceId, sub);
+      if (!sub) return;
+      await applySubscription(workspaceId, sub);
+      // After the plan is granted, so a failure here cannot hold it back.
+      // Not for one that has since ended: a late retry would close the
+      // checkout of somebody buying again.
+      const customer =
+        typeof session.customer === "string" ? session.customer : session.customer?.id;
+      if (customer && !hasEnded(sub.status)) await closeOpenCheckouts(stripe, customer);
       return;
     }
 
@@ -338,7 +346,7 @@ async function applySubscription(
        tells one from a lapsed trial; the stored status then says whether
        it is paused or on a price we could not map.
   */
-  const ended = sub.status === "canceled" || sub.status === "incomplete_expired";
+  const ended = hasEnded(sub.status);
   const paused = sub.status === "paused";
   const grants = !ended && !paused;
   const item = sub.items.data[0];
@@ -387,7 +395,7 @@ async function applySubscription(
       .set({ stripeSubscriptionId: sub.id, subscriptionStatus: sub.status })
       .where(owns)
       .returning({ id: workspaces.id });
-    if (touched.length === 0) logNotOurs(workspaceId, sub.id);
+    if (touched.length === 0) await reportNotOurs(workspaceId, sub);
     return;
   }
   if (!plan) {
@@ -435,7 +443,7 @@ async function applySubscription(
     .returning({ id: workspaces.id, plan: workspaces.plan });
 
   if (updated.length === 0) {
-    logNotOurs(workspaceId, sub.id);
+    await reportNotOurs(workspaceId, sub);
     return;
   }
 
@@ -447,14 +455,49 @@ async function applySubscription(
   );
 }
 
+/** Statuses under which somebody is being charged, or is being asked to pay. */
+const CHARGING: ReadonlySet<Stripe.Subscription.Status> = new Set([
+  "active",
+  "trialing",
+  "past_due",
+  "unpaid",
+]);
+
 /**
- * Acknowledged, not applied: the workspace is on a different subscription
- * (or no longer exists). 200 all the same, so Stripe does not retry it.
+ * Acknowledged, not applied: the workspace is on a different subscription, or
+ * a comped plan, or no longer exists. 200 all the same, so Stripe does not retry it.
+ *
+ * ── SOMEBODY MAY BE PAYING TWICE (23 Dec 2026) ──
+ * If Stripe is still charging for the one ignored, a person has to cancel and
+ * refund it, and until now only a warning in the log said so.
+ * lib/checkout-session.ts stops Postbox selling a second; this is for one
+ * made any other way, such as by hand in the dashboard. Never cancelled here:
+ * which of the two to keep is a person's call. One Sentry issue per
+ * subscription, ids only.
  */
-function logNotOurs(workspaceId: number, subId: string): void {
+async function reportNotOurs(workspaceId: number, sub: Stripe.Subscription): Promise<void> {
+  const subId = sub.id;
   console.warn(
     "[stripe-webhook] ignored subscription %s: workspace %d is on a different subscription, or gone",
     subId,
     workspaceId,
   );
+  if (!CHARGING.has(sub.status)) return;
+  try {
+    const Sentry = await import("@sentry/nextjs");
+    Sentry.withScope((scope) => {
+      scope.setFingerprint(["stripe-charging-ignored-subscription", subId]);
+      scope.setLevel("error");
+      scope.setTag("alert_kind", "stripe_double_subscription");
+      scope.setTag("workspace_id", String(workspaceId));
+      scope.setContext("stripe", { subscription: subId, status: sub.status });
+      Sentry.captureMessage(
+        `Stripe is charging for subscription ${subId}, but workspace ${workspaceId} is not on it`,
+        "error",
+      );
+    });
+  } catch (err) {
+    // The event is dealt with whether or not anybody was told.
+    console.error("[stripe-webhook] could not raise the second-subscription alert:", err);
+  }
 }

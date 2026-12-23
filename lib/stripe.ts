@@ -84,19 +84,6 @@ export function planForPriceId(priceId: string): PlanId | null {
 }
 
 /**
- * Why a workspace must not open a NEW checkout, or null if it may.
- *
- * Checkout always creates a new subscription. For a workspace that already has
- * one, that is a second, concurrent subscription: billed for both plans, and
- * cancelling either in the portal sends a `deleted` event that drops the
- * workspace to trial while the other is still being paid for. A paying client
- * changes plan in the Stripe portal instead, which updates the one they have.
- *
- * `stripeSubscriptionId` is the signal because the webhook clears it the
- * moment a subscription ends (app/api/webhooks/stripe/route.ts), so non-null
- * means a subscription that has not ended.
- */
-/**
  * Postbox operators never touch a client's billing (Jordan's call, 21 Nov
  * 2026). An operator inside a workspace is impersonating, and a checkout
  * started there created the client's Stripe customer with the OPERATOR's
@@ -113,6 +100,21 @@ export function operatorBillingRefusal(viewer: { isAdmin: boolean }): string | n
   return viewer.isAdmin ? OPERATOR_BILLING_REFUSAL : null;
 }
 
+/**
+ * Why a workspace must not open a NEW checkout, or null if it may.
+ *
+ * Checkout always creates a new subscription. For a workspace that already has
+ * one, that is a second, concurrent subscription: billed for both plans, and
+ * cancelling either in the portal sends a `deleted` event that drops the
+ * workspace to trial while the other is still being paid for. A paying client
+ * changes plan in the Stripe portal instead, which updates the one they have.
+ *
+ * `stripeSubscriptionId` is the signal because the webhook clears it the
+ * moment a subscription ends (app/api/webhooks/stripe/route.ts), so non-null
+ * means a subscription that has not ended. Null does NOT mean there is none:
+ * the webhook lands seconds after the payment. lib/checkout-session.ts asks
+ * Stripe for that.
+ */
 export function checkoutRefusal(ws: {
   stripeSubscriptionId: string | null;
 }): string | null {

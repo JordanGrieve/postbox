@@ -14,15 +14,37 @@ import {
 import { capResets } from "@/lib/newsletter-cap";
 import { newsletterUsage } from "@/lib/newsletter-cap-store";
 import { describeBlock } from "@/lib/trial";
-import { OPERATOR_BILLING_REFUSAL, stripeConfigured } from "@/lib/stripe";
+import { liveSubscription } from "@/lib/checkout-session";
+import { OPERATOR_BILLING_REFUSAL, stripeClient, stripeConfigured } from "@/lib/stripe";
 import { InfoRow, RowGroup, SettingsHeader } from "../rows";
 import { listTeam } from "../team/queries";
-import { ChoosePlanButton, CloseWorkspaceRow, ManageBillingButton } from "./BillingActions";
+import {
+  CheckAgainButton,
+  ChoosePlanButton,
+  CloseWorkspaceRow,
+  ManageBillingButton,
+} from "./BillingActions";
 import PlanCards, { type PlanCard } from "./PlanCards";
 
 export const metadata = { title: "Billing · Settings" };
 
 const count = (n: number) => n.toLocaleString("en-GB");
+
+/**
+ * Does Stripe have a subscription we have not been told about? If it cannot
+ * say, the plans are offered as usual: checkout asks again, and opens nothing
+ * without an answer (lib/checkout-session.ts).
+ */
+async function paidAtStripe(customer: string): Promise<boolean> {
+  const stripe = stripeClient();
+  if (!stripe) return false;
+  try {
+    return (await liveSubscription(stripe, customer)) !== null;
+  } catch (err) {
+    console.error("[billing] could not ask Stripe for a subscription:", err);
+    return false;
+  }
+}
 
 /**
  * Settings → Billing: what the workspace is on, how it pays, and how to
@@ -127,7 +149,19 @@ export default async function BillingSettingsPage() {
             : undefined,
     });
   }
-  const mayChoose = !plan && !holdsSubscription && stripe && !viewer.isAdmin;
+  const mayBuy = !plan && !holdsSubscription && stripe && !viewer.isAdmin;
+  /*
+    ── PAID, BEFORE THE WEBHOOK (23 Dec 2026) ──
+    Stripe sends them back here seconds before it tells us, so this page still
+    showed the trial and three Choose buttons: it looked as if the payment had
+    failed, and invited a second one. Stripe is asked, rather than the
+    ?checkout=done it returns with being believed: that stays in a bookmark
+    after the subscription has ended. Only a workspace that has started a
+    checkout has a customer, so nobody else waits for this.
+  */
+  const updating =
+    mayBuy && w.stripeCustomerId ? await paidAtStripe(w.stripeCustomerId) : false;
+  const mayChoose = mayBuy && !updating;
   for (const p of PLANS) {
     const current = p.id === plan?.id;
     cards.push({
@@ -166,6 +200,15 @@ export default async function BillingSettingsPage() {
 
       <section className="stg-biz-group">
         <h2 className="stg-biz-heading">Your plan</h2>
+        {updating && (
+          <div className="stg-plan-updating">
+            <p>
+              Stripe has your subscription, and your plan here is updating. It can
+              take a minute. If it hasn’t changed in ten, {getInTouch}.
+            </p>
+            <CheckAgainButton />
+          </div>
+        )}
         <PlanCards cards={cards} />
         {/* An operator inside the workspace: the billing routes refuse them
             (operatorBillingRefusal), so no card has a button that would fail. */}
@@ -182,7 +225,7 @@ export default async function BillingSettingsPage() {
           say what still works, because somebody reading this is worried about
           their customer mail, and the true answer is that it is unaffected.
         */}
-        {e.blockedReason && (
+        {e.blockedReason && !updating && (
           <dl className="stg-biz">
             <InfoRow
               label="Right now"

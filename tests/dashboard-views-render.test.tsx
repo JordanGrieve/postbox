@@ -35,6 +35,7 @@ const h = vi.hoisted(() => ({
   listTeam: vi.fn(),
   getWorkspaceEntitlement: vi.fn(),
   stripeConfigured: vi.fn(),
+  listSubscriptions: vi.fn(),
   newsletterUsage: vi.fn(),
   getSubscriberDetail: vi.fn(),
   listImpersonationSessionsForWorkspace: vi.fn(),
@@ -54,6 +55,7 @@ const WORKSPACE = {
   id: 3,
   name: "Open Door Bakery",
   accent: "light",
+  stripeCustomerId: null as string | null,
   // The fields /settings reads, in the state of a new workspace: none of the
   // optional business details filled in, which is the one with the warning.
   legalName: null,
@@ -149,6 +151,7 @@ vi.mock("@/lib/newsletter-cap-store", () => ({
 vi.mock("@/lib/stripe", async () => ({
   ...(await vi.importActual<typeof import("@/lib/stripe")>("@/lib/stripe")),
   stripeConfigured: h.stripeConfigured,
+  stripeClient: () => ({ subscriptions: { list: h.listSubscriptions } }),
 }));
 
 vi.mock("../app/(dashboard)/subscribers/queries", async () => ({
@@ -737,6 +740,47 @@ describe("the signed-in screens that had no harness", () => {
     expect(html).toContain("2 of 4 newsletters this month");
     for (const name of ["Starter", "Growth", "Business"]) expect(html).toContain(`Choose ${name}`);
     expect(html).not.toMatch(/trial|days left/i);
+  });
+
+  it("/settings/billing — paid, before Stripe has told us (23 Dec 2026)", async () => {
+    // It showed the trial and three Choose buttons, as if nothing had been
+    // paid, and pressing one again charged a second subscription.
+    h.stripeConfigured.mockReturnValue(true);
+    h.listTeam.mockResolvedValue(billingTeam);
+    // Ended, the state that also says "choose a plan" under the cards.
+    h.getWorkspaceEntitlement.mockResolvedValue({
+      plan: "trial",
+      onTrial: false,
+      comped: false,
+      mayReceive: true,
+      maySendCampaigns: false,
+      daysLeft: 0,
+      blockedReason: "trial_expired",
+    } satisfies Entitlement);
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    WORKSPACE.stripeCustomerId = "cus_1";
+    try {
+      h.listSubscriptions.mockResolvedValue({ data: [{ id: "sub_1", status: "active" }] });
+      const html = record("billing-updating", renderToStaticMarkup(await BillingPage()));
+      expect(h.listSubscriptions).toHaveBeenCalledWith(expect.objectContaining({ customer: "cus_1" }));
+      expect(html).toContain("your plan here is updating");
+      expect(html).toContain("Check again");
+      expect(html).not.toMatch(/choose /i);
+
+      // Started a checkout and left, or cancelled long ago: free to buy.
+      for (const data of [[], [{ id: "sub_1", status: "canceled" }]]) {
+        h.listSubscriptions.mockResolvedValue({ data });
+        expect(renderToStaticMarkup(await BillingPage())).toContain("Choose Growth");
+      }
+
+      // Stripe cannot say: the page still loads, and checkout asks again.
+      h.listSubscriptions.mockRejectedValue(new Error("down"));
+      expect(renderToStaticMarkup(await BillingPage())).toContain("Choose Growth");
+      expect(logged).toHaveBeenCalledTimes(1);
+    } finally {
+      WORKSPACE.stripeCustomerId = null;
+      logged.mockRestore();
+    }
   });
 
   it("/settings/billing — Starter's one seat is a person, not people", async () => {
