@@ -373,6 +373,11 @@ describe("the signed-in screens that had no harness", () => {
     expect(html.match(/<h1[\s>]/g)?.length ?? 0).toBe(1);
   });
 
+  const billingTeam = [
+    { id: 1, email: "emma@opendoorbakery.co.uk", pending: false, expired: false, role: "owner" },
+    { id: 2, email: "sam@opendoorbakery.co.uk", pending: true, expired: false, role: "member" },
+  ] satisfies TeamMember[];
+
   it("/settings/billing — on a trial, with Stripe not configured", async () => {
     /*
       The state production is actually in. Stripe has no keys set, so checkout
@@ -390,10 +395,15 @@ describe("the signed-in screens that had no harness", () => {
       daysLeft: 6,
       blockedReason: null,
     } satisfies Entitlement);
+    h.listTeam.mockResolvedValue(billingTeam);
     const html = record("billing", renderToStaticMarkup(await BillingPage()));
-    // 563 chars since 9 Sep 2026, when the two explanatory paragraphs came
-    // off the page. The bar is "rendered a page", not "rendered the prose".
-    expect(html.length).toBeGreaterThan(400);
+    // The trial, and the three plans it could move to.
+    expect(html.match(/class="stg-plan"/g)).toHaveLength(4);
+    expect(html).toContain("6 days left of your 30-day free trial.");
+    expect(html).toContain("2 of 3 people");
+    // Nothing to press while there is no checkout; a way to ask instead.
+    expect(html).not.toContain("Choose Growth");
+    expect(html).toContain('href="/contact"');
   });
 
   it("/settings/forms", async () => {
@@ -688,7 +698,7 @@ describe("the signed-in screens that had no harness", () => {
   it("/settings/billing — comped, no card payments: the state the design draws", async () => {
     h.stripeConfigured.mockReturnValue(false);
     h.getWorkspaceEntitlement.mockResolvedValue({
-      plan: "trial",
+      plan: "business",
       onTrial: false,
       comped: true,
       mayReceive: true,
@@ -696,9 +706,12 @@ describe("the signed-in screens that had no harness", () => {
       daysLeft: null,
       blockedReason: null,
     } satisfies Entitlement);
+    h.listTeam.mockResolvedValue(billingTeam);
     const html = record("billing-comped", renderToStaticMarkup(await BillingPage()));
+    // On a plan already, so the three plans and no trial or beta card.
+    expect(html.match(/class="stg-plan"/g)).toHaveLength(3);
     expect(html).toContain(">Free<");
-    expect(html).toContain("Not set up yet");
+    expect(html).toContain("Nothing to pay");
     expect(html).toContain('href="/contact"');
     expect(html).toContain("Close workspace");
   });
@@ -715,11 +728,30 @@ describe("the signed-in screens that had no harness", () => {
       daysLeft: null,
       blockedReason: null,
     } satisfies Entitlement);
+    h.listTeam.mockResolvedValue(billingTeam);
     const html = record("billing-beta", renderToStaticMarkup(await BillingPage()));
+    expect(html.match(/class="stg-plan"/g)).toHaveLength(4);
+    expect(html.match(/Your plan<.span>/g)).toHaveLength(1);
     expect(html).toContain("Beta tester");
-    expect(html).toContain("2 of 4");
-    expect(html).toContain("Choose a plan");
+    expect(html).toContain("2 of 5 people");
+    expect(html).toContain("2 of 4 newsletters this month");
+    for (const name of ["Starter", "Growth", "Business"]) expect(html).toContain(`Choose ${name}`);
     expect(html).not.toMatch(/trial|days left/i);
+  });
+
+  it("/settings/billing — Starter's one seat is a person, not people", async () => {
+    h.stripeConfigured.mockReturnValue(true);
+    h.getWorkspaceEntitlement.mockResolvedValue({
+      plan: "starter",
+      onTrial: false,
+      comped: false,
+      mayReceive: true,
+      maySendCampaigns: false,
+      daysLeft: null,
+      blockedReason: "plan_excludes_newsletters",
+    } satisfies Entitlement);
+    h.listTeam.mockResolvedValue(billingTeam.slice(0, 1));
+    expect(renderToStaticMarkup(await BillingPage())).toContain("1 of 1 person<");
   });
 
   it("/settings/billing — paying by card, Stripe configured", async () => {
@@ -733,7 +765,10 @@ describe("the signed-in screens that had no harness", () => {
       daysLeft: null,
       blockedReason: null,
     } satisfies Entitlement);
+    h.listTeam.mockResolvedValue(billingTeam);
     const html = record("billing-paying", renderToStaticMarkup(await BillingPage()));
+    // Changing plan is Stripe's portal: a second checkout would charge twice.
+    expect(html).not.toContain("Choose ");
     expect(html).toContain("Paid monthly by card");
     expect(html).toContain("Manage");
   });
@@ -751,10 +786,11 @@ describe("the signed-in screens that had no harness", () => {
       daysLeft: null,
       blockedReason: "subscription_paused",
     } satisfies Entitlement);
+    h.listTeam.mockResolvedValue(billingTeam);
     const html = record("billing-paused", renderToStaticMarkup(await BillingPage()));
     expect(html).toContain("Subscription paused");
     expect(html).toContain("Manage billing in Stripe");
-    expect(html).not.toContain("Choose a plan");
+    expect(html).not.toContain("Choose ");
     expect(html).not.toMatch(/Free trial/);
   });
 
@@ -769,10 +805,11 @@ describe("the signed-in screens that had no harness", () => {
       daysLeft: null,
       blockedReason: "subscription_unmapped",
     } satisfies Entitlement);
+    h.listTeam.mockResolvedValue(billingTeam);
     const html = record("billing-unmapped", renderToStaticMarkup(await BillingPage()));
     expect(html).toContain("Subscription needs checking");
     expect(html).toContain("Manage billing in Stripe");
-    expect(html).not.toContain("Choose a plan");
+    expect(html).not.toContain("Choose ");
     expect(html).not.toMatch(/Subscription paused/);
   });
 

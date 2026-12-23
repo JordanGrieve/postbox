@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { resolveViewer } from "@/lib/viewer";
 import BusinessDetails from "./BusinessDetails";
+import { SettingsHeader } from "./rows";
 
 export const metadata = { title: "Your business · Settings" };
 
@@ -33,14 +34,10 @@ export default async function YourBusinessPage() {
 
   return (
     <div className="stg-wrap">
-      <header className="stg-head">
-        <p className="stg-eyebrow">Settings</p>
-        <h1 className="stg-title">Your business</h1>
-        <p className="stg-sub">
-          How you appear in replies and newsletters. Change anything you
-          like — it saves as you go.
-        </p>
-      </header>
+      <SettingsHeader
+        title="Your business"
+        sub="How you appear in replies and newsletters. Change anything you like — it saves as you go."
+      />
 
       <BusinessDetails
         name={w.name}

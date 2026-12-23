@@ -31,7 +31,9 @@ export default function OverviewTabs({
 
   return (
     <>
-      <nav className="pbm-tabs nl-ov-tabs" aria-label="Newsletter">
+      <nav className="pbm-tabs pbm-tabs--slide nl-ov-tabs" aria-label="Newsletter" data-view={shown}>
+        {/* The raised part, drawn once and moved, so a switch slides. */}
+        <span className="pbm-tab-thumb" aria-hidden />
         {tabs.map((t) => (
           <Link
             prefetch={false}

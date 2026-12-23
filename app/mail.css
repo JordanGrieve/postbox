@@ -595,10 +595,10 @@
 /*
   ── THE SLIDING THUMB (14 Dec 2026) ──
   The inbox's tabs draw the raised part once, as .pbm-tab-thumb, and move it,
-  so a switch slides instead of blinking. Newsletters uses the same tabs
-  without a thumb, so this is a modifier and plain .pbm-tab[data-on] keeps its
-  own ground. Each column is 50% less one padding and half the gap, so the
-  second one starts one thumb width plus the gap to the right.
+  so a switch slides instead of blinking. Newsletters' tabs do too, since
+  23 Dec 2026. A modifier, so plain .pbm-tab[data-on] keeps its own ground.
+  Each column is 50% less one padding and half the gap, so the second one
+  starts one thumb width plus the gap to the right.
 
   data-from is set only on a list that mounted part-way through a slide the
   previous list started (components/mail/held-list.ts). It plays the same
@@ -628,6 +628,7 @@
   box-shadow: var(--elev-inset);
   transition: transform var(--dur-base) ease;
 }
+.pbm-tabs--slide[data-view="people"] .pbm-tab-thumb,
 .pbm-tabs--slide[data-view="closed"] .pbm-tab-thumb {
   transform: translateX(calc(100% + var(--space-4)));
 }

@@ -46,6 +46,7 @@ export default function SettingsRowsSkeleton({
   sub,
   groups,
   status,
+  children,
 }: {
   label: string;
   title: string;
@@ -53,11 +54,12 @@ export default function SettingsRowsSkeleton({
   groups: readonly SkeletonGroup[];
   /** Auto-reply's on/off card, which sits above the first group. */
   status?: { title: string; sub: string; action: string };
+  /** Drawn above the groups: Billing's plan cards. */
+  children?: React.ReactNode;
 }) {
   return (
     <div className="stg-wrap pbk" role="status" aria-busy="true" aria-label={label}>
       <header className="stg-head" aria-hidden>
-        <div className="stg-eyebrow pbk-text pbk-words">Settings</div>
         <div className="stg-title pbk-text pbk-words">{title}</div>
         <div className="stg-sub pbk-text pbk-words">{sub}</div>
       </header>
@@ -72,6 +74,8 @@ export default function SettingsRowsSkeleton({
           <span className="stg-button pbk-fill">{status.action}</span>
         </div>
       )}
+
+      {children}
 
       {groups.map((g, gi) => {
         const list = (

@@ -174,6 +174,8 @@ describe("the tab slide", () => {
   it("the stylesheet moves the thumb for Done and animates both carried slides", () => {
     const css = readFileSync(join(process.cwd(), "app/mail.css"), "utf8");
     expect(css).toMatch(/\.pbm-tabs--slide\[data-view="closed"\] \.pbm-tab-thumb \{\s*transform: translateX/);
+    // The Newsletters tabs' second position (OverviewTabs.tsx).
+    expect(css).toContain('.pbm-tabs--slide[data-view="people"] .pbm-tab-thumb,');
     expect(css).toContain('[data-from="inbox"][data-view="closed"] .pbm-tab-thumb');
     expect(css).toContain('[data-from="closed"][data-view="inbox"] .pbm-tab-thumb');
     expect(css).toMatch(/@keyframes pbm-thumb-to-done/);

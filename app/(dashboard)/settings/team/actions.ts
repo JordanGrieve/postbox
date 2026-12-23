@@ -13,7 +13,8 @@ import { INVITE_TTL_HOURS } from "@/lib/invite-expiry";
 import { sendInviteEmail } from "@/lib/email";
 import { checkOutbound } from "@/lib/outbound-gate-store";
 import { EMAIL_FROM_ADDRESS } from "@/lib/config";
-import { checkInvite, checkRevoke } from "@/lib/team";
+import { checkInvite, checkRevoke, seatLimit } from "@/lib/team";
+import { addInviteWithinSeats } from "@/lib/team-store";
 import { getWorkspaceEntitlement } from "@/lib/billing-query";
 import { seatsForPlan } from "@/lib/pricing";
 import { rateLimitDurable } from "@/lib/rate-limit-store";
@@ -167,11 +168,18 @@ async function inviteAddress(
   let secret: string;
   if (check.renew === undefined) {
     const invite = freshInvite();
-    await db.insert(agents).values({
+    // Counted again inside the insert: two invites sent together could both
+    // pass the check above and both take the last seat (lib/team-store.ts).
+    const added = await addInviteWithinSeats({
       workspaceId: workspace.id,
       email: check.email,
-      ...invite.row,
+      limit: seatLimit(seats.allowed),
+      invite: invite.row,
     });
+    if (added === "full") {
+      back("Somebody else was invited at the same moment, and your team is now full. Remove somebody first.");
+    }
+    if (added === "busy") back("That invite wasn’t added. Try again.");
     secret = invite.secret;
   } else {
     const renewed = await renewInvite(check.renew, workspace.id);
