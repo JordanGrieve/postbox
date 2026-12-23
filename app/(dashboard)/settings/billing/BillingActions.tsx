@@ -20,8 +20,39 @@ function go(url: string) {
   window.location.assign(url);
 }
 
-/** The plan last pressed, across the cards: a slower earlier answer loses. */
+/** The plan last pressed, across the cards. The others never open. */
 let lastChosen = "";
+
+/**
+ * One checkout request at a time, across the cards (23 Dec 2026). Opening a
+ * checkout expires the workspace's others (lib/checkout-session.ts), so with
+ * two in flight the one we followed could be the one that had just been
+ * closed. A press waits its turn, and drops out if another plan was pressed
+ * while it waited.
+ */
+let turn: Promise<unknown> = Promise.resolve();
+
+/** How long to wait for Stripe's page before the buttons work again. */
+const LEAVING_MS = 15_000;
+
+/**
+ * On the way to Stripe. The page stays pressable until Stripe's loads, and
+ * another press would expire the checkout being opened. Over when the page is
+ * shown again (Back), or when Stripe never came.
+ */
+function leaving(): Promise<void> {
+  return new Promise((resolve) => {
+    const over = () => {
+      window.removeEventListener("pageshow", over);
+      clearTimeout(timer);
+      // Whatever was pressed meanwhile is dropped, not opened on return.
+      lastChosen = "";
+      resolve();
+    };
+    const timer = setTimeout(over, LEAVING_MS);
+    window.addEventListener("pageshow", over);
+  });
+}
 
 /**
  * Why Stripe did not open. It takes focus, as every refused submit does
@@ -49,25 +80,52 @@ export function ChoosePlanButton({ id, name }: { id: string; name: string }) {
     method: "POST",
     refresh: false,
   });
+  const [waiting, setWaiting] = useState(false);
+  const opening = waiting || saving;
+
+  /** This plan's turn: open it, unless another was pressed meanwhile. */
+  async function open() {
+    if (lastChosen !== id) return;
+    const result = await save({ plan: id });
+    if (!result?.url || lastChosen !== id) return;
+    go(result.url);
+    await leaving();
+  }
+
   return (
     <>
       <Button
         variant="secondary"
         wide
-        aria-disabled={saving || undefined}
+        aria-disabled={opening || undefined}
         onClick={async () => {
           // Before the guard: pressing a plan again while it is opening
           // makes it the last one pressed.
           lastChosen = id;
-          if (saving) return;
-          const result = await save({ plan: id });
-          if (result?.url && lastChosen === id) go(result.url);
+          if (opening) return;
+          setWaiting(true);
+          turn = turn.then(open);
+          await turn;
+          setWaiting(false);
         }}
       >
-        {saving ? "Opening…" : `Choose ${name}`}
+        {opening ? "Opening…" : `Choose ${name}`}
       </Button>
       <OpenError error={error} />
     </>
+  );
+}
+
+/**
+ * Paid, but Stripe has not told us yet: load the page again to see
+ * whether the plan has changed. A whole load, not router.refresh(), so a
+ * screen reader hears the page again whatever the answer is.
+ */
+export function CheckAgainButton() {
+  return (
+    <Button variant="secondary" onClick={() => window.location.reload()}>
+      Check again
+    </Button>
   );
 }
 
