@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ButtonLink } from "@/components/Button";
 import MarketingNav from "@/components/marketing/MarketingNav";
+import ScrollReveal from "@/components/marketing/ScrollReveal";
 import MarketingFooter from "@/components/marketing/MarketingFooter";
 import JsonLd from "@/components/marketing/JsonLd";
 import { GUIDES, type Guide } from "@/lib/guides";
@@ -145,6 +146,7 @@ export default function GuidePage({ guide }: { guide: Guide }) {
       </main>
 
       <MarketingFooter />
+      <ScrollReveal />
       <JsonLd data={faqJsonLd(guide.faq)} />
     </div>
   );

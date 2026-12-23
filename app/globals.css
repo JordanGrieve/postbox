@@ -810,7 +810,9 @@
   --dur-base: 220ms; /* sheet, drawer */
   --dur-slow: 320ms; /* a section opening */
   --dur-slower: 360ms; /* the contact rail */
+  --dur-reveal: 640ms; /* a block arriving on a public page */
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-arrive: cubic-bezier(0.16, 1, 0.3, 1); /* fast, then a long settle */
 
   /* What dims the page under something. */
   --scrim-drawer: rgba(38, 34, 29, 0.42);

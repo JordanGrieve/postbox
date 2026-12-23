@@ -79,6 +79,10 @@ Then repeat with `?theme=dark`, and with `agent-browser set viewport 1280 900`.
 
 - **A skeleton passes every check.** Make sure the page had text and controls
   (`__ready()` says what it waited for). "Could not measure" is not "clean".
+- **On a live public page, scroll to the end before probing**, or emulate
+  reduced motion. Blocks below the window wait at opacity 0
+  (`ScrollReveal.tsx`), and `__contrast` skips text that faint. The harness
+  pages run no script, so nothing waits there.
 - **Known exemptions, which are not failures:**
   - a disabled control (contrast `exempt`);
   - an inline link in a sentence (`__targets` reports it as `inline`);
