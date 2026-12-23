@@ -22,6 +22,10 @@ const h = vi.hoisted(() => {
   return {
     claimed,
     retrieve: vi.fn(),
+    captureMessage: vi.fn(),
+    listCheckouts: vi.fn(),
+    expireCheckout: vi.fn(),
+    fingerprint: vi.fn(),
     constructEvent: vi.fn((raw: string) => JSON.parse(raw)),
     set: vi.fn(),
     returning: vi.fn(),
@@ -41,10 +45,16 @@ const h = vi.hoisted(() => {
 });
 
 vi.mock("server-only", () => ({}));
+vi.mock("@sentry/nextjs", () => ({
+  withScope: (run: (scope: unknown) => void) =>
+    run({ setFingerprint: h.fingerprint, setLevel: () => {}, setTag: () => {}, setContext: () => {} }),
+  captureMessage: h.captureMessage,
+}));
 vi.mock("@/lib/stripe", () => ({
   stripeClient: () => ({
     webhooks: { constructEvent: h.constructEvent },
     subscriptions: { retrieve: h.retrieve },
+    checkout: { sessions: { list: h.listCheckouts, expire: h.expireCheckout } },
   }),
   planForPriceId: (id: string) => (id === "price_growth" ? "growth" : null),
 }));
@@ -125,6 +135,7 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   h.retrieve.mockResolvedValue(subscription("active"));
   h.returning.mockResolvedValue([{ id: 3 }]);
+  h.listCheckouts.mockResolvedValue({ data: [] });
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -305,6 +316,70 @@ describe("a paused subscription (5 Dec 2026)", () => {
       subscriptionStatus: "active",
     });
     expect(h.set).not.toHaveBeenCalledWith(expect.objectContaining({ plan: "growth" }));
+  });
+});
+
+describe("a paid checkout closes the customer's others (23 Dec 2026)", () => {
+  // Two tabs opened before one-at-a-time existed could both still be paid.
+  const completed = {
+    id: "evt_paid",
+    type: "checkout.session.completed",
+    data: { object: { client_reference_id: "3", subscription: "sub_1", customer: "cus_1" } },
+  };
+  beforeEach(() => h.listCheckouts.mockResolvedValue({ data: [{ id: "cs_other", mode: "subscription" }] }));
+
+  it("after the plan is granted", async () => {
+    expect((await POST(delivery(completed))).status).toBe(200);
+    expect(h.listCheckouts).toHaveBeenCalledWith(expect.objectContaining({ customer: "cus_1", status: "open" }));
+    expect(h.expireCheckout).toHaveBeenCalledWith("cs_other");
+    expect(h.set.mock.invocationCallOrder[0]).toBeLessThan(h.expireCheckout.mock.invocationCallOrder[0]);
+  });
+
+  it("but not on a late retry, once that subscription has ended", async () => {
+    // They may be buying again, and this would close it under them.
+    h.retrieve.mockResolvedValue(subscription("canceled"));
+    await POST(delivery(completed));
+    expect(h.expireCheckout).not.toHaveBeenCalled();
+  });
+});
+
+describe("a subscription the workspace is not on (23 Dec 2026)", () => {
+  // Nothing was written: the workspace holds a different one. If Stripe is
+  // still charging for it, somebody is paying twice, and only a warning in
+  // the log said so.
+  beforeEach(() => h.returning.mockResolvedValue([]));
+
+  for (const status of ["active", "trialing", "past_due", "unpaid"] satisfies Stripe.Subscription.Status[]) {
+    it(`raises an alert while it is ${status}`, async () => {
+      h.retrieve.mockResolvedValue(subscription(status, "sub_2"));
+      const res = await POST(delivery(updated("evt_second", status)));
+      expect(res.status, "Stripe must not retry it").toBe(200);
+      expect(h.captureMessage).toHaveBeenCalledTimes(1);
+      expect(h.captureMessage.mock.calls[0][0]).toMatch(/sub_2.*workspace 3/);
+      // One issue per subscription, however many events it sends.
+      expect(h.fingerprint).toHaveBeenCalledWith(["stripe-charging-ignored-subscription", "sub_2"]);
+    });
+  }
+
+  it("raises it for a price we cannot map too", async () => {
+    h.retrieve.mockResolvedValue(subscription("active", "sub_2", "price_unknown"));
+    await POST(delivery(updated("evt_second_unknown", "active")));
+    expect(h.captureMessage).toHaveBeenCalledTimes(1);
+  });
+
+  for (const status of ["canceled", "incomplete_expired", "paused", "incomplete"] satisfies Stripe.Subscription.Status[]) {
+    it(`says nothing when it is ${status}: nobody is being charged`, async () => {
+      h.retrieve.mockResolvedValue(subscription(status, "sub_2"));
+      await POST(delivery(updated("evt_second", status)));
+      expect(h.set).toHaveBeenCalled();
+      expect(h.captureMessage).not.toHaveBeenCalled();
+    });
+  }
+
+  it("says nothing about the workspace's own subscription", async () => {
+    h.returning.mockResolvedValue([{ id: 3 }]);
+    await POST(delivery(updated("evt_own", "active")));
+    expect(h.captureMessage).not.toHaveBeenCalled();
   });
 });
 

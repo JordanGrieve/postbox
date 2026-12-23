@@ -70,7 +70,7 @@ describe("app/api/billing/checkout/route.ts", () => {
 
   it("asks checkoutRefusal before it creates a Stripe session", () => {
     const refusalAt = src.indexOf("checkoutRefusal(ws)");
-    const sessionAt = src.indexOf("checkout.sessions.create");
+    const sessionAt = src.indexOf("await openOnlyCheckout(");
     expect(refusalAt, "the route consults checkoutRefusal").toBeGreaterThan(-1);
     expect(sessionAt).toBeGreaterThan(-1);
     expect(refusalAt).toBeLessThan(sessionAt);
