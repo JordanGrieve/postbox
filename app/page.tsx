@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ButtonLink } from "@/components/Button";
 import MarketingNav from "@/components/marketing/MarketingNav";
+import ScrollReveal from "@/components/marketing/ScrollReveal";
 import MarketingFooter from "@/components/marketing/MarketingFooter";
 import JsonLd from "@/components/marketing/JsonLd";
 import ProductShot from "@/components/marketing/ProductShot";
@@ -317,6 +318,7 @@ export default function LandingPage() {
       </main>
 
       <MarketingFooter />
+      <ScrollReveal />
       <JsonLd data={organizationJsonLd()} />
       <JsonLd data={websiteJsonLd()} />
       <JsonLd data={softwareJsonLd()} />

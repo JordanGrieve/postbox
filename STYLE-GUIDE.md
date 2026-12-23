@@ -364,6 +364,17 @@ Transitions `--dur-fast` (160ms) ease; sheet and drawer `--dur-base` (220ms). Do
 `globals.css` covers every animation and transition, and
 `tests/reduced-motion.test.ts` pins that it is last.
 
+**On the public pages, blocks rise into place as they are scrolled to**
+(23 Dec 2026). A new section made of `.home-section` and the usual grids gets
+it from `<ScrollReveal />` (`components/marketing/ScrollReveal.tsx`) with
+nothing to add; a new kind of grid goes in its `GROUPS`. The arrival plays
+through once started, because a fade tied to the scroll position leaves text
+under 7:1 wherever somebody stops. Only movement may follow the scroll
+(`animation-timeline`), and only inside
+`@media (prefers-reduced-motion: no-preference)`: the blanket rule shortens
+durations, and those animations have none. Not on the contact form, the legal
+pages or any signed-in screen.
+
 ## 6. Adding a page
 
 1. Every route that waits gets a `loading.tsx` skeleton
