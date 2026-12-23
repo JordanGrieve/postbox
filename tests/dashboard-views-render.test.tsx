@@ -762,7 +762,7 @@ describe("the signed-in screens that had no harness", () => {
     try {
       h.listSubscriptions.mockResolvedValue({ data: [{ id: "sub_1", status: "active" }] });
       const html = record("billing-updating", renderToStaticMarkup(await BillingPage()));
-      // Three seconds at most: a Stripe that hangs must not hang the page.
+      // A short wait: a Stripe that hangs must not hang the page.
       expect(h.listSubscriptions).toHaveBeenCalledWith(expect.objectContaining({ customer: "cus_1" }), {
         timeout: 3_000,
         maxNetworkRetries: 0,

@@ -39,7 +39,8 @@ async function paidAtStripe(customer: string): Promise<boolean> {
   const stripe = stripeClient();
   if (!stripe) return false;
   try {
-    // Three seconds, once: the page waits for this.
+    // Short, because the page waits for this: three seconds of silence, and
+    // no retry but the SDK's own one for a dropped connection.
     const live = await liveSubscription(stripe, customer, {
       timeout: 3_000,
       maxNetworkRetries: 0,

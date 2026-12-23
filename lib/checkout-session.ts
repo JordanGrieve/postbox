@@ -16,12 +16,14 @@ import type Stripe from "stripe";
  *
  *  1. Create this checkout. Nobody can pay it yet: its URL is not handed over
  *     until every step below has passed.
- *  2. Expire every other open one. Two requests at once each see the other's,
- *     so both agree which is newest and only that one survives. An older one
+ *  2. Expire every other open one. Two requests that see each other's
+ *     agree which is newest, and only that one survives. An older one
  *     that will not expire may be being paid this second: this one is
  *     withdrawn instead.
  *  3. Only then look for a subscription. Looking first would miss one bought
  *     between the look and the expiry.
+ *  4. Check this one is still open. A request that began after step 2 was not
+ *     seen there, and will have closed this one.
  *
  * Anything Stripe fails to answer throws, and no URL is handed over.
  */
