@@ -126,6 +126,22 @@ describe("a beta tester whose card is declined", () => {
   });
 });
 
+describe("a second subscription naming a workspace that already has one", () => {
+  // Until 21 Nov 2026 any event naming the workspace was applied, so an old
+  // subscription ending took a paying client's plan away.
+  it("changes nothing, whether it ends or starts, at a price we know or not", async () => {
+    await start("trial");
+    const paying = sub;
+    expect(await stripeSays("active", "price_growth")).toEqual({ plan: "growth", held: paying });
+
+    sub = `sub_dbtest_${randomUUID()}`;
+    expect(await stripeSays("canceled", "price_growth")).toEqual({ plan: "growth", held: paying });
+    expect(await stripeSays("active", "price_unknown")).toEqual({ plan: "growth", held: paying });
+    // The one a second checkout would make.
+    expect(await stripeSays("active", "price_growth")).toEqual({ plan: "growth", held: paying });
+  });
+});
+
 describe("everybody else", () => {
   it("a trial at a price we cannot match ends on the trial", async () => {
     await start("trial");
@@ -133,8 +149,15 @@ describe("everybody else", () => {
     expect(await stripeSays("canceled", "price_unknown")).toEqual({ plan: "trial", held: null });
   });
 
-  it("a comped workspace is left alone", async () => {
+  it("a trial whose subscription arrives already paused holds it, so checkout cannot sell a second", async () => {
+    await start("trial");
+    expect(await stripeSays("paused", "price_growth")).toEqual({ plan: "trial", held: sub });
+  });
+
+  it("a comped workspace is left alone, even when an old ending is sent again", async () => {
     await start("growth");
     expect(await stripeSays("active", "price_unknown")).toEqual({ plan: "growth", held: null });
+    expect(await stripeSays("canceled", "price_growth")).toEqual({ plan: "growth", held: null });
+    expect(await stripeSays("paused", "price_growth")).toEqual({ plan: "growth", held: null });
   });
 });

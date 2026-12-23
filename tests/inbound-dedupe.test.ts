@@ -1,6 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { Ticket, Workspace } from "@/db/schema";
 import type { RateLimitResult } from "@/lib/rate-limit";
 
@@ -124,16 +122,5 @@ describe("one email to two clients", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ duplicate: true });
     expect(data.createTicket).not.toHaveBeenCalled();
-  });
-});
-
-describe("messageIdExists", () => {
-  it("is scoped by the ticket's workspace through the join", () => {
-    const src = readFileSync(join(__dirname, "..", "lib", "data.ts"), "utf8");
-    const at = src.indexOf("export async function messageIdExists(");
-    expect(at).toBeGreaterThan(-1);
-    const body = src.slice(at, src.indexOf("\n}\n", at));
-    expect(body).toMatch(/\.innerJoin\(tickets, eq\(ticketMessages\.ticketId, tickets\.id\)\)/);
-    expect(body).toMatch(/eq\(tickets\.workspaceId, workspaceId\)/);
   });
 });

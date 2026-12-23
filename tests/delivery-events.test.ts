@@ -66,6 +66,11 @@ describe("status only ever moves forward", () => {
     expect(canAdvance("delivered", "sent")).toBe(false);
   });
 
+  it("lets a failure overrule a delivery, and not the reverse", () => {
+    expect(canAdvance("delivered", "failed")).toBe(true);
+    expect(canAdvance("failed", "delivered")).toBe(false);
+  });
+
   it("lets a bounce overrule a delivery", () => {
     // A message can be accepted by the receiving server and bounce afterwards
     // — mailbox full, address disabled. That later bounce is the fact that

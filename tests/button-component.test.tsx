@@ -43,7 +43,7 @@ const isSkeleton = (f: string) => f.endsWith("/loading.tsx") || /Skeleton\.tsx$/
 /** Every button style that became one of the three, and must stay gone. */
 const DELETED = [
   "pba-btn", "pba-linkbtn", "pba-logout",
-  "pbm-btn", "pbm-send", "pbm-done-btn", "pbm-pro-btn", "pbm-search-go",
+  "pbm-btn", "pbm-confirm-btn", "nl-confirm-btn", "pbm-send", "pbm-done-btn", "pbm-pro-btn", "pbm-search-go",
   "pbn-add", "pbn-del", "pbo-go", "pbo-all", "pbo-dismiss", "pbo-copy", "pb-copy",
   "pbf-btn", "pbt-cta",
   "nl-linkbtn", "nl-send", "nl-queue", "nl-unqueue", "nl-save", "nl-new", "nl-delete",
