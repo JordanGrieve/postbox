@@ -25,6 +25,7 @@ const h = vi.hoisted(() => {
     captureMessage: vi.fn(),
     listCheckouts: vi.fn(),
     expireCheckout: vi.fn(),
+    retrieveCheckout: vi.fn(),
     fingerprint: vi.fn(),
     constructEvent: vi.fn((raw: string) => JSON.parse(raw)),
     set: vi.fn(),
@@ -54,7 +55,7 @@ vi.mock("@/lib/stripe", () => ({
   stripeClient: () => ({
     webhooks: { constructEvent: h.constructEvent },
     subscriptions: { retrieve: h.retrieve },
-    checkout: { sessions: { list: h.listCheckouts, expire: h.expireCheckout } },
+    checkout: { sessions: { list: h.listCheckouts, expire: h.expireCheckout, retrieve: h.retrieveCheckout } },
   }),
   planForPriceId: (id: string) => (id === "price_growth" ? "growth" : null),
 }));
@@ -333,6 +334,18 @@ describe("a paid checkout closes the customer's others (23 Dec 2026)", () => {
     expect(h.listCheckouts).toHaveBeenCalledWith(expect.objectContaining({ customer: "cus_1", status: "open" }));
     expect(h.expireCheckout).toHaveBeenCalledWith("cs_other");
     expect(h.set.mock.invocationCallOrder[0]).toBeLessThan(h.expireCheckout.mock.invocationCallOrder[0]);
+  });
+
+  it("tries again when one is left open, with the plan already granted", async () => {
+    h.expireCheckout.mockRejectedValueOnce(new Error("Too many requests"));
+    h.retrieveCheckout.mockResolvedValueOnce({ status: "open" });
+    expect((await POST(delivery(completed))).status).toBe(500);
+    expect(h.set).toHaveBeenCalledWith(expect.objectContaining({ plan: "growth" }));
+    expect(h.release).toHaveBeenCalledWith("evt_paid");
+
+    expect((await POST(delivery(completed))).status).toBe(200);
+    expect(h.expireCheckout).toHaveBeenCalledTimes(2);
+    expect(h.done).toHaveBeenCalledWith("evt_paid");
   });
 
   it("but not on a late retry, once that subscription has ended", async () => {

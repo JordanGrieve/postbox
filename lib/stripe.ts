@@ -42,6 +42,11 @@ export function stripeClient(): Stripe | null {
       // Treasury, Radar and Stripe.js changes.
       apiVersion: "2026-10-28.endive",
       typescript: true,
+      // The defaults are 80 seconds and two retries, so a Stripe that hangs
+      // would hold a request for four minutes (23 Dec 2026). For each call and
+      // each try, not for a whole request, which may make several.
+      timeout: 10_000,
+      maxNetworkRetries: 1,
     });
   }
   return cached;
