@@ -360,7 +360,8 @@ under 3:1 on the nav.
 ### Motion
 
 Transitions `--dur-fast` (160ms) ease; sheet and drawer `--dur-base` (220ms). Do not write your own
-`prefers-reduced-motion` block — the blanket rule at the end of
+`prefers-reduced-motion` block (scroll-linked motion, below, is the one
+exception) — the blanket rule at the end of
 `globals.css` covers every animation and transition, and
 `tests/reduced-motion.test.ts` pins that it is last.
 
