@@ -17,8 +17,8 @@ deployment, with their data kept apart.
 
 - **One inbox for every enquiry.** A website contact form posts straight in,
   and email forwarded to the workspace's inbound address becomes a ticket.
-  An email that mentions an order number becomes a higher-priority order
-  ticket.
+  An email that mentions an order number becomes an order ticket, with the
+  order number shown on it.
 - **Replies are real email.** They go out as `"Business Name"
   <replies@postbox.help>`, and the customer's answer threads back into the
   same ticket. Each ticket's reply address carries its own secret, so a
@@ -31,8 +31,10 @@ deployment, with their data kept apart.
   email rather than repeating the batch. One gap remains: if Resend accepts
   an email but saving its message ID then fails, the row is marked failed
   even though it was sent, and a retry could send it again.
-- **Held to WCAG 2.2 AAA.** Contrast, 44px targets, text zoom and reduced
-  motion are checked in CI. [STYLE-GUIDE.md](STYLE-GUIDE.md) has the rules.
+- **Held to WCAG 2.2 AAA.** CI checks the stylesheets for contrast,
+  resizable text and reduced motion, and measures 44px targets in a browser on
+  some screens. The rest is measured by hand on the rendered pages.
+  [STYLE-GUIDE.md](STYLE-GUIDE.md) has the rules.
 
 It deliberately doesn't write replies with AI, connect to online shops, or
 send automated email sequences.
@@ -120,12 +122,20 @@ including the connection string for the Docker one.
 npm run dev
 ```
 
-Open http://localhost:3000.
+Open http://localhost:3000. Sign-up is invite-only, so a new account sees a
+no-access page. To sign in to the seeded workspace, take your user ID from the
+Clerk dashboard and run:
+
+```bash
+SEED_CLAIM_CLERK_USER_ID=user_xxx npm run db:seed-dev
+```
+
+Or set `OPEN_SIGNUP=true` in `.env.local` to start with an empty workspace.
 
 ## Configuration
 
-Every variable is described in [`.env.example`](.env.example), including what
-happens when it's unset. Most features fail closed: a missing secret switches
+Every variable below is described in [`.env.example`](.env.example), in many
+cases with what happens when it's unset. Most features fail closed: a missing secret switches
 that feature off with a clear error rather than running unprotected.
 
 | Variable | Required | What it's for |
@@ -139,7 +149,7 @@ that feature off with a clear error rather than running unprotected.
 | `INBOUND_EMAIL_DOMAIN` | For inbound email | Domain with Resend's inbound MX, used for per-ticket reply addresses |
 | `INBOUND_WEBHOOK_SECRET`, `RESEND_WEBHOOK_SIGNING_SECRET`, `RESEND_DELIVERY_WEBHOOK_SIGNING_SECRET` | For inbound email and delivery status | Verify Resend's two webhooks |
 | `CLERK_WEBHOOK_SIGNING_SECRET` | In production | Verifies Clerk's user webhook |
-| `SUBSCRIBE_TOKEN_SECRET` | For newsletter signups | Signs confirmation links |
+| `SUBSCRIBE_TOKEN_SECRET` | For confirmed (double opt-in) signups | Signs confirmation links. Falls back to `INBOUND_WEBHOOK_SECRET`. The default single opt-in doesn't use it |
 | `CAMPAIGN_DELIVERY_MODE`, `CAMPAIGN_FROM_ADDRESS` | For newsletters | Campaigns only send when the mode is exactly `resend` and a sender is set |
 | `CRON_SECRET` | For the scheduled jobs | Shared with GitHub Actions, which calls the sweep routes |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_STARTER`, `STRIPE_PRICE_GROWTH`, `STRIPE_PRICE_BUSINESS` | No | Billing. Unset, the billing page says payments aren't set up |
@@ -153,16 +163,16 @@ that feature off with a clear error rather than running unprotected.
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Development server |
-| `npm run check` | Typecheck, lint, unit tests and production build, in that order. Exactly what CI runs |
+| `npm run check` | Typecheck, lint, unit tests and production build, in that order. CI runs this same command, plus `npm run test:db` as a separate job |
 | `npm run typecheck` / `lint` / `test` / `build` | One step of `check` |
 | `npm run test:db` | Tests against real SQL. Refuses any database that isn't declared development |
 | `npm run db:generate` / `db:migrate` | Create a migration from `db/schema.ts` / apply migrations |
 | `npm run db:seed-dev` | Fake data for a development database |
 | `npm run db:local:up` / `down` / `reset` / `migrate` | Disposable Postgres in Docker |
-| `npm run db:seed` / `db:seed-client` / `db:bootstrap` | A demo workspace, a client workspace, the first admin |
+| `npm run db:seed` / `db:seed-client` / `db:bootstrap` | A demo workspace, a client workspace, the first admin (set `POSTBOX_BOOTSTRAP_ADMIN` to your email) |
 | `npm run db:rekey-chains` | Re-hashes both audit chains under a new secret given in `NEW_CHAIN_SECRET`. Without `-- --write` it's a dry run that changes nothing. Against production it also needs `ALLOW_PRODUCTION_DB=1`. Read the top of `db/rekey-chains.ts` first |
 
-[ENGINEERING.md](ENGINEERING.md) lists every command and when to use it.
+[ENGINEERING.md](ENGINEERING.md) says when to use the everyday ones.
 
 ## Project structure
 
@@ -200,7 +210,7 @@ Composer ─────▶ campaign_recipients ──▶ hourly sweep or Send n
 
 **Keeping businesses apart.** Tickets, contacts, subscribers and campaigns
 carry a `workspace_id`, and queries on them filter by it inside the
-statement. Rows such as ticket messages, labels and campaign recipients have
+statement. Rows such as ticket messages, ticket labels and campaign recipients have
 no `workspace_id` of their own and get their workspace through a parent
 row. `tests/tenancy-invariants.test.ts` reads the raw SQL that touches six
 of those tables (labels, stars, reads, attachments, list memberships and
@@ -209,17 +219,20 @@ workspace.
 It doesn't check query-builder reads or every table, so it's a safety net,
 not proof that every query is scoped. Public
 endpoints find the workspace by its key. Signed-in screens take it from the
-Clerk session, never from the request. Public write paths are rate-limited
-per key in Postgres, so the limits hold across serverless instances.
+Clerk session or, for an operator, from the audited session they opened. The contact
+form and newsletter signup endpoints are rate-limited per workspace and per IP address in
+Postgres, so the limits hold across serverless instances.
 
 **Operators.** Postbox staff can enter a business's workspace only by opening
 an audited session. Each session is written to a hash-chained log, and the
-business can see the visits in Settings → Access log.
+business can see the visits in Settings → Team → Access log.
 
-**Connecting a business's website.** Settings → Install offers a prompt the
+**Connecting a business's website.** Settings → Website & email → Setup steps
+offers a prompt the
 business can give to whatever AI assistant built their site, which finds the
 real form and connects it, or a no-code option that points an existing form's
-`action` at Postbox. Each form has its own key.
+`action` at Postbox. The main form uses the workspace's key, and each
+extra form you add gets its own.
 
 ## Testing
 
