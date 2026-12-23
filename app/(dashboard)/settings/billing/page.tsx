@@ -78,7 +78,7 @@ export default async function BillingSettingsPage() {
     PLANS does not hold it (lib/pricing.ts). A workspace on a plan has that
     plan's own card marked instead.
   */
-  const people = (allowed: number) => `${team.length} of ${allowed} people`;
+  const people = (allowed: number) => `${team.length} of ${allowed} ${allowed === 1 ? "person" : "people"}`;
   const cards: PlanCard[] = [];
   if (holdsSubscription) {
     cards.push({

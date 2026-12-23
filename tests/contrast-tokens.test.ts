@@ -236,10 +236,10 @@ describe("muted text clears AA in every theme", () => {
 
     // The buttons are filled with flat --accent since 23 Dec 2026, because a
     // gradient cannot fade. So their ink is held to that token as well.
-    it(`${palette.name} --on-accent clears AA on flat --accent`, () => {
+    it(`${palette.name} --on-accent clears AAA on flat --accent`, () => {
       const accent = parseHex(token(palette.selector, "--accent"));
       expect(accent, `${palette.name} --accent did not parse`).not.toBeNull();
-      expect(contrastRatio(onAccent(palette.selector), accent!)).toBeGreaterThanOrEqual(MIN_CONTRAST);
+      expect(contrastRatio(onAccent(palette.selector), accent!)).toBeGreaterThanOrEqual(7);
     });
   }
 
@@ -667,7 +667,7 @@ describe("muted text clears AA in every theme", () => {
         // The closing paren must follow, or --accent-grad and --accent-soft
         // match too — the same trap the CSS scan documents.
         if (!/background(?:Color)?:\s*["'`]var\(--accent\)["'`]/.test(obj)) continue;
-        if (/color:\s*["'`](#fff\b|#ffffff\b|white\b|var\(--on-accent\))["'`]/i.test(obj)) {
+        if (/color:\s*["'`](#fff\b|#ffffff\b|white\b)["'`]/i.test(obj)) {
           offenders.push(`${file}: ${obj.replace(/\s+/g, " ").trim().slice(0, 70)}`);
         }
       }

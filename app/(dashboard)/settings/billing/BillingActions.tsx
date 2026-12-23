@@ -20,9 +20,13 @@ function go(url: string) {
   window.location.assign(url);
 }
 
+/** The plan last pressed, across the cards: a slower earlier answer loses. */
+let lastChosen = "";
+
 /**
  * A plan card's button: straight to Stripe's checkout, which shows the price
- * again and takes the card. Only the plan's id is sent.
+ * again and takes the card. Only the plan's id is sent. Pressing a second
+ * plan while the first is opening goes to the second.
  */
 export function ChoosePlanButton({ id, name }: { id: string; name: string }) {
   const { save, saving, error } = useSave<{ url?: string }>("/api/billing/checkout", {
@@ -37,8 +41,9 @@ export function ChoosePlanButton({ id, name }: { id: string; name: string }) {
         aria-disabled={saving || undefined}
         onClick={async () => {
           if (saving) return;
+          lastChosen = id;
           const result = await save({ plan: id });
-          if (result?.url) go(result.url);
+          if (result?.url && lastChosen === id) go(result.url);
         }}
       >
         {saving ? "Opening…" : `Choose ${name}`}

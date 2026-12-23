@@ -96,4 +96,27 @@ describe("ChoosePlanButton", () => {
     expect(JSON.parse(String(init.body))).toEqual({ plan: "growth" });
     expect(assign).toHaveBeenCalledWith("https://checkout.stripe.com/c/abc");
   });
+
+  it("goes to the plan pressed last, whichever answer comes back first", async () => {
+    const answer: Record<string, () => void> = {};
+    fetchMock.mockImplementation(
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((resolve) => {
+          const { plan } = JSON.parse(String(init.body)) as { plan: string };
+          answer[plan] = () =>
+            resolve(new Response(JSON.stringify({ url: `https://checkout.stripe.com/${plan}` }), { status: 200 }));
+        }),
+    );
+    render(
+      <>
+        <ChoosePlanButton id="starter" name="Starter" />
+        <ChoosePlanButton id="growth" name="Growth" />
+      </>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Choose Starter" }));
+    fireEvent.click(screen.getByRole("button", { name: "Choose Growth" }));
+    await act(async () => answer.growth());
+    await act(async () => answer.starter());
+    expect(assign.mock.calls).toEqual([["https://checkout.stripe.com/growth"]]);
+  });
 });

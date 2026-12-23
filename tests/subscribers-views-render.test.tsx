@@ -234,6 +234,8 @@ describe("the subscribers screen renders", () => {
     // Inside the Newsletter page, on its People tab.
     expect(html).toContain(">Newsletter</h1>");
     expect(html).toMatch(/aria-current="page"[^>]*>People/);
+    // What app/mail.css moves the raised thumb by.
+    expect(html).toContain('data-view="people"');
   });
 
   it("the Newsletters tab lists them, and does not read anyone", async () => {

@@ -739,6 +739,21 @@ describe("the signed-in screens that had no harness", () => {
     expect(html).not.toMatch(/trial|days left/i);
   });
 
+  it("/settings/billing — Starter's one seat is a person, not people", async () => {
+    h.stripeConfigured.mockReturnValue(true);
+    h.getWorkspaceEntitlement.mockResolvedValue({
+      plan: "starter",
+      onTrial: false,
+      comped: false,
+      mayReceive: true,
+      maySendCampaigns: false,
+      daysLeft: null,
+      blockedReason: "plan_excludes_newsletters",
+    } satisfies Entitlement);
+    h.listTeam.mockResolvedValue(billingTeam.slice(0, 1));
+    expect(renderToStaticMarkup(await BillingPage())).toContain("1 of 1 person<");
+  });
+
   it("/settings/billing — paying by card, Stripe configured", async () => {
     h.stripeConfigured.mockReturnValue(true);
     h.getWorkspaceEntitlement.mockResolvedValue({

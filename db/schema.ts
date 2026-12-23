@@ -2269,13 +2269,14 @@ export const usageCounters = pgTable(
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
     /**
-     * "emails_sent" | "tickets_opened" — see lib/usage.ts UsageMetric. Two
+     * "emails_sent" | "tickets_opened" — see lib/usage.ts UsageMetric. Three
      * other writers borrow the table: the trial notices
-     * (lib/trial-reminder-store.ts) and "newsletter_slot"
-     * (lib/newsletter-cap-store.ts), whose count is a fence, not a total.
+     * (lib/trial-reminder-store.ts), and "newsletter_slot"
+     * (lib/newsletter-cap-store.ts) and "seat_slot" (lib/team-store.ts),
+     * whose counts are fences, not totals.
      */
     metric: text("metric").notNull(),
-    /** Calendar month, "YYYY-MM". */
+    /** Calendar month, "YYYY-MM"; "all" for "seat_slot", which has none. */
     period: text("period").notNull(),
     count: integer("count").notNull().default(0),
     updatedAt: timestamp("updated_at", { withTimezone: true })
