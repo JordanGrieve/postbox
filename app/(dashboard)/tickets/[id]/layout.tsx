@@ -10,16 +10,14 @@
  *
  * Splitting the thread into a parallel-route SLOT gives it its own Suspense
  * boundary. `@thread/loading.tsx` is the fallback for the conversation and the
- * contact rail only; the list, which stays in the implicit `children` slot and
- * deliberately has NO loading.tsx of its own, is never replaced by a skeleton
- * during a client-side navigation. It holds its current rows until the new
- * ones commit.
+ * contact rail only. The list stays in the implicit `children` slot, which
+ * deliberately has NO loading.tsx of its own: it waits under a Suspense in
+ * page.tsx whose fallback, HeldMessageList, is the list already on screen with
+ * the clicked row selected (since 14 Dec 2026, when links no longer
+ * prefetched). Rule 3 in page.tsx says why.
  *
- * Measured on Next 16.2.10 (production build), list query ~600ms, thread
- * ~1500ms:
- *
- *   /inbox  → /tickets/1   old list held, then real list + thread skeleton
- *   /tickets/1 → /tickets/2   list held (selection updates), thread skeleton
+ *   /inbox  → /tickets/1      list held (selection updates), thread skeleton
+ *   /tickets/1 → /tickets/2   the same
  *
  * Neither transition renders (dashboard)/loading.tsx.
  *

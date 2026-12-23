@@ -8,7 +8,7 @@ import MailCardsSkeleton from "@/components/skeletons/MailCardsSkeleton";
 import { useInboxLive } from "@/lib/use-inbox-live";
 import { useTabNav } from "@/lib/use-tab-nav";
 import { SOURCE_META } from "@/lib/theme";
-import { holdList, noteTabMove, tabMoveInto } from "./held-list";
+import { heldSearch, holdList, keepHeldList, noteSearch, noteTabMove, tabMoveInto } from "./held-list";
 import { Icon, SearchIcon } from "./icons";
 import type { MailRow } from "./types";
 import type { InboxView } from "./types";
@@ -48,7 +48,8 @@ export default function MessageList({
 }: {
   /**
    * Drawn by HeldMessageList as the stand-in while the next page's list
-   * loads: it does not hold itself or check for new mail.
+   * loads: it keeps the held list alive but never replaces it, and does not
+   * check for new mail.
    */
   held?: boolean;
   /** The rows belong to another tab or page: skeleton cards instead. */
@@ -71,7 +72,7 @@ export default function MessageList({
   /** True on a thread route, where the phone shows the thread instead. */
   hideOnMobile?: boolean;
 }) {
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(() => heldSearch());
   // The tapped tab at once, and cards loading under it until it lands.
   const tabNav = useTabNav(view);
   const { shown, go } = tabNav;
@@ -91,9 +92,11 @@ export default function MessageList({
 
   // What the next page's list falls back to while it loads (held-list.ts).
   useEffect(() => {
-    if (held) return;
-    return holdList({ rows, view, counts, page, pageCount, total, intro });
-  }, [held, rows, view, counts, page, pageCount, total, intro]);
+    if (held) return keepHeldList();
+    return holdList({ rows, view, counts, page, pageCount, total });
+  }, [held, rows, view, counts, page, pageCount, total]);
+
+  useEffect(() => noteSearch(search), [search]);
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();

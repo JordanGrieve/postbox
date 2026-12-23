@@ -97,7 +97,21 @@ describe("ChoosePlanButton", () => {
     expect(assign).toHaveBeenCalledWith("https://checkout.stripe.com/c/abc");
   });
 
-  it("goes to the plan pressed last, whichever answer comes back first", async () => {
+  it("puts focus on the reason when checkout is refused", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: "You already have a subscription." }), { status: 409 }),
+    );
+    render(<ChoosePlanButton id="growth" name="Growth" />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Choose Growth" }));
+    });
+    expect(screen.getByRole("alert").textContent).toBe("You already have a subscription.");
+    expect(document.activeElement).toBe(screen.getByRole("alert"));
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  /** Holds each plan's checkout open until the test answers it. */
+  function heldCheckouts() {
     const answer: Record<string, () => void> = {};
     fetchMock.mockImplementation(
       (_url: string, init: RequestInit) =>
@@ -113,10 +127,27 @@ describe("ChoosePlanButton", () => {
         <ChoosePlanButton id="growth" name="Growth" />
       </>,
     );
+    return answer;
+  }
+
+  it("goes to the plan pressed last, whichever answer comes back first", async () => {
+    const answer = heldCheckouts();
     fireEvent.click(screen.getByRole("button", { name: "Choose Starter" }));
     fireEvent.click(screen.getByRole("button", { name: "Choose Growth" }));
     await act(async () => answer.growth());
     await act(async () => answer.starter());
     expect(assign.mock.calls).toEqual([["https://checkout.stripe.com/growth"]]);
+  });
+
+  it("counts pressing the first plan again while it is still opening", async () => {
+    const answer = heldCheckouts();
+    const starter = screen.getByRole("button", { name: "Choose Starter" });
+    fireEvent.click(starter);
+    fireEvent.click(screen.getByRole("button", { name: "Choose Growth" }));
+    fireEvent.click(starter);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await act(async () => answer.growth());
+    await act(async () => answer.starter());
+    expect(assign.mock.calls).toEqual([["https://checkout.stripe.com/starter"]]);
   });
 });

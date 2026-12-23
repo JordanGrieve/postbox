@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { ButtonLink } from "@/components/Button";
+import FeaturesLink from "./FeaturesLink";
 
 /** Nothing to subscribe to: "is this the browser" never changes once true. */
 const noSubscription = () => () => {};
@@ -108,9 +109,7 @@ export default function MarketingMenu({
         tabIndex={-1}
       >
         <nav className="home-menu-links" aria-label="Menu">
-          <Link prefetch={false} className="home-menu-link" href="/#features" onClick={close}>
-            Features
-          </Link>
+          <FeaturesLink className="home-menu-link" onClick={close} />
           <Link prefetch={false}
             className="home-menu-link"
             href="/pricing"

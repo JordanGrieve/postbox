@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ButtonLink } from "@/components/Button";
 import { PostboxLockup } from "@/components/Logo";
 import { TRIAL_CTA, TRIAL_HREF } from "@/lib/marketing-copy";
+import FeaturesLink from "./FeaturesLink";
 import MarketingMenu from "./MarketingMenu";
 
 /**
@@ -44,9 +45,7 @@ export default function MarketingNav({
       {/* Named, because the footer has a nav too ("Footer"): two unnamed
           navigation landmarks read as the same one twice. */}
       <nav className="home-nav-links" aria-label="Main">
-        <Link prefetch={false} className="home-nav-link home-nav-link--hide-sm" href="/#features">
-          Features
-        </Link>
+        <FeaturesLink className="home-nav-link home-nav-link--hide-sm" />
         <Link prefetch={false}
           className="home-nav-link home-nav-link--hide-sm"
           href="/pricing"

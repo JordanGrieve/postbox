@@ -13,10 +13,10 @@ import { testEmail, throwawayWorkspace, type ThrowawayWorkspace } from "./throwa
  */
 describe("addInviteWithinSeats", () => {
   let ws: ThrowawayWorkspace;
-  const invite = (label: string) =>
+  const invite = (label: string, email = testEmail(label)) =>
     addInviteWithinSeats({
       workspaceId: ws.id,
-      email: testEmail(label),
+      email,
       limit: BETA_LIMITS.seats,
       invite: freshInvite().row,
     });
@@ -38,11 +38,21 @@ describe("addInviteWithinSeats", () => {
     expect(row!.inviteExpiresAt!.getTime()).toBeGreaterThan(Date.now());
   });
 
+  it("puts an address on the team once, however many invites to it arrive together", async () => {
+    const before = (await team()).length;
+    // One address for all four: testEmail is different on every call.
+    const email = testEmail("twice");
+    const results = await Promise.all(Array.from({ length: 4 }, () => invite("twice", email)));
+    expect(results.filter((r) => r === "added")).toHaveLength(1);
+    expect(results.filter((r) => r === "already")).toHaveLength(3);
+    expect(await team()).toHaveLength(before + 1);
+  });
+
   it("never goes over the limit, however many arrive together", async () => {
     const results = await Promise.all(Array.from({ length: 8 }, (_, n) => invite(`race-${n}`)));
     expect(await team()).toHaveLength(BETA_LIMITS.seats);
-    // The owner and the first invite hold two of the seats already.
-    expect(results.filter((r) => r === "added")).toHaveLength(BETA_LIMITS.seats - 2);
+    // The owner and the two invites above hold three of the seats already.
+    expect(results.filter((r) => r === "added")).toHaveLength(BETA_LIMITS.seats - 3);
     expect(await invite("late")).toBe("full");
   });
 });

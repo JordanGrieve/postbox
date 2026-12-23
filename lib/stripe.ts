@@ -117,5 +117,5 @@ export function checkoutRefusal(ws: {
   stripeSubscriptionId: string | null;
 }): string | null {
   if (!ws.stripeSubscriptionId) return null;
-  return "You already have a subscription. Change plan from Manage billing below, so you are not charged twice.";
+  return "You already have a subscription. Change plan from Manage billing, so you are not charged twice.";
 }

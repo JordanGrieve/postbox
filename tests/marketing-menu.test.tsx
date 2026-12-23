@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
-import { describe, it, expect, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { describe, it, expect, afterEach, vi } from "vitest";
+import { act, render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { readCss } from "./css-source";
+import FeaturesLink from "../components/marketing/FeaturesLink";
 import MarketingMenu from "../components/marketing/MarketingMenu";
 
 /**
@@ -22,6 +23,52 @@ const TRIAL = { trialHref: "/sign-up", trialLabel: "Start free trial" };
 
 const burger = () => screen.getByRole("button", { name: /menu/i });
 const panel = () => document.querySelector<HTMLElement>(".home-menu")!;
+
+describe("where you are, in the nav (23 Dec 2026)", () => {
+  it("Features is marked while its section is on screen, and not after", () => {
+    let report: (isIntersecting: boolean) => void = () => {
+      throw new Error("nothing was observed");
+    };
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(private cb: (entries: { isIntersecting: boolean }[]) => void) {}
+        observe(el: Element) {
+          // Next's own Link watches its anchor, and keeps this observer for
+          // the rest of the file. Only the section's is ours.
+          if (el.id === "features") report = (isIntersecting) => this.cb([{ isIntersecting }]);
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    try {
+      render(
+        <>
+          <FeaturesLink className="home-nav-link" />
+          <section id="features" />
+        </>,
+      );
+      const link = screen.getByRole("link", { name: "Features" });
+      expect(link.getAttribute("aria-current")).toBeNull();
+      act(() => report(true));
+      expect(link.getAttribute("aria-current")).toBe("location");
+      act(() => report(false));
+      expect(link.getAttribute("aria-current")).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("both navs draw it, and not by colour alone", () => {
+    const css = readCss("app/home.css");
+    const at = css.indexOf(".home-nav-link[aria-current],");
+    expect(at).toBeGreaterThan(-1);
+    const rule = css.slice(at, css.indexOf("}", at));
+    expect(rule).toContain(".home-menu-link[aria-current]");
+    expect(rule).toContain("text-decoration: underline");
+  });
+});
 
 describe("MarketingMenu", () => {
   /*

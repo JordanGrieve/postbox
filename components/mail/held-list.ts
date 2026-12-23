@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import type { InboxView, MailRow } from "./types";
 
 /**
@@ -24,7 +23,8 @@ import type { InboxView, MailRow } from "./types";
  *
  * Only when a real MessageList is mounted right now, or unmounted in the last
  * second (the fallback renders while the old page is still up; the commit
- * then unmounts it). Coming from Settings ten minutes later, the remembered
+ * then unmounts it), or while the stand-in drawn from it is still up
+ * (keepHeldList). Coming from Settings ten minutes later, the remembered
  * rows would be ten minutes stale, so that gets the plain skeleton.
  *
  * Client-only state. MessageList writes it in an effect, and effects never
@@ -37,7 +37,6 @@ export type HeldListProps = {
   page: number;
   pageCount: number;
   total: number;
-  intro?: ReactNode;
 };
 
 let held: HeldListProps | null = null;
@@ -50,11 +49,37 @@ const HOLD_AFTER_UNMOUNT_MS = 1000;
 /** Called from MessageList's effect; the return value is its cleanup. */
 export function holdList(props: HeldListProps): () => void {
   held = props;
+  return keepHeldList();
+}
+
+/**
+ * Keep what is held while the stand-in for it is on screen, without touching
+ * the rows. On a slow server a second conversation can be clicked more than a
+ * second after the first, while the stand-in is still all there is; the hold
+ * had run out by then and the list became a skeleton (23 Dec 2026).
+ */
+export function keepHeldList(): () => void {
   mounted += 1;
   return () => {
     mounted -= 1;
     unmountedAt = Date.now();
   };
+}
+
+/**
+ * What is typed in the search box, so the list that replaces this one keeps
+ * the same cards on screen. Without it, opening one search result brought
+ * every other conversation back (CodeRabbit, PR 91).
+ */
+let search = "";
+
+export function noteSearch(value: string) {
+  search = value;
+}
+
+/** The search to start with: "" unless a list is held. */
+export function heldSearch(now = Date.now()): string {
+  return heldList(now) ? search : "";
 }
 
 /** The list to hold, or null when nothing current is on screen. */
@@ -93,5 +118,6 @@ export function resetHeldList() {
   held = null;
   mounted = 0;
   unmountedAt = 0;
+  search = "";
   tabMove = null;
 }

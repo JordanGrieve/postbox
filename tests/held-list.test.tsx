@@ -7,6 +7,7 @@ import MessageList from "../components/mail/MessageList";
 import HeldMessageList from "../components/mail/HeldMessageList";
 import {
   heldList,
+  noteSearch,
   noteTabMove,
   resetHeldList,
   tabMoveInto,
@@ -95,6 +96,18 @@ describe("what is held", () => {
     expect(heldList(Date.now() + 1500)).toBeNull();
   });
 
+  it("for as long as the stand-in is up, however slow the server (23 Dec 2026)", () => {
+    // Clicking a second conversation more than a second after the first,
+    // before either had loaded, swapped the list for a skeleton.
+    const real = render(<MessageList {...list} view="inbox" />);
+    nav.params = { id: "7" };
+    const standIn = render(<HeldMessageList />);
+    real.unmount();
+    expect(heldList(Date.now() + 1500)?.rows).toEqual([row]);
+    standIn.unmount();
+    expect(heldList(Date.now() + 1500)).toBeNull();
+  });
+
   it("a held stand-in does not hold itself", () => {
     render(<MessageList {...list} view="closed" held />);
     expect(heldList()).toBeNull();
@@ -103,7 +116,7 @@ describe("what is held", () => {
 
 describe("HeldMessageList", () => {
   it("draws the list skeleton when nothing is held (a cold load)", () => {
-    render(<HeldMessageList hideOnMobile />);
+    render(<HeldMessageList />);
     const status = screen.getByRole("status", { name: "Loading messages" });
     expect(status.getAttribute("data-hide-mobile")).not.toBeNull();
     expect(screen.queryByRole("link", { name: /Lesley/ })).toBeNull();
@@ -112,12 +125,37 @@ describe("HeldMessageList", () => {
   it("a row click keeps the same rows, with the clicked one selected", () => {
     render(<MessageList {...list} view="inbox" />);
     nav.params = { id: "7" };
-    render(<HeldMessageList hideOnMobile />);
+    render(<HeldMessageList />);
     const cards = screen.getAllByRole("link", { name: /Lesley Calder/ });
     // The original list and the stand-in: only the stand-in has it selected.
     expect(cards).toHaveLength(2);
     expect(cards[1].getAttribute("aria-current")).toBe("true");
     expect(cards[0].getAttribute("aria-current")).toBeNull();
+  });
+
+  it("a search stays put when one of its results is opened, and after it loads", () => {
+    const other = { ...row, id: 8, name: "Marcus Bell", email: "marcus@example.com" } satisfies MailRow;
+    const two = { ...list, rows: [row, other], total: 2 };
+    const box = () => screen.getByRole<HTMLInputElement>("searchbox");
+    const inbox = render(<MessageList {...two} view="inbox" />);
+    fireEvent.change(box(), { target: { value: "lesley" } });
+    inbox.unmount();
+
+    nav.params = { id: "7" };
+    const standIn = render(<HeldMessageList />);
+    expect(box().value).toBe("lesley");
+    expect(screen.queryByRole("link", { name: /Marcus/ })).toBeNull();
+    standIn.unmount();
+
+    render(<MessageList {...two} view="inbox" selectedId={7} hideOnMobile />);
+    expect(box().value).toBe("lesley");
+    expect(screen.queryByRole("link", { name: /Marcus/ })).toBeNull();
+  });
+
+  it("a list with nothing held starts with an empty search", () => {
+    noteSearch("lesley");
+    render(<MessageList {...list} view="inbox" />);
+    expect(screen.getByRole<HTMLInputElement>("searchbox").value).toBe("");
   });
 
   it("another tab keeps the tabs, marks the new one, and shows no old rows", () => {
@@ -186,7 +224,7 @@ describe("the tab slide", () => {
 describe("the conversation route waits under the held list, not a whole-pane skeleton", () => {
   it("/tickets/[id] wraps its list in a Suspense whose fallback is the held list", () => {
     const src = readFileSync(join(process.cwd(), "app/(dashboard)/tickets/[id]/page.tsx"), "utf8");
-    expect(src).toMatch(/<Suspense fallback=\{<HeldMessageList hideOnMobile \/>\}>\s*\{params\.then\(/);
+    expect(src).toMatch(/<Suspense fallback=\{<HeldMessageList \/>\}>\s*\{params\.then\(/);
     expect(src).not.toMatch(/export default async function/);
   });
 });

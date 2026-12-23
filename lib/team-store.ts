@@ -28,26 +28,29 @@ const SEAT_ATTEMPTS = 5;
 /**
  * Add a teammate's invite if the workspace has room under `limit`
  * (seatLimit in lib/team.ts). "full" when it has none, "busy" when every try
- * lost a race. An invite nobody has claimed holds a seat, as it does on
- * screen.
+ * lost a race, "already" when the address is on this team: two invites to one
+ * address sent together used to write two rows and use two seats. An invite
+ * nobody has claimed holds a seat, as it does on screen.
  */
 export async function addInviteWithinSeats(i: {
   workspaceId: number;
   email: string;
   limit: number;
   invite: ReturnType<typeof freshInvite>["row"];
-}): Promise<"added" | "full" | "busy"> {
+}): Promise<"added" | "already" | "full" | "busy"> {
   for (let attempt = 0; attempt < SEAT_ATTEMPTS; attempt += 1) {
     const res = await db.execute(sql`
       WITH seats AS (
-        SELECT count(*)::int AS used FROM agents a
+        SELECT count(*)::int AS used,
+               count(*) FILTER (WHERE lower(a.email) = lower(${i.email}::text))::int AS same
+        FROM agents a
         WHERE a.workspace_id = ${i.workspaceId}
       ),
       slot AS (
         INSERT INTO usage_counters AS held (workspace_id, metric, period, count, updated_at)
         SELECT ${i.workspaceId}::int, ${SEAT_SLOT_METRIC}::text, ${SEAT_SLOT_PERIOD}::text, 1, now()
         FROM seats
-        WHERE seats.used < ${i.limit}::int
+        WHERE seats.used < ${i.limit}::int AND seats.same = 0
         ON CONFLICT (workspace_id, metric, period) DO UPDATE
           SET count = held.count + 1, updated_at = now()
           WHERE held.count = (
@@ -68,10 +71,12 @@ export async function addInviteWithinSeats(i: {
         RETURNING id
       )
       SELECT (SELECT used FROM seats) AS used,
+             (SELECT same FROM seats) AS same,
              (SELECT count(*)::int FROM added) AS added
     `);
-    const row = res.rows[0] as { used: number; added: number };
+    const row = res.rows[0] as { used: number; same: number; added: number };
     if (Number(row.added) > 0) return "added";
+    if (Number(row.same) > 0) return "already";
     if (Number(row.used) >= i.limit) return "full";
   }
   return "busy";
