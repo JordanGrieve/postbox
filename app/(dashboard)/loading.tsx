@@ -19,11 +19,15 @@ import "../skeleton.css";
  *
  * /tickets/[id] deliberately has no loading.tsx of its own; its conversation
  * pane is a parallel-route slot with its own boundary (see
- * tickets/[id]/layout.tsx). On a client-side navigation the segment can emit a
- * shell immediately, so Next never falls back this far — measured on 16.2.10,
- * both /inbox → /tickets/1 and /tickets/1 → /tickets/2. If you ever see the
- * whole screen skeleton on a row click again, something has started awaiting
- * at the top of tickets/[id]/page.tsx and this file is what you are looking at.
+ * tickets/[id]/layout.tsx), and its list pane waits under its own Suspense
+ * with HeldMessageList as the fallback (tickets/[id]/page.tsx, rule 3).
+ *
+ * That third rule is from 14 Dec 2026. This comment used to say the first two
+ * were enough, measured on 16.2.10 with links prefetching. Links stopped
+ * prefetching on 24 Nov 2026, and from then every first click from /inbox
+ * into a conversation landed HERE, replacing the list just clicked in. If you
+ * ever see the whole screen skeleton on a row click again, that boundary has
+ * gone, or something has started awaiting at the top of tickets/[id]/page.tsx.
  *
  * WHY IT MIRRORS THE THREAD ROUTE AND NOT THE INBOX
  *
