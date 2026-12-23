@@ -39,7 +39,12 @@ async function paidAtStripe(customer: string): Promise<boolean> {
   const stripe = stripeClient();
   if (!stripe) return false;
   try {
-    return (await liveSubscription(stripe, customer)) !== null;
+    // Three seconds, once: the page waits for this.
+    const live = await liveSubscription(stripe, customer, {
+      timeout: 3_000,
+      maxNetworkRetries: 0,
+    });
+    return live !== null;
   } catch (err) {
     console.error("[billing] could not ask Stripe for a subscription:", err);
     return false;

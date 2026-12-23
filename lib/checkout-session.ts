@@ -43,6 +43,7 @@ export type CheckoutStripe = {
   subscriptions: {
     list(
       p: Stripe.SubscriptionListParams,
+      options?: Stripe.RequestOptions,
     ): Promise<{ data: Pick<Stripe.Subscription, "id" | "status">[] }>;
   };
 };
@@ -75,11 +76,15 @@ export async function openOnlyCheckout(
   let alone = !others.some((s) => isNewer(s, mine));
   if (alone) {
     const closed = await Promise.all(others.map((s) => expire(stripe, s.id)));
-    alone = closed.every(Boolean);
+    alone = closed.every((status) => status === "expired");
   }
 
   const live = await liveSubscription(stripe, customer);
-  if (alone && !live) return { ok: true, url: mine.url };
+  if (alone && !live) {
+    // A newer request may have closed this one while we were looking.
+    const now = await stripe.checkout.sessions.retrieve(mine.id);
+    if (now.status === "open") return { ok: true, url: mine.url };
+  }
 
   // Its URL was never handed over, so one that will not expire is harmless.
   await expire(stripe, mine.id);
@@ -90,12 +95,16 @@ export async function openOnlyCheckout(
   return { ok: false, status: 409, error: ANOTHER_CHECKOUT };
 }
 
-/** The customer's subscription that has not ended, as Stripe has it now. */
+/**
+ * The customer's subscription that has not ended, as Stripe has it now.
+ * `options` is for a page, which must not wait on a slow Stripe.
+ */
 export async function liveSubscription(
   stripe: CheckoutStripe,
   customer: string,
+  options?: Stripe.RequestOptions,
 ): Promise<Pick<Stripe.Subscription, "id" | "status"> | null> {
-  const { data } = await stripe.subscriptions.list({ customer, limit: 100 });
+  const { data } = await stripe.subscriptions.list({ customer, limit: 100 }, options);
   return data.find((s) => !hasEnded(s.status)) ?? null;
 }
 
@@ -103,10 +112,16 @@ export async function liveSubscription(
  * Once one checkout is paid, close whatever else is open (the webhook does
  * this). openOnlyCheckout leaves none, but one opened before it existed, or
  * by hand, could still be paid for a day.
+ *
+ * Throws if one is still open, so that Stripe sends the event again. One that
+ * has been paid does not: trying again cannot change that, and the webhook
+ * raises an alert when its subscription arrives.
  */
 export async function closeOpenCheckouts(stripe: CheckoutStripe, customer: string): Promise<void> {
   const open = await openCheckouts(stripe, customer);
-  await Promise.all(open.map((s) => expire(stripe, s.id)));
+  const closed = await Promise.all(open.map((s) => expire(stripe, s.id)));
+  const left = closed.filter((status) => status !== "expired" && status !== "complete").length;
+  if (left > 0) throw new Error(`${left} checkout(s) could not be closed`);
 }
 
 async function openCheckouts(stripe: CheckoutStripe, customer: string) {
@@ -121,22 +136,22 @@ function isNewer(a: Ordered, b: Ordered): boolean {
   return a.created !== b.created ? a.created > b.created : a.id > b.id;
 }
 
-/** True once it cannot be paid, whoever expired it. False if it was paid. */
-async function expire(stripe: CheckoutStripe, id: string): Promise<boolean> {
+/** Close it, and say what it is now: "expired" whoever did it, "complete" if it was paid. */
+async function expire(stripe: CheckoutStripe, id: string): Promise<Session["status"]> {
   try {
     await stripe.checkout.sessions.expire(id);
-    return true;
+    return "expired";
   } catch (err) {
-    // Refused because it is no longer open: another request may have expired
-    // it first, which is just as good. Paid is not.
+    // Usually because it is no longer open: another request may have expired
+    // it first, which is just as good.
     const now = await stripe.checkout.sessions.retrieve(id);
-    if (now.status === "expired") return true;
+    if (now.status === "expired") return now.status;
     console.warn(
       "[checkout] %s would not expire (%s): %s",
       id,
       now.status,
       err instanceof Error ? err.message : "unknown",
     );
-    return false;
+    return now.status;
   }
 }

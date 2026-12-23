@@ -198,6 +198,19 @@ describe("openOnlyCheckout", () => {
     expect(open()).toEqual(["cs_2"]);
   });
 
+  it("does not hand over a checkout that a later request has closed", async () => {
+    // The first had looked for others before the second existed.
+    let second: ReturnType<typeof start> | undefined;
+    before.listSubs = async () => {
+      before.listSubs = undefined;
+      second = start();
+      await second;
+    };
+    expect(await start()).toEqual({ ok: false, status: 409, error: ANOTHER_CHECKOUT });
+    expect(await second).toEqual({ ok: true, url: find("cs_2").url });
+    expect(open()).toEqual(["cs_2"]);
+  });
+
   it("hands over no checkout when Stripe does not answer", async () => {
     before.listSubs = () => {
       throw new Error("Stripe is down");
@@ -243,6 +256,22 @@ describe("closeOpenCheckouts", () => {
     add("cs_payment", { mode: "payment" });
     await closeOpenCheckouts(fake, CUSTOMER);
     expect(open()).toEqual(["cs_payment"]);
+  });
+});
+
+describe("closeOpenCheckouts, when one will not close", () => {
+  it("throws while it can still be paid, so the event is sent again", async () => {
+    add("cs_a");
+    before.expire = () => {
+      throw new Error("Too many requests");
+    };
+    await expect(closeOpenCheckouts(fake, CUSTOMER)).rejects.toThrow("1 checkout(s) could not be closed");
+  });
+
+  it("does not throw for one that was just paid: a retry cannot undo it", async () => {
+    add("cs_a");
+    before.expire = () => pay("cs_a");
+    await expect(closeOpenCheckouts(fake, CUSTOMER)).resolves.toBeUndefined();
   });
 });
 

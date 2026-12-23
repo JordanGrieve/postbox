@@ -216,7 +216,8 @@ async function applyEvent(stripe: Stripe, event: Stripe.Event): Promise<void> {
       const sub = await currentSubscription(stripe, subscriptionId);
       if (!sub) return;
       await applySubscription(workspaceId, sub);
-      // After the plan is granted, so a failure here cannot hold it back.
+      // After the plan is granted, so a failure here cannot hold it back. It
+      // throws if one is left open, and the retry writes the same plan again.
       // Not for one that has since ended: a late retry would close the
       // checkout of somebody buying again.
       const customer =
@@ -471,7 +472,8 @@ const CHARGING: ReadonlySet<Stripe.Subscription.Status> = new Set([
  * If Stripe is still charging for the one ignored, a person has to cancel and
  * refund it, and until now only a warning in the log said so.
  * lib/checkout-session.ts stops Postbox selling a second; this is for one
- * made any other way, such as by hand in the dashboard. Never cancelled here:
+ * that got through all the same. One made by hand in the dashboard is only
+ * seen here if it was given a workspaceId in its metadata. Never cancelled here:
  * which of the two to keep is a person's call. One Sentry issue per
  * subscription, ids only.
  */
