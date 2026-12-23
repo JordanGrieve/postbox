@@ -8,7 +8,7 @@ import { heldList } from "./held-list";
 import { parseInboxView } from "./types";
 
 /**
- * The list pane's Suspense fallback on /inbox and /tickets/[id] (14 Dec 2026):
+ * The list pane's Suspense fallback on /tickets/[id] (14 Dec 2026):
  * the list that is already on screen, redrawn for the URL being loaded.
  *
  *  · same tab and page (a row click, or moving between conversations): the
@@ -18,19 +18,15 @@ import { parseInboxView } from "./types";
  *  · nothing on screen to hold (a cold load, or arriving from Settings): the
  *    ordinary list skeleton.
  *
+ * Hidden on a phone, where a thread route shows the thread instead.
  * held-list.ts says why this exists rather than a skeleton.
  */
-export default function HeldMessageList({
-  hideOnMobile = false,
-}: {
-  /** True on a thread route, where the phone shows the thread instead. */
-  hideOnMobile?: boolean;
-}) {
+export default function HeldMessageList() {
   const params = useParams<{ id?: string }>();
   const search = useSearchParams();
   const held = heldList();
 
-  if (!held) return <MailListSkeleton hideOnMobile={hideOnMobile} />;
+  if (!held) return <MailListSkeleton hideOnMobile />;
 
   const view = parseInboxView(search.get("folder"));
   const page = Math.max(1, Number(search.get("page")) || 1);
@@ -44,11 +40,8 @@ export default function HeldMessageList({
     <MessageList
       {...held}
       view={view}
-      // The phone's setup card belongs to /inbox, and only while it holds
-      // the list it was drawn with.
-      intro={hideOnMobile ? undefined : held.intro}
       selectedId={selectedId}
-      hideOnMobile={hideOnMobile}
+      hideOnMobile
       held
       pending={pending}
     />

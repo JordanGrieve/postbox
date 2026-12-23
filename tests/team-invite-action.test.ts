@@ -200,6 +200,36 @@ describe("losing the last seat to another invite sent at the same moment", () =>
     }
     expect(h.invite).not.toHaveBeenCalled();
   });
+
+  it("corrects the access log, which had already said they were invited", async () => {
+    for (const lost of ["already", "full", "busy"] as const satisfies readonly Added[]) {
+      h.record.mockClear();
+      h.add.mockResolvedValue(lost);
+      await landing(inviteTeammateAction(form({ email: "sam@opendoorbakery.co.uk" })));
+      const said = h.record.mock.calls.map((c) => String(c[1]));
+      expect(said).toHaveLength(2);
+      expect(said[0]).toBe("Team: invited sam@opendoorbakery.co.uk");
+      // "already" holds a live invite, so the log must not say otherwise.
+      expect(said[1]).toMatch(
+        lost === "already"
+          ? /second invite to sam@opendoorbakery\.co\.uk was not needed/
+          : /sam@opendoorbakery\.co\.uk was not invited after all/,
+      );
+    }
+  });
+
+  it("adds no correction when the invite was written", async () => {
+    await landing(inviteTeammateAction(form({ email: "sam@opendoorbakery.co.uk" })));
+    expect(h.record).toHaveBeenCalledTimes(1);
+  });
+
+  it("the loser of two overlapping invites to one address says they were invited, and emails nobody", async () => {
+    h.add.mockResolvedValue("already" satisfies Added);
+    const q = await landing(inviteTeammateAction(form({ email: "sam@opendoorbakery.co.uk" })));
+    expect(q.get("error")).toBeNull();
+    expect(q.get("notice")).toMatch(/invited a moment ago/);
+    expect(h.invite).not.toHaveBeenCalled();
+  });
 });
 
 describe("a new invite", () => {

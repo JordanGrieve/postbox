@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/Button";
 import LiveRegion from "@/components/LiveRegion";
@@ -24,6 +24,22 @@ function go(url: string) {
 let lastChosen = "";
 
 /**
+ * Why Stripe did not open. It takes focus, as every refused submit does
+ * (STYLE-GUIDE §5): there is no field here for the error to be about.
+ */
+function OpenError({ error }: { error: string | null }) {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (error) ref.current?.focus();
+  }, [error]);
+  return (
+    <LiveRegion as="span" kind="alert" className="stg-biz-note" ref={ref} focusable>
+      {error}
+    </LiveRegion>
+  );
+}
+
+/**
  * A plan card's button: straight to Stripe's checkout, which shows the price
  * again and takes the card. Only the plan's id is sent. Pressing a second
  * plan while the first is opening goes to the second.
@@ -40,17 +56,17 @@ export function ChoosePlanButton({ id, name }: { id: string; name: string }) {
         wide
         aria-disabled={saving || undefined}
         onClick={async () => {
-          if (saving) return;
+          // Before the guard: pressing a plan again while it is opening
+          // makes it the last one pressed.
           lastChosen = id;
+          if (saving) return;
           const result = await save({ plan: id });
           if (result?.url && lastChosen === id) go(result.url);
         }}
       >
         {saving ? "Opening…" : `Choose ${name}`}
       </Button>
-      <LiveRegion as="span" kind="alert" className="stg-biz-note">
-        {error}
-      </LiveRegion>
+      <OpenError error={error} />
     </>
   );
 }
@@ -75,9 +91,7 @@ export function ManageBillingButton() {
       >
         {saving ? "Opening…" : "Manage"}
       </Button>
-      <LiveRegion as="span" kind="alert" className="stg-biz-note">
-        {error}
-      </LiveRegion>
+      <OpenError error={error} />
     </>
   );
 }

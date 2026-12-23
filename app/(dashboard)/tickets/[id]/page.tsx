@@ -71,7 +71,7 @@ export default function TicketListPane({
   // Unwrapped with .then() rather than awaited so ListPane takes a plain
   // number and this component stays synchronous. See rule 2 above.
   return (
-    <Suspense fallback={<HeldMessageList hideOnMobile />}>
+    <Suspense fallback={<HeldMessageList />}>
       {params.then((p) => <ListPane idParam={p.id} searchParams={searchParams} />)}
     </Suspense>
   );

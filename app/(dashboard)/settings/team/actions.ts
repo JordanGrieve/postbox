@@ -56,6 +56,17 @@ import { listTeam } from "./queries";
 const TEAM_INVITES_PER_WINDOW = 20;
 const TEAM_INVITE_WINDOW_MS = 12 * 60 * 60_000;
 
+/** What the client's access log says when an invite wrote nothing. */
+const NOT_ADDED = {
+  // They do hold an invite, just not from this press.
+  already: (email) => `Team: the second invite to ${email} was not needed; they were already invited`,
+  full: (email) => `Team: ${email} was not invited after all (the team was full)`,
+  busy: (email) => `Team: ${email} was not invited after all (too many invites at once)`,
+} satisfies Record<
+  Exclude<Awaited<ReturnType<typeof addInviteWithinSeats>>, "added">,
+  (email: string) => string
+>;
+
 /** The caller's workspace and their own agent row, or a redirect. */
 async function requireClient() {
   const viewer = await resolveViewer();
@@ -176,6 +187,15 @@ async function inviteAddress(
       limit: seatLimit(seats.allowed),
       invite: invite.row,
     });
+    if (added !== "added") {
+      // The access log already says "invited", because the record is written
+      // before the act (lib/operator-actions.ts). Say what happened. If
+      // this line cannot be written, the refusal below still stands.
+      await recordOperatorAction("operator_settings_changed", NOT_ADDED[added](check.email));
+    }
+    if (added === "already") {
+      back(undefined, `${check.email} was invited a moment ago. If the email doesn’t arrive, press Resend invite.`);
+    }
     if (added === "full") {
       back("Somebody else was invited at the same moment, and your team is now full. Remove somebody first.");
     }
