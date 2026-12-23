@@ -13,7 +13,8 @@ import { INVITE_TTL_HOURS } from "@/lib/invite-expiry";
 import { sendInviteEmail } from "@/lib/email";
 import { checkOutbound } from "@/lib/outbound-gate-store";
 import { EMAIL_FROM_ADDRESS } from "@/lib/config";
-import { checkInvite, checkRevoke } from "@/lib/team";
+import { checkInvite, checkRevoke, seatLimit } from "@/lib/team";
+import { addInviteWithinSeats } from "@/lib/team-store";
 import { getWorkspaceEntitlement } from "@/lib/billing-query";
 import { seatsForPlan } from "@/lib/pricing";
 import { rateLimitDurable } from "@/lib/rate-limit-store";
@@ -54,6 +55,17 @@ import { listTeam } from "./queries";
  */
 const TEAM_INVITES_PER_WINDOW = 20;
 const TEAM_INVITE_WINDOW_MS = 12 * 60 * 60_000;
+
+/** What the client's access log says when an invite wrote nothing. */
+const NOT_ADDED = {
+  // They do hold an invite, just not from this press.
+  already: (email) => `Team: the second invite to ${email} was not needed; they were already invited`,
+  full: (email) => `Team: ${email} was not invited after all (the team was full)`,
+  busy: (email) => `Team: ${email} was not invited after all (too many invites at once)`,
+} satisfies Record<
+  Exclude<Awaited<ReturnType<typeof addInviteWithinSeats>>, "added">,
+  (email: string) => string
+>;
 
 /** The caller's workspace and their own agent row, or a redirect. */
 async function requireClient() {
@@ -167,11 +179,27 @@ async function inviteAddress(
   let secret: string;
   if (check.renew === undefined) {
     const invite = freshInvite();
-    await db.insert(agents).values({
+    // Counted again inside the insert: two invites sent together could both
+    // pass the check above and both take the last seat (lib/team-store.ts).
+    const added = await addInviteWithinSeats({
       workspaceId: workspace.id,
       email: check.email,
-      ...invite.row,
+      limit: seatLimit(seats.allowed),
+      invite: invite.row,
     });
+    if (added !== "added") {
+      // The access log already says "invited", because the record is written
+      // before the act (lib/operator-actions.ts). Say what happened. If
+      // this line cannot be written, the refusal below still stands.
+      await recordOperatorAction("operator_settings_changed", NOT_ADDED[added](check.email));
+    }
+    if (added === "already") {
+      back(undefined, `${check.email} was invited a moment ago. If the email doesn’t arrive, press Resend invite.`);
+    }
+    if (added === "full") {
+      back("Somebody else was invited at the same moment, and your team is now full. Remove somebody first.");
+    }
+    if (added === "busy") back("That invite wasn’t added. Try again.");
     secret = invite.secret;
   } else {
     const renewed = await renewInvite(check.renew, workspace.id);

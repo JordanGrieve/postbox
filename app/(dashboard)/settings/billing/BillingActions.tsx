@@ -1,8 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { formatPrice } from "@/lib/pricing";
 import { Button } from "@/components/Button";
 import LiveRegion from "@/components/LiveRegion";
 import { EditorActions, SettingRow, escapeCloses, useFieldError, useSave, type Done } from "../SettingRow";
@@ -17,76 +16,116 @@ import { EditorActions, SettingRow, escapeCloses, useFieldError, useSave, type D
  * to use Manage instead (lib/stripe.ts checkoutRefusal).
  */
 
-type PlanSummary = { id: string; name: string; price: number; tagline: string };
-
 function go(url: string) {
   window.location.assign(url);
 }
 
-/** "Payments: Not set up yet" with Choose a plan, when Stripe is configured. */
-export function ChoosePlanRow({ plans }: { plans: PlanSummary[] }) {
+/** The plan last pressed, across the cards. The others never open. */
+let lastChosen = "";
+
+/**
+ * One checkout request at a time, across the cards (23 Dec 2026). Opening a
+ * checkout expires the workspace's others (lib/checkout-session.ts), so with
+ * two in flight the one we followed could be the one that had just been
+ * closed. A press waits its turn, and drops out if another plan was pressed
+ * while it waited.
+ */
+let turn: Promise<unknown> = Promise.resolve();
+
+/** How long to wait for Stripe's page before the buttons work again. */
+const LEAVING_MS = 15_000;
+
+/**
+ * On the way to Stripe. The page stays pressable until Stripe's loads, and
+ * another press would expire the checkout being opened. Over when the page is
+ * shown again (Back), or when Stripe never came.
+ */
+function leaving(): Promise<void> {
+  return new Promise((resolve) => {
+    const over = () => {
+      window.removeEventListener("pageshow", over);
+      clearTimeout(timer);
+      // Whatever was pressed meanwhile is dropped, not opened on return.
+      lastChosen = "";
+      resolve();
+    };
+    const timer = setTimeout(over, LEAVING_MS);
+    window.addEventListener("pageshow", over);
+  });
+}
+
+/**
+ * Why Stripe did not open. It takes focus, as every refused submit does
+ * (STYLE-GUIDE §5): there is no field here for the error to be about.
+ */
+function OpenError({ error }: { error: string | null }) {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (error) ref.current?.focus();
+  }, [error]);
   return (
-    <SettingRow
-      label="Payments"
-      read={<span className="stg-biz-value stg-biz-value--empty">Not set up yet</span>}
-      note="Choose a plan to pay by card. Nothing is charged until you do."
-      quietNote
-      actionText="Choose a plan"
-      actionLabel="Choose a plan to pay by card"
-      editor={(done) => <PlanPicker plans={plans} done={done} />}
-    />
+    <LiveRegion as="span" kind="alert" className="stg-biz-note" ref={ref} focusable>
+      {error}
+    </LiveRegion>
   );
 }
 
-function PlanPicker({ plans, done }: { plans: PlanSummary[]; done: Done }) {
+/**
+ * A plan card's button: straight to Stripe's checkout, which shows the price
+ * again and takes the card. Only the plan's id is sent. Pressing a second
+ * plan while the first is opening goes to the second.
+ */
+export function ChoosePlanButton({ id, name }: { id: string; name: string }) {
   const { save, saving, error } = useSave<{ url?: string }>("/api/billing/checkout", {
     method: "POST",
     refresh: false,
   });
-  const [choice, setChoice] = useState(plans[0]?.id ?? "");
-  const { errorId } = useFieldError(error);
+  const [waiting, setWaiting] = useState(false);
+  const opening = waiting || saving;
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    const result = await save({ plan: choice });
-    if (result?.url) go(result.url);
+  /** This plan's turn: open it, unless another was pressed meanwhile. */
+  async function open() {
+    if (lastChosen !== id) return;
+    const result = await save({ plan: id });
+    if (!result?.url || lastChosen !== id) return;
+    go(result.url);
+    await leaving();
   }
 
   return (
-    <form className="stg-biz-editor" onSubmit={submit}>
-      <fieldset className="stg-biz-choices">
-        <legend className="stg-sr-only">Plan</legend>
-        {plans.map((p, i) => (
-          <div className="stg-biz-choice" key={p.id}>
-            <input
-              id={`plan-${p.id}`}
-              type="radio"
-              name="plan"
-              value={p.id}
-              checked={choice === p.id}
-              autoFocus={i === 0}
-              aria-describedby={`plan-${p.id}-hint`}
-              onChange={() => setChoice(p.id)}
-              onKeyDown={escapeCloses(done)}
-            />
-            <label className="stg-biz-choice-label" htmlFor={`plan-${p.id}`}>
-              {p.name} — {formatPrice(p.price)} a month
-            </label>
-            <span className="stg-biz-choice-hint" id={`plan-${p.id}-hint`}>
-              {p.tagline}
-            </span>
-          </div>
-        ))}
-      </fieldset>
-      <EditorActions
-        saving={saving}
-        canSave={!!choice}
-        saveText="Continue to payment"
-        onCancel={() => done(false)}
-        error={error}
-        errorId={errorId}
-      />
-    </form>
+    <>
+      <Button
+        variant="secondary"
+        wide
+        aria-disabled={opening || undefined}
+        onClick={async () => {
+          // Before the guard: pressing a plan again while it is opening
+          // makes it the last one pressed.
+          lastChosen = id;
+          if (opening) return;
+          setWaiting(true);
+          turn = turn.then(open);
+          await turn;
+          setWaiting(false);
+        }}
+      >
+        {opening ? "Opening…" : `Choose ${name}`}
+      </Button>
+      <OpenError error={error} />
+    </>
+  );
+}
+
+/**
+ * Paid, but Stripe has not told us yet: load the page again to see
+ * whether the plan has changed. A whole load, not router.refresh(), so a
+ * screen reader hears the page again whatever the answer is.
+ */
+export function CheckAgainButton() {
+  return (
+    <Button variant="secondary" onClick={() => window.location.reload()}>
+      Check again
+    </Button>
   );
 }
 
@@ -99,19 +138,18 @@ export function ManageBillingButton() {
   return (
     <>
       <Button
-        variant="tertiary"
+        wide
         aria-label="Manage billing in Stripe"
-        disabled={saving}
+        aria-disabled={saving || undefined}
         onClick={async () => {
+          if (saving) return;
           const result = await save({});
           if (result?.url) go(result.url);
         }}
       >
         {saving ? "Opening…" : "Manage"}
       </Button>
-      <LiveRegion as="span" kind="alert" className="stg-biz-note">
-        {error}
-      </LiveRegion>
+      <OpenError error={error} />
     </>
   );
 }

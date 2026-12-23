@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ButtonLink } from "@/components/Button";
 import MarketingNav from "@/components/marketing/MarketingNav";
+import ScrollReveal from "@/components/marketing/ScrollReveal";
 import MarketingFooter from "@/components/marketing/MarketingFooter";
 import JsonLd from "@/components/marketing/JsonLd";
 import type { Metadata } from "next";
@@ -282,6 +283,7 @@ export default function PricingPage() {
       </main>
 
       <MarketingFooter />
+      <ScrollReveal />
       {/* What the page says, for search engines: the product with its three
           prices, and the questions above. Built from the same constants. */}
       <JsonLd data={softwareJsonLd()} />

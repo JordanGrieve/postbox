@@ -13,7 +13,6 @@ import { ButtonLink } from "@/components/Button";
 export function SettingsHeader({ title, sub }: { title: string; sub: string }) {
   return (
     <header className="stg-head">
-      <p className="stg-eyebrow">Settings</p>
       <h1 className="stg-title">{title}</h1>
       <p className="stg-sub">{sub}</p>
     </header>

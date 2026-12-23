@@ -1,4 +1,6 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
+import HeldMessageList from "@/components/mail/HeldMessageList";
 import MessageList from "@/components/mail/MessageList";
 import { parseId } from "@/lib/ids";
 import { resolveViewer } from "@/lib/viewer";
@@ -11,7 +13,8 @@ import {
   ticketForView,
   toMailRow,
 } from "../../queries";
-// For the cards MessageList draws while a tab is switching.
+// For the cards MessageList draws while a tab is switching, and the list
+// skeleton HeldMessageList draws when it has nothing to hold.
 import "../../../skeleton.css";
 
 /*
@@ -38,7 +41,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
  * node_modules/next/dist/docs/01-app/03-api-reference/03-file-conventions/layout.md,
  * "Query params").
  *
- * TWO RULES THIS FILE MUST KEEP, or the list starts flashing again:
+ * THREE RULES THIS FILE MUST KEEP, or the list starts flashing again:
  *
  *  1. There is no `loading.tsx` in this folder. Adding one would make it the
  *     list's Suspense fallback, which is precisely the bug that was fixed.
@@ -49,6 +52,14 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
  *     this component awaits, the whole segment suspends with nothing to show,
  *     Next walks up to (dashboard)/loading.tsx, and every pane skeletons —
  *     measured, not assumed.
+ *
+ *  3. The promise child stays inside the Suspense below (14 Dec 2026). Rule 2
+ *     alone was enough while links prefetched; once they stopped, the promise
+ *     child itself suspended on every first click from /inbox and, with no
+ *     boundary inside the new segment, fell through to (dashboard)/loading.tsx
+ *     — the "wrong skeleton" Jordan saw. Reproduced in a scratch Next 16.4.6
+ *     app with this route shape. The fallback is HeldMessageList: the list
+ *     already on screen, with the clicked row selected.
  */
 export default function TicketListPane({
   params,
@@ -59,7 +70,11 @@ export default function TicketListPane({
 }) {
   // Unwrapped with .then() rather than awaited so ListPane takes a plain
   // number and this component stays synchronous. See rule 2 above.
-  return <>{params.then((p) => <ListPane idParam={p.id} searchParams={searchParams} />)}</>;
+  return (
+    <Suspense fallback={<HeldMessageList />}>
+      {params.then((p) => <ListPane idParam={p.id} searchParams={searchParams} />)}
+    </Suspense>
+  );
 }
 
 async function ListPane({

@@ -86,7 +86,7 @@ Rules:
 | `--surface`, `--surface-2`, `--surface-3` | Card, page ground, inset ground (inputs, chips) |
 | `--text`, `--text-2`, `--text-3`, `--text-4` | Ink, from headline to the palest AAA-passing label |
 | `--muted`, `--muted-2` | Secondary text. Already AAA on `--surface-3`; do not lighten them |
-| `--accent`, `--accent-grad` | The accent: dark green `#174a33` in light, light green `#8fd4ac` in dark (from Jordan's mockup, 19 Nov 2026; it was monochrome from 11 Nov). Light's grounds are the mockup's warm greys (`#f3f2ee` page, `#ecebe6` inset) with white cards. `--accent-grad` is a flat one-colour gradient; use it for filled buttons |
+| `--accent`, `--accent-grad` | The accent: dark green `#174a33` in light, light green `#8fd4ac` in dark (from Jordan's mockup, 19 Nov 2026; it was monochrome from 11 Nov). Light's grounds are the mockup's warm greys (`#f3f2ee` page, `#ecebe6` inset) with white cards. `--accent-grad` is a flat one-colour gradient; a gradient cannot fade, so anything that changes colour on hover (every `.stg-button`) is filled with `--accent` |
 | `--on-accent` | The ink on the accent: white in light, near-black in dark. Never write `#fff` on an accent background; the dark theme would be white on white, and `tests/contrast-tokens.test.ts` fails on it |
 | `--accent-text`, `--accent-chip`, `--accent-soft` | Accent ink and the neutral grounds it sits on |
 | `--tag-a/b/c-fg` + `-bg` | Label and source chip pairs (green / neutral / amber) |
@@ -253,7 +253,7 @@ fourth variant, or an old button style coming back.
 
 | `variant` | For | Looks like |
 | --- | --- | --- |
-| `primary` (the default) | The one thing this part of the screen is for | `--accent-grad`, `--on-accent` ink |
+| `primary` (the default) | The one thing this part of the screen is for | `--accent`, `--on-accent` ink |
 | `secondary` | The other half of a pair; a way back; anything that isn't the point | `--surface-3`, `--border-strong`, `--text` ink; fills with the accent on hover |
 | `tertiary` | A quiet action in a row or under a block ("Change", "See every step") | Text only, `--accent-text` ink |
 
@@ -360,9 +360,21 @@ under 3:1 on the nav.
 ### Motion
 
 Transitions `--dur-fast` (160ms) ease; sheet and drawer `--dur-base` (220ms). Do not write your own
-`prefers-reduced-motion` block — the blanket rule at the end of
+`prefers-reduced-motion` block (scroll-linked motion, below, is the one
+exception) — the blanket rule at the end of
 `globals.css` covers every animation and transition, and
 `tests/reduced-motion.test.ts` pins that it is last.
+
+**On the public pages, blocks rise into place as they are scrolled to**
+(23 Dec 2026). A new section made of `.home-section` and the usual grids gets
+it from `<ScrollReveal />` (`components/marketing/ScrollReveal.tsx`) with
+nothing to add; a new kind of grid goes in its `GROUPS`. The arrival plays
+through once started, because a fade tied to the scroll position leaves text
+under 7:1 wherever somebody stops. Only movement may follow the scroll
+(`animation-timeline`), and only inside
+`@media (prefers-reduced-motion: no-preference)`: the blanket rule shortens
+durations, and those animations have none. Not on the contact form, the legal
+pages or any signed-in screen.
 
 ## 6. Adding a page
 

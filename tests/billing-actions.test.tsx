@@ -17,7 +17,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 import {
-  ChoosePlanRow,
+  ChoosePlanButton,
   CloseWorkspaceRow,
 } from "../app/(dashboard)/settings/billing/BillingActions";
 
@@ -35,6 +35,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // On its way to Stripe, the page holds the next press until it is shown
+  // again. End that here, or it would hold the next test's.
+  window.dispatchEvent(new Event("pageshow"));
   cleanup();
   vi.unstubAllGlobals();
 });
@@ -81,30 +84,98 @@ describe("CloseWorkspaceRow", () => {
   });
 });
 
-describe("ChoosePlanRow", () => {
+describe("ChoosePlanButton", () => {
   it("posts only the plan id and follows Stripe's URL", async () => {
     fetchMock.mockResolvedValueOnce(
       new Response(JSON.stringify({ url: "https://checkout.stripe.com/c/abc" }), { status: 200 }),
     );
-    render(
-      <dl>
-        <ChoosePlanRow
-          plans={[
-            { id: "starter", name: "Starter", price: 12, tagline: "For one inbox" },
-            { id: "growth", name: "Growth", price: 29, tagline: "Adds newsletters" },
-          ]}
-        />
-      </dl>,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Choose a plan to pay by card" }));
-    fireEvent.click(screen.getByRole("radio", { name: /Growth/ }));
+    render(<ChoosePlanButton id="growth" name="Growth" />);
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Continue to payment" }));
+      fireEvent.click(screen.getByRole("button", { name: "Choose Growth" }));
     });
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("/api/billing/checkout");
     expect(JSON.parse(String(init.body))).toEqual({ plan: "growth" });
     expect(assign).toHaveBeenCalledWith("https://checkout.stripe.com/c/abc");
+  });
+
+  it("puts focus on the reason when checkout is refused", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: "You already have a subscription." }), { status: 409 }),
+    );
+    render(<ChoosePlanButton id="growth" name="Growth" />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Choose Growth" }));
+    });
+    expect(screen.getByRole("alert").textContent).toBe("You already have a subscription.");
+    expect(document.activeElement).toBe(screen.getByRole("alert"));
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  /** A press, and everything it set off that needs no answer. */
+  const press = (button: HTMLElement) => act(async () => void fireEvent.click(button));
+
+  /** Holds each plan's checkout open until the test answers it. */
+  function heldCheckouts() {
+    const answer: Record<string, () => void> = {};
+    fetchMock.mockImplementation(
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((resolve) => {
+          const { plan } = JSON.parse(String(init.body)) as { plan: string };
+          answer[plan] = () =>
+            resolve(new Response(JSON.stringify({ url: `https://checkout.stripe.com/${plan}` }), { status: 200 }));
+        }),
+    );
+    render(
+      <>
+        <ChoosePlanButton id="starter" name="Starter" />
+        <ChoosePlanButton id="growth" name="Growth" />
+      </>,
+    );
+    return answer;
+  }
+
+  // Opening one expires the workspace's others, so two requests in flight
+  // could have sent somebody to the one just closed (23 Dec 2026).
+  it("asks for one checkout at a time, and goes to the plan pressed last", async () => {
+    const answer = heldCheckouts();
+    await press(screen.getByRole("button", { name: "Choose Starter" }));
+    await press(screen.getByRole("button", { name: "Choose Growth" }));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByRole("button", { name: "Opening…" })).toHaveLength(2);
+    await act(async () => answer.starter());
+    expect(assign).not.toHaveBeenCalled();
+    await act(async () => answer.growth());
+    expect(assign.mock.calls).toEqual([["https://checkout.stripe.com/growth"]]);
+  });
+
+  it("ignores every press while Stripe's page loads, and works again on Back", async () => {
+    // Another request would have expired the checkout they were arriving at.
+    const answer = heldCheckouts();
+    await press(screen.getByRole("button", { name: "Choose Starter" }));
+    await act(async () => answer.starter());
+    expect(assign).toHaveBeenCalledTimes(1);
+    await press(screen.getByRole("button", { name: "Opening…" }));
+    await press(screen.getByRole("button", { name: "Choose Growth" }));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => void window.dispatchEvent(new Event("pageshow")));
+    expect(fetchMock, "coming back must not open the plan pressed meanwhile").toHaveBeenCalledTimes(1);
+    await press(screen.getByRole("button", { name: "Choose Growth" }));
+    await act(async () => answer.growth());
+    expect(assign).toHaveBeenLastCalledWith("https://checkout.stripe.com/growth");
+  });
+
+  it("counts pressing the first plan again while it is still opening", async () => {
+    const answer = heldCheckouts();
+    // Growth drops out when its turn comes: Starter was pressed after it.
+    const starter = screen.getByRole("button", { name: "Choose Starter" });
+    await press(starter);
+    await press(screen.getByRole("button", { name: "Choose Growth" }));
+    await press(starter);
+    await act(async () => answer.starter());
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(assign.mock.calls).toEqual([["https://checkout.stripe.com/starter"]]);
   });
 });

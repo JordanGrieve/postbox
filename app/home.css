@@ -221,8 +221,18 @@
   font-weight: var(--fw-bold);
 }
 
-.home-menu-link[aria-current="page"] {
+/*
+  Where you are, in the bar and in the phone menu (23 Dec 2026): the page, or
+  the homepage's Features section while it is on screen (FeaturesLink.tsx).
+  The bar had aria-current and no style for it, so nothing showed. Underlined
+  as well as coloured, so it is not colour alone and forced colours keep it.
+*/
+.home-nav-link[aria-current],
+.home-menu-link[aria-current] {
   color: var(--accent-text);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: var(--space-8);
 }
 
 .home-menu-actions {
@@ -283,8 +293,11 @@
   min-height: var(--tap-min, 44px);
 }
 
-.home-nav-link:hover {
+.home-nav-link:not([aria-current]):hover {
   color: var(--text);
+}
+
+.home-nav-link:hover {
   background: var(--surface);
 }
 
@@ -697,5 +710,78 @@
   }
   .home-show-shot {
     padding: 0;
+  }
+}
+
+/* ── scroll motion ───────────────────────────────────────────── */
+
+/*
+  Blocks rise into place as they are scrolled to (23 Dec 2026;
+  components/marketing/ScrollReveal.tsx sets the attribute and says why it is
+  a trigger). Only on a screen, so a printed page is whole. A waiting block
+  that is tabbed into shows at once: focus must never land on something
+  unseen.
+*/
+@media screen {
+  [data-reveal="waiting"]:not(:focus-within) {
+    opacity: 0;
+    translate: 0 36px;
+    scale: 0.97;
+  }
+}
+
+[data-reveal="in"] {
+  transition:
+    opacity var(--dur-reveal) var(--ease-arrive),
+    translate var(--dur-reveal) var(--ease-arrive),
+    scale var(--dur-reveal) var(--ease-arrive);
+}
+
+/*
+  The depth: the hero's window leans back and stands up as the page moves, and
+  the windows further down drift a little slower than the words beside them,
+  so they sit behind the page rather than on it.
+
+  Tied to the scroll position, in CSS, so no script runs while scrolling. A
+  browser without it shows the windows still. Movement only, never opacity:
+  somebody can stop anywhere, and the text must read there. Asked for only
+  where motion is welcome, because the blanket reduced-motion rule shortens
+  durations and these have none.
+*/
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .home-shot > .pshot-frame {
+      transform-origin: 50% 0;
+      animation: home-stand-up linear both;
+      animation-timeline: scroll(root);
+      animation-range: 0 480px;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (min-width: 901px) {
+  @supports (animation-timeline: view()) {
+    .home-show-shot > .pshot-frame {
+      animation: home-drift linear both;
+      animation-timeline: view();
+    }
+  }
+}
+
+@keyframes home-stand-up {
+  from {
+    transform: perspective(1400px) rotateX(9deg) scale(0.97);
+  }
+  to {
+    transform: perspective(1400px) rotateX(0deg) scale(1);
+  }
+}
+
+@keyframes home-drift {
+  from {
+    transform: translateY(-36px);
+  }
+  to {
+    transform: translateY(36px);
   }
 }

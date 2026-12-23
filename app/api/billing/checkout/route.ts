@@ -11,6 +11,7 @@ import {
 } from "@/lib/stripe";
 import { PLANS, type PlanId } from "@/lib/pricing";
 import { APP_URL } from "@/lib/config";
+import { openOnlyCheckout } from "@/lib/checkout-session";
 
 /**
  * Start a Stripe Checkout session for the signed-in workspace.
@@ -89,6 +90,8 @@ export async function POST(req: Request): Promise<Response> {
   if (!ws) return Response.json({ error: "No workspace" }, { status: 403 });
 
   // A second checkout would be a second subscription. See checkoutRefusal.
+  // This is the quick answer; openOnlyCheckout below asks Stripe, which knows
+  // about a payment before our webhook does.
   const refusal = checkoutRefusal(ws);
   if (refusal) return Response.json({ error: refusal }, { status: 409 });
 
@@ -137,7 +140,7 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   const base = APP_URL.replace(/\/$/, "");
-  const session = await stripe.checkout.sessions.create({
+  const opened = await openOnlyCheckout(stripe, {
     mode: "subscription",
     customer: customerId,
     line_items: [{ price: priceId, quantity: 1 }],
@@ -153,9 +156,9 @@ export async function POST(req: Request): Promise<Response> {
     allow_promotion_codes: true,
   });
 
-  if (!session.url) {
-    return Response.json({ error: "Stripe returned no URL" }, { status: 502 });
+  if (!opened.ok) {
+    return Response.json({ error: opened.error }, { status: opened.status });
   }
 
-  return Response.json({ url: session.url });
+  return Response.json({ url: opened.url });
 }

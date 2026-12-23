@@ -109,6 +109,21 @@ describe("three buttons, drawn once", () => {
   });
 });
 
+describe("hover fades instead of blinking (23 Dec 2026)", () => {
+  /*
+    A gradient cannot be transitioned. The primary was filled with one and
+    hovered to a plain colour, so the fill vanished at once and the new one
+    faded in from nothing: the page showed through the button.
+  */
+  it("no .stg-button rule is filled with a gradient", () => {
+    const rules = [...code("app/globals.css").matchAll(/([^{}]*\.stg-button[^{}]*)\{([^{}]*)\}/g)];
+    const fills = rules.filter((r) => /background/.test(r[2]));
+    expect(fills.length, "found no button fills to check").toBeGreaterThan(5);
+    const gradients = fills.filter((r) => /-grad\)|gradient\(/.test(r[2])).map((r) => r[1].trim());
+    expect(gradients).toEqual([]);
+  });
+});
+
 describe("the components", () => {
   it("a Button is a primary that does not submit, unless it is told to", () => {
     expect(renderToStaticMarkup(<Button>Save</Button>)).toBe(
