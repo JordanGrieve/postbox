@@ -226,6 +226,79 @@ describe("a sheet pulled up past its stop", () => {
   }
 });
 
+/*
+  Jordan's iPhone, 26 Dec 2026: the trial banner lay over the burger, and the
+  pill over the customer's name.
+*/
+describe("the bars at the top of a small screen do not cover each other", () => {
+  /** Selectors, of those given, that something else is drawn over (or that are missing). */
+  const covered = (page: Page, selectors: string[]) =>
+    page.evaluate(
+      (all) =>
+        all.filter((selector) => {
+          const el = document.querySelector(selector);
+          if (!el) return true;
+          const r = el.getBoundingClientRect();
+          return [r.left + 2, r.left + r.width / 2, r.right - 2].some((x) => {
+            const hit = document.elementFromPoint(x, r.top + r.height / 2);
+            return !hit || !el.contains(hit);
+          });
+        }),
+      selectors,
+    );
+
+  const shot = async (page: Page, name: string) => {
+    if (process.env.BARS_SHOT_OUT) {
+      await page.screenshot({ path: `${process.env.BARS_SHOT_OUT}/${name}.png` });
+    }
+  };
+
+  for (const theme of ["light", "dark"]) {
+    for (const width of [320, 390, 768, 1024]) {
+      it(`the top bar starts under the trial banner, at ${width}px (${theme})`, async () => {
+        const page = await open("show=list", { ...PHONE, width }, theme);
+        await settled(page);
+        const banner = await box(page, ".pbt-slot");
+        expect((await box(page, ".pbm-topbar")).top).toBeCloseTo(banner.bottom, 0);
+        await shot(page, `list-${width}-${theme}`);
+        expect(await covered(page, [".pbm-burger", ".pbi-stop", ".pbi-summary"])).toEqual([]);
+      });
+    }
+
+    for (const width of [320, 390, 768]) {
+      it(`a conversation's header is clear of the pill, at ${width}px (${theme})`, async () => {
+        const page = await open("show=thread", { ...PHONE, width }, theme);
+        await settled(page);
+        await shot(page, `thread-${width}-${theme}`);
+        expect(
+          await covered(page, [
+            ".pbm-back",
+            ".pbm-thread-name",
+            ".pbm-thread-email",
+            ".pbm-thread-actions .stg-button",
+            ".pbm-thread-actions .pbm-icon-btn",
+            ".pbi-stop",
+          ]),
+        ).toEqual([]);
+        const done = await box(page, ".pbm-thread-actions .stg-button");
+        const details = await box(page, ".pbm-thread-actions .pbm-icon-btn");
+        expect(details.left - done.right).toBeCloseTo(4, 1);
+      });
+    }
+  }
+
+  it("nothing behind the trial banner shows through it", async () => {
+    const page = await open("show=list", PHONE, "dark");
+    const alpha = await page.$eval(".pbt-slot", (el) => {
+      const ctx = document.createElement("canvas").getContext("2d")!;
+      ctx.fillStyle = getComputedStyle(el).backgroundColor;
+      ctx.fillRect(0, 0, 1, 1);
+      return ctx.getImageData(0, 0, 1, 1).data[3];
+    });
+    expect(alpha).toBe(255);
+  });
+});
+
 describe("the impersonation pill is under whatever covers the page", () => {
   const overPill = async (page: Page) => {
     const pill = await box(page, ".pbi-stop");
