@@ -166,6 +166,8 @@ describe("an email whose words have to be fetched", () => {
       async () => new Response("busy", { status: 500 }),
       async () => new Response("slow down", { status: 429 }),
       async () => new Response("bad key", { status: 401 }),
+      async () =>
+        Response.json({ name: "validation_error", message: "API key is invalid" }, { status: 400 }),
       async () => Promise.reject(new TypeError("fetch failed")),
     ]) {
       resendAnswers(failing);
@@ -179,6 +181,19 @@ describe("an email whose words have to be fetched", () => {
     expect((await arrives(mail)).status).toBe(201);
     const [ticket] = await inboxOf(bakery);
     expect((await conversation(ticket!.id))[0]?.body).toBe("Do you do wedding cakes?");
+  });
+
+  it("is filed without them once Resend may stop offering it", async () => {
+    resendAnswers(async () => new Response("busy", { status: 500 }));
+    const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+    expect((await arrives({ ...announced(), created_at: hoursAgo(5) })).status).toBe(503);
+    expect((await arrives({ ...announced(), created_at: "not a time" })).status).toBe(503);
+    expect(await inboxOf(bakery)).toEqual([]);
+
+    expect((await arrives({ ...announced(), created_at: hoursAgo(7) })).status).toBe(201);
+    const [ticket] = await inboxOf(bakery);
+    expect((await conversation(ticket!.id))[0]?.body).toBe("(empty message)");
+    expect(h.notify).toHaveBeenCalledTimes(1);
   });
 
   it("is still filed when Resend no longer has it: somebody wrote", async () => {

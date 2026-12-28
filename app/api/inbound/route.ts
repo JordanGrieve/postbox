@@ -117,14 +117,18 @@ export async function POST(req: Request) {
         customer's words were gone from the inbox for good. Refused before
         anything is written, Resend delivers it again (its retries run from
         seconds to hours), and it arrives late but whole.
+
+        Not for ever: once Resend's retries run out nothing would be left to
+        say that anybody wrote. So one that has waited long enough is filed
+        without its words.
       */
-      if (full === "unavailable") {
+      if (full === "unavailable" && !waitedLongEnough(payload, data)) {
         return json(
           { error: "Could not read the email yet. Try again shortly." },
           { status: 503, headers: { "Retry-After": "60" } },
         );
       }
-      if (full) {
+      if (full && full !== "unavailable") {
         const nonNull = Object.fromEntries(
           Object.entries(full).filter(([, v]) => v != null),
         );
@@ -375,6 +379,23 @@ async function inboundLimited(
 // and two copies of a signature verifier is how one of them quietly weakens.
 
 /**
+ * True once an email has been refused for so long that Resend may not offer it
+ * again. Its last tries come about 2.5, 7.5, 17.5 and 27.5 hours after the
+ * first, so six hours files it at 7.5, with two more behind that one.
+ *
+ * With no readable time on it, false: the retries are there to be used.
+ */
+function waitedLongEnough(
+  payload: Record<string, unknown>,
+  data: Record<string, unknown>,
+): boolean {
+  const announced = Date.parse(asString(payload.created_at) || asString(data.created_at));
+  return Date.now() - announced > WAIT_FOR_WORDS_MS;
+}
+
+const WAIT_FOR_WORDS_MS = 6 * 60 * 60_000;
+
+/**
  * Fetch the full received email (text/html body + headers) from Resend —
  * the webhook event itself only carries metadata.
  *
@@ -400,7 +421,10 @@ async function fetchReceivedEmail(
     );
     if (!res.ok) {
       console.error("[inbound] fetch received email failed:", res.status);
-      return RETRY_LATER.has(res.status) || res.status >= 500 ? "unavailable" : null;
+      if (RETRY_LATER.has(res.status) || res.status >= 500) return "unavailable";
+      // Resend answers 400, not 401, to a wrong key when asked for an email.
+      if (res.status === 400 && /api key/i.test(await res.text())) return "unavailable";
+      return null;
     }
     return (await res.json()) as Record<string, unknown>;
   } catch (err) {
