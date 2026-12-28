@@ -107,6 +107,7 @@ describe("a WordPress Contact Form 7 form", () => {
   neither the client nor the customer was told.
 */
 describe("the answers we have no column for", () => {
+  const LEFT_OUT = "left out, as it looked private";
   const filled = (more: Record<string, string>) =>
     readContactSubmission({
       name: "Priya",
@@ -144,7 +145,81 @@ describe("the answers we have no column for", () => {
       utm_source: "news",
       form_id: "7",
     });
+    // Named, so the client knows there was one, and never shown.
+    expect(s.extras).toEqual(
+      ["Password", "Account password", "Card number", "Cvc"].map((label) => ({ label, value: LEFT_OUT })),
+    );
+    expect(messageWithExtras(s.message, s.extras)).not.toMatch(/hunter2|4242|123|03AG|abc|bot/);
+  });
+
+  it.each([
+    "card[number]", "credit_card[number]", "payment[card][number]",
+    "card[security_code]", "security_code", "credit_card[verification_value]",
+    "cc-csc", "card_num", "ccnum", "expiry_date", "exp_month", "password[first]",
+    "user[password][confirm]", "account[password][]", "user[pass]", "pass", "pass1",
+    "user_pass", "passphrase", "pin", "user[pin]", "otp", "ssn",
+    "national_insurance_number", "routing_number", "client_secret",
+  ])("hide what was typed into %s", (field) => {
+    const { extras } = filled({ [field]: "s3cr3t-value" });
+    expect(extras).toEqual([{ label: expect.any(String), value: LEFT_OUT }]);
+  });
+
+  it.each([
+    "session_id", "PHPSESSID", "authorization", "auth_key", "api_key", "csrfmiddlewaretoken",
+    "gform_submit", "is_submit_3", "state_3", "hs_context", "hubspotutk", "form_build_id",
+    "ak_js_1", "altcha", "page_url", "user_agent", "msclkid", "mc_eid", "utm_source",
+  ])("leave out %s, which no customer typed", (field) => {
+    expect(filled({ [field]: "s3cr3t-value" }).extras).toEqual([]);
+  });
+
+  it("hide a card number typed into any other field", () => {
+    for (const typed of ["4242424242424242", "my card is 4242 4242 4242 4242 thanks", "3782-822463-10005"]) {
+      expect(filled({ anything_else: typed }).extras, typed).toEqual([
+        { label: "Anything else", value: LEFT_OUT },
+      ]);
+    }
+    // One digit out, and a phone's IMEI: neither is a card.
+    for (const typed of ["4242424242424241", "490154203237518"]) {
+      expect(filled({ imei: typed }).extras, typed).toEqual([{ label: "Imei", value: typed }]);
+    }
+  });
+
+  it("keep a leaving date, card notes, a PIN code and names in any alphabet", () => {
+    expect(
+      filled({
+        check_out: "12 January",
+        card_notes: "Happy birthday Sam",
+        "PIN code": "560001",
+        shipping_method: "Collect",
+        state: "Ohio",
+        "Телефон": "07700 900123",
+        "pet[name]": "Rex",
+        "billing[city]": "Stroud",
+        "shipping[city]": "Bath",
+      }).extras.map((e) => `${e.label}: ${e.value}`),
+    ).toEqual([
+      "Check out: 12 January",
+      "Card notes: Happy birthday Sam",
+      "Pin code: 560001",
+      "Shipping method: Collect",
+      "State: Ohio",
+      "Телефон: 07700 900123",
+      "Name: Rex",
+      "City: Stroud",
+      "City: Bath",
+    ]);
+    expect(filled({ checkout: "Check out" }).extras, "Shopify's button").toEqual([]);
+  });
+
+  it("do not repeat the name, email or message posted under a second spelling", () => {
+    const s = filled({ "contact[name]": "Priya", "contact[body]": "Where is my order?" });
     expect(s.extras).toEqual([]);
+  });
+
+  it("are read in good time whatever the field is called", () => {
+    const started = performance.now();
+    filled({ ["[".repeat(200_000)]: "x" });
+    expect(performance.now() - started).toBeLessThan(500);
   });
 
   it("keeps an ordinary field that only looks like one of those", () => {
@@ -157,7 +232,8 @@ describe("the answers we have no column for", () => {
   it("are capped, and one cannot pose as another", () => {
     const many = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`q${i}`, "x".repeat(2000)]));
     const s = filled(many);
-    expect(s.extras).toHaveLength(20);
+    expect(s.extras).toHaveLength(21);
+    expect(s.extras[20]).toEqual({ label: "More answers not shown", value: "20" });
     expect(Math.max(...s.extras.map((e) => e.value.length))).toBe(500);
     expect(filled({ size: "Large\nPaid: yes" }).extras).toEqual([{ label: "Size", value: "Large Paid: yes" }]);
   });

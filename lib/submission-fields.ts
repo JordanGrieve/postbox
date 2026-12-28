@@ -58,15 +58,22 @@ export type ContactSubmission = {
  * one key rather than three.
  */
 export function normaliseFieldName(raw: string): string {
-  const brackets = raw.match(/\[([^\]]*)\]/g);
-  const inner = brackets
-    ? brackets[brackets.length - 1].slice(1, -1)
-    : raw;
+  return innerName(raw).toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+/** The innermost part of a namespaced name, as it was written. */
+function innerName(raw: string): string {
+  // Cut before the search: a name that is nothing but opening brackets makes it
+  // take time by the square of its length, and anyone can post one.
+  const name = raw.slice(0, MAX_NAME);
+  const brackets = name.match(/\[([^\]]*)\]/g);
+  const inner = brackets ? brackets[brackets.length - 1].slice(1, -1) : name;
   // An empty final segment means an array field like `tags[]`; fall back to
   // the part before the brackets so `contact[]` does not normalise to "".
-  const chosen = inner.trim() === "" ? raw.split("[")[0] : inner;
-  return chosen.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return inner.trim() === "" ? name.split("[")[0] : inner;
 }
+
+const MAX_NAME = 200;
 
 /*
  * Aliases, most specific first. Order is the whole contract: the first alias
@@ -98,6 +105,11 @@ const SUBJECT_ALIASES = [
 const FIRST_ALIASES = ["firstname", "fname", "givenname", "forename", "yourfirstname"];
 const LAST_ALIASES = ["lastname", "lname", "surname", "familyname", "yourlastname"];
 
+const ALIASES = new Set([
+  ...EMAIL_ALIASES, ...NAME_ALIASES, ...MESSAGE_ALIASES, ...SUBJECT_ALIASES,
+  ...FIRST_ALIASES, ...LAST_ALIASES,
+]);
+
 /**
  * Platform machinery that must never be mistaken for a person's words.
  *
@@ -116,7 +128,7 @@ const LAST_ALIASES = ["lastname", "lname", "surname", "familyname", "yourlastnam
 const IGNORED = new Set([
   "formtype", "utf8", "wpnonce", "wphttpreferer", "grecaptcharesponse",
   "hcaptcharesponse", "cfturnstileresponse", "csrftoken", "authenticitytoken",
-  "id", "action", "submit", "password", "tags", "checkout",
+  "id", "action", "submit", "password", "tags",
 ]);
 
 /** Every field, keyed by its normalised name. Earlier keys win a collision. */
@@ -133,7 +145,7 @@ function index(fields: Record<string, string>): Map<string, string> {
   return out;
 }
 
-/** `used` collects the key that was read, so the rest can be told apart. */
+/** `used` collects what was read, so the rest can be told apart. */
 function pick(
   map: Map<string, string>,
   aliases: string[],
@@ -142,7 +154,7 @@ function pick(
   for (const alias of aliases) {
     const v = map.get(alias);
     if (typeof v === "string" && v.trim() !== "") {
-      used?.add(alias);
+      used?.add(oneLine(v));
       return v;
     }
   }
@@ -160,32 +172,129 @@ const MAX_LABEL = 60;
 const MAX_VALUE = 500;
 
 /**
- * Names that must never be shown in an inbox or an email.
+ * Answers that must never be shown in an inbox or an email.
  *
  * The pasted snippet posts EVERY field the form has, so a password or a card
- * number on the same form arrives here. Matched anywhere in the name:
- * `account_password` and `cardNumber` are the ordinary spellings. Not a bare
- * "card", which would drop "Postcard design" from a printer's enquiry form.
+ * number on the same form arrives here. The field is still listed, without its
+ * value: a guess that is wrong ("Secret Santa budget") then costs the client a
+ * question to the customer, not an answer nobody knew was missing.
  */
-const PRIVATE = [
-  "password", "passwd", "passcode", "pwd", "token", "nonce", "csrf", "xsrf",
-  "captcha", "turnstile", "secret", "cardnumber", "cardno", "cardexp",
-  "cardholder", "creditcard", "debitcard", "ccnumber", "ccexp", "cvv", "cvc",
-  "iban", "sortcode", "accountnumber", "apikey", "honeypot",
+const LEFT_OUT = "left out, as it looked private";
+
+/** Unmistakable wherever they appear in the name. */
+const PRIVATE_ANYWHERE = [
+  "password", "passwd", "passcode", "passphrase", "pwd", "creditcard",
+  "debitcard", "cardnumber", "securitycode", "accountnumber",
 ];
+
+/**
+ * Only as whole words, one or several together, so "Card notes", "Postcard
+ * design" and "Shipping" are not taken for a card number and a PIN.
+ */
+const PRIVATE_WORDS = new Set([
+  "cardno", "cardnum", "cardexp", "cardexpiry", "cardholder", "cardcvc",
+  "cardcode", "ccnumber", "ccnum", "ccno", "ccexp", "cccsc", "cvv", "cvv2",
+  "cvc", "cvn", "csc", "expirydate", "expirymonth", "expiryyear",
+  "expirationdate", "expmonth", "expyear", "expdate", "iban", "sortcode",
+  "routingnumber", "ssn", "socialsecurity", "nationalinsurance", "secret",
+  "otp",
+]);
+
+/** Only as the whole name: "PIN code" is a postcode, and a pass can be a day's. */
+const PRIVATE_NAMES = new Set(["pass", "pass1", "pass2", "userpass", "pin"]);
+
+/** Card numbers by their first digits and length. */
+const CARD_SHAPE = /^(?:[2-6]\d{15}|3[47]\d{13})$/;
+
+/** Something in the text has the shape and the check digit of a card number. */
+function holdsCardNumber(value: string): boolean {
+  for (const found of value.match(/\d(?:[ -]?\d){12,}/g) ?? []) {
+    const digits = found.replace(/\D/g, "");
+    if (!CARD_SHAPE.test(digits)) continue;
+    let sum = 0;
+    for (let i = 0; i < digits.length; i += 1) {
+      const digit = Number(digits[digits.length - 1 - i]);
+      const doubled = i % 2 === 1 ? digit * 2 : digit;
+      sum += doubled > 9 ? doubled - 9 : doubled;
+    }
+    if (sum % 10 === 0) return true;
+  }
+  return false;
+}
+
+/** `card[number]`, `cardNumber` and `card_number` → ["card", "number"]. */
+function wordsOf(raw: string): string[] {
+  return raw
+    .slice(0, MAX_NAME)
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+}
+
+/** True when any one, two or three words in a row are in the set. */
+function hasWords(words: readonly string[], set: ReadonlySet<string>): boolean {
+  return words.some((_, i) =>
+    [1, 2, 3].some((n) => i + n <= words.length && set.has(words.slice(i, i + n).join(""))),
+  );
+}
+
+/**
+ * The whole name is read, not only the last part: `card[number]` ends in
+ * "number", and `password[first]` in "first".
+ */
+function looksPrivate(words: readonly string[], key: string, value: string): boolean {
+  const whole = words.join("");
+  return (
+    PRIVATE_ANYWHERE.some((word) => whole.includes(word)) ||
+    hasWords(words, PRIVATE_WORDS) ||
+    PRIVATE_NAMES.has(whole) ||
+    PRIVATE_NAMES.has(key) ||
+    holdsCardNumber(value)
+  );
+}
 
 /** Form plumbing, on top of IGNORED: ids and routing no customer typed. */
 const PLUMBING = new Set([
   "postid", "formid", "queriedid", "referertitle", "referrer", "referer",
   "returnto", "redirect", "redirectto", "next", "sectionid", "formname",
-  "method", "locale", "gclid", "fbclid", "botfield",
+  "method", "locale", "gclid", "fbclid", "msclkid", "mceid", "botfield",
+  "hscontext", "hubspotutk", "formbuildid", "op", "commit", "altcha",
+  "sections", "sectionsurl", "ip", "remoteip", "useragent", "pageurl",
+  "phpsessid", "authorization",
 ]);
+
+/** Keys a site uses to recognise its own form. Never an answer. */
+const TOKEN_WORDS = new Set([
+  "token", "nonce", "csrf", "xsrf", "captcha", "recaptcha", "hcaptcha",
+  "turnstile", "honeypot", "apikey", "authkey", "sessionid",
+]);
+
+/**
+ * Starts of names that belong to a platform. WordPress and most frameworks
+ * start their own with an underscore; Gravity Forms has the next three, Akismet
+ * the one after; pb_hp_ is ours (CONTACT_HONEYPOT_FIELDS in lib/subscribe.ts).
+ */
+const PLATFORM_NAME = /^(?:_|gform_|is_submit_\d|state_\d|ak_js|pb_hp_)/;
+
+function isPlumbing(raw: string, words: readonly string[], key: string, value: string): boolean {
+  return (
+    PLATFORM_NAME.test(raw) ||
+    IGNORED.has(key) ||
+    PLUMBING.has(key) ||
+    key.startsWith("utm") ||
+    key.startsWith("csrf") ||
+    hasWords(words, TOKEN_WORDS) ||
+    // Shopify's own button. With anything else in it, it is a leaving date.
+    (key === "checkout" && normaliseFieldName(value) === "checkout")
+  );
+}
+
+const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
 /** `order_number` and `contact[Order Number]` → "Order number". */
 function labelFor(raw: string): string {
-  const brackets = raw.match(/\[([^\]]*)\]/g);
-  const inner = brackets ? brackets[brackets.length - 1].slice(1, -1) : raw;
-  const words = (inner.trim() === "" ? raw.split("[")[0] : inner)
+  const words = innerName(raw)
     .replace(/([a-z])([A-Z])/g, "$1 $2")
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim()
@@ -198,29 +307,37 @@ function labelFor(raw: string): string {
  * Everything else the customer filled in: a phone number, an order number, a
  * date. Until 28 Dec 2026 these were read off the form and dropped, and
  * neither the client nor the customer was told.
+ *
+ * `shown` is what the ticket already says. A name, email, message or subject
+ * under another spelling is a second copy only when it says the same thing:
+ * `contact[name]` beside `name` does, `pet[name]` does not.
  */
 function extraFields(
   fields: Record<string, string>,
-  used: ReadonlySet<string>,
+  shown: ReadonlySet<string>,
 ): ExtraField[] {
   const out: ExtraField[] = [];
-  const seen = new Set(used);
+  const seen = new Set<string>();
+  let over = 0;
   for (const [raw, given] of Object.entries(fields)) {
-    if (out.length >= MAX_EXTRAS) break;
-    // WordPress and most frameworks start their own fields with an underscore;
-    // pb_hp_ is ours (CONTACT_HONEYPOT_FIELDS in lib/subscribe.ts).
-    if (raw.startsWith("_") || raw.startsWith("pb_hp_")) continue;
-    const key = normaliseFieldName(raw);
-    if (!key || seen.has(key) || IGNORED.has(key) || PLUMBING.has(key)) continue;
-    if (key.startsWith("utm") || PRIVATE.some((word) => key.includes(word))) continue;
     if (typeof given !== "string") continue;
     // One line each, so a value cannot pass itself off as another field.
-    const value = given.replace(/\s+/g, " ").trim().slice(0, MAX_VALUE);
+    const value = oneLine(given);
     const label = labelFor(raw);
     if (!value || !label) continue;
-    seen.add(key);
-    out.push({ label, value });
+    const key = normaliseFieldName(raw);
+    const words = wordsOf(raw);
+    const secret = looksPrivate(words, key, value);
+    if (!secret && isPlumbing(raw, words, key, value)) continue;
+    if (ALIASES.has(key) && shown.has(value)) continue;
+    const answer = secret ? LEFT_OUT : value.slice(0, MAX_VALUE);
+    const line = `${label}: ${answer}`;
+    if (seen.has(line)) continue;
+    seen.add(line);
+    if (out.length < MAX_EXTRAS) out.push({ label, value: answer });
+    else over += 1;
   }
+  if (over > 0) out.push({ label: "More answers not shown", value: String(over) });
   return out;
 }
 
