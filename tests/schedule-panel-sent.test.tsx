@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import SchedulePanel from "../app/(dashboard)/newsletters/SchedulePanel";
 import RecipientsPanel from "../app/(dashboard)/newsletters/RecipientsPanel";
-import type { RecipientStatus } from "../db/schema";
+import type { RecipientBreakdown } from "../lib/campaign-send";
 
 /**
  * A campaign that has gone says so, and offers nothing that would act on it.
@@ -21,7 +21,8 @@ const recipients = {
   bounced: 0,
   complained: 0,
   failed: 0,
-} satisfies Record<RecipientStatus, number>;
+  unanswered: 0,
+} satisfies RecipientBreakdown;
 
 function panel(status: "sent" | "draft") {
   return renderToStaticMarkup(

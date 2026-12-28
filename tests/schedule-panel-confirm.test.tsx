@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, cleanup, fireEvent, screen, act } from "@testing-library/react";
 import SchedulePanel from "../app/(dashboard)/newsletters/SchedulePanel";
-import type { RecipientStatus } from "../db/schema";
+import type { RecipientBreakdown } from "../lib/campaign-send";
 import type { ArmTarget, ScheduleState } from "../app/(dashboard)/newsletters/composer-model";
 
 /**
@@ -30,7 +30,8 @@ const recipients = {
   bounced: 0,
   complained: 0,
   failed: 0,
-} satisfies Record<RecipientStatus, number>;
+  unanswered: 0,
+} satisfies RecipientBreakdown;
 
 const armed = {
   kind: "armed",

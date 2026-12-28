@@ -69,7 +69,7 @@ type RequeuedBody = { ok: true } & Extract<Awaited<ReturnType<typeof requeueFail
 type ErrorBody = { error: string };
 
 /** A campaign with no recipient rows yet: what the route sends, never null. */
-const none = { queued: 0, sent: 0, delivered: 0, bounced: 0, complained: 0, failed: 0 } satisfies RecipientBreakdown;
+const none = { queued: 0, sent: 0, delivered: 0, bounced: 0, complained: 0, failed: 0, unanswered: 0 } satisfies RecipientBreakdown;
 
 /*
   The newsletter composer's unsaved changes, kept on the device (2 Dec 2026).

@@ -11,6 +11,8 @@ import {
 } from "@/db/schema";
 import {
   abortCampaignSend,
+  campaignRecipientBreakdown,
+  claimDueCampaigns,
   createCampaign,
   deleteCampaign,
   duplicateCampaign,
@@ -369,14 +371,16 @@ describe("sending", () => {
   });
 
   it("gives up on an unclear answer once a repeat could be a second copy", async () => {
-    const { id, people } = await sending("unclear", "limited");
-    const [unclear, limited] = people.map((p) => p.email) as [string, string];
+    const { id } = await sending("one", "two");
+    const tried: string[] = [];
     await sendVia(id, async (email) => {
+      tried.push(email.to);
       throw new ResendDeliveryError({
-        kind: email.to === unclear ? "transient" : "throttled",
+        kind: tried.length === 1 ? "transient" : "throttled",
         message: "no",
       });
     });
+    const [unclear, limited] = tried as [string, string];
     const row = (email: string) =>
       and(eq(campaignRecipients.campaignId, id), eq(campaignRecipients.email, email));
     const [first] = await db.select().from(campaignRecipients).where(row(unclear));
@@ -438,8 +442,9 @@ describe("sending", () => {
       expect(await requeueFailedRecipients(ws.id, id)).toEqual({ error: "not_requeueable" });
     }
 
-    it("after Stop", async () => {
+    it("after Stop, and the question before it says so", async () => {
       const id = await unclearOnly("unclear-stop");
+      expect(await campaignRecipientBreakdown(ws.id, id)).toMatchObject({ queued: 1, unanswered: 1 });
       expect(await abortCampaignSend(ws.id, id)).toEqual({ stopped: 0, alreadySent: 1 });
       await expectMayHaveGone(id);
     });
@@ -464,11 +469,74 @@ describe("sending", () => {
       await expectMayHaveGone(id);
     });
 
+    it("after the address was blocked", async () => {
+      const id = await unclearOnly("unclear-blocked");
+      const [email] = Object.keys(await recipients(id));
+      await db.insert(suppressions).values({ workspaceId: ws.id, email: email!, reason: "manual" });
+      await send(id, []);
+      await settleCampaign(ws.id, id);
+      await expectMayHaveGone(id);
+    });
+
     it("after a later try was refused", async () => {
       const id = await unclearOnly("unclear-refused");
       await sendVia(id, failingAfter(0, "permanent", []).deliver);
       expect(await settleCampaign(ws.id, id)).toEqual({ completed: true });
       await expectMayHaveGone(id);
+    });
+  });
+
+  it("remembers an unclear try another pass made while this one was busy", async () => {
+    const { id } = await sending("busy-a", "busy-b");
+    const since = new Date(Date.now() - 3_600_000);
+    const tried: string[] = [];
+    await sendVia(id, async (email) => {
+      tried.push(email.to);
+      if (tried.length === 1) {
+        // The other pass tries the second person and gets no answer.
+        await db
+          .update(campaignRecipients)
+          .set({ attempts: 1, sentAt: since })
+          .where(and(eq(campaignRecipients.campaignId, id), eq(campaignRecipients.status, "queued")));
+        return { id: "re_dbtest_first" };
+      }
+      throw new ResendDeliveryError({ kind: "paused", message: "quota" });
+    });
+    const [second] = await db
+      .select()
+      .from(campaignRecipients)
+      .where(and(eq(campaignRecipients.campaignId, id), eq(campaignRecipients.email, tried[1]!)));
+    expect(second).toMatchObject({ status: "queued", sentAt: since });
+  });
+
+  describe("somebody left queued on a campaign that is over", () => {
+    async function stranded(
+      label: string,
+      status: CampaignStatus,
+      over: Partial<typeof campaignRecipients.$inferInsert> = {},
+      closedAt = new Date(),
+    ) {
+      const { id, people } = await sending(label);
+      await db
+        .update(campaignRecipients)
+        .set({ attempts: 1, ...over })
+        .where(eq(campaignRecipients.campaignId, id));
+      await db.update(campaigns).set({ status, sentAt: closedAt, updatedAt: closedAt }).where(eq(campaigns.id, id));
+      const due = (await claimDueCampaigns(5, id)).map((c) => c.id);
+      return { id, due, row: (await recipients(id))[people[0]!.email], status: (await campaign(id))?.status };
+    }
+
+    it("is picked up again when it finished, and ended when it was stopped", async () => {
+      const finished = await stranded("rescued", "sent");
+      expect(finished).toMatchObject({ due: [finished.id], row: "queued", status: "sending" });
+      expect(await stranded("stopped", "failed")).toMatchObject({ due: [], row: "failed", status: "failed" });
+      expect(await stranded("stopped-unclear", "failed", { sentAt: new Date() })).toMatchObject({ row: "sent" });
+    });
+
+    it("never wakes an old newsletter, or one nobody had started on", async () => {
+      const old = new Date(Date.now() - 2 * 86_400_000);
+      expect(await stranded("old", "sent", {}, old)).toMatchObject({ due: [], status: "sent" });
+      expect(await stranded("untried", "sent", { attempts: 0 })).toMatchObject({ due: [], status: "sent" });
     });
   });
 

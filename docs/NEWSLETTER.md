@@ -226,11 +226,13 @@ outage partway through dropped everybody left and the campaign said sent.
 A batch that stops this way ends the whole sweep, since every tenant shares
 the provider, and raises the `campaign-provider-down` issue in Sentry. The
 campaign stays `sending` meanwhile. If somebody presses Stop while a call is in
-flight, a row that would have gone back is written off with the rest.
+flight, a row that was refused is written off with the rest. A row put back in
+the same instant the campaign closes is picked up by the next sweep
+(`rescueStrandedRecipients`).
 
 A row that never got a clear answer ends at `sent` with no provider id, never
-`failed`, whether time ran out, somebody pressed Stop or a later try was
-refused. The daily check explains it on the report and raises it, and it counts
+`failed`, whether time ran out, somebody pressed Stop, the address was blocked
+since or a later try was refused. The daily check explains it on the report and raises it, and it counts
 as reached, so the campaign cannot be put back and sent to it twice.
 
 A campaign that reached **nobody** can still be requeued and returned to draft

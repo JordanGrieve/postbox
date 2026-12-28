@@ -146,11 +146,11 @@ export const ABORT_RECIPIENT_ERROR =
 
 /** The counts an abort confirmation has to be honest about. */
 export type AbortCounts = {
-  /** Rows never claimed. These are the ones stopping actually stops. */
+  /** Rows never tried, or refused. These are the ones stopping actually stops. */
   queued: number;
   /**
    * Rows already claimed and handed to the provider — sent, delivered,
-   * bounced, complained. Claim-before-send marks a row `sent` BEFORE the
+   * bounced, complained, and any it never gave an answer about. Claim-before-send marks a row `sent` BEFORE the
    * provider call, so at abort time some of these are genuinely in flight.
    * None of them can be recalled and none of them is touched.
    */

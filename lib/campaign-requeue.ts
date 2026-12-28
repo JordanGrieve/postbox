@@ -39,7 +39,7 @@ import type { CampaignStatus } from "@/db/schema";
  */
 
 export type RequeueCounts = {
-  /** Rows never claimed. Any of these means the send is not finished. */
+  /** Rows still to come. Any of these means the send is not finished. */
   queued: number;
   /**
    * Rows handed to the provider: sent, delivered, bounced, complained. This

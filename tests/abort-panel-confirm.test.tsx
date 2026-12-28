@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { AbortPanel } from "../app/(dashboard)/newsletters/AbortPanel";
-import type { RecipientStatus } from "../db/schema";
+import type { RecipientBreakdown } from "../lib/campaign-send";
 
 /**
  * Stopping a live send, ACTUALLY EXECUTED.
@@ -31,7 +31,8 @@ const recipients = {
   // Not in the first draft; `satisfies` named it at typecheck, which is the
   // whole argument for saying what a fixture is.
   failed: 0,
-} satisfies Record<RecipientStatus, number>;
+  unanswered: 0,
+} satisfies RecipientBreakdown;
 
 function show(over: Partial<Parameters<typeof AbortPanel>[0]> = {}) {
   const onAbort = vi.fn();
@@ -64,6 +65,19 @@ describe("asking before stopping", () => {
     expect(dialog.textContent).toMatch(/78 people have already been sent this/);
     expect(dialog.textContent).toMatch(/312 people are still queued/);
     expect(dialog.textContent).toMatch(/cannot be undone/i);
+  });
+
+  it("counts somebody the provider never answered about as sent, because Stop does", () => {
+    // It said "Nobody has been reached yet, so afterwards you can put the
+    // recipients back", and the server then refused to.
+    show({
+      recipients: { queued: 5000, sent: 0, delivered: 0, bounced: 0, complained: 0, failed: 0, unanswered: 2 },
+    });
+    expect(document.body.textContent).not.toMatch(/nobody has been reached yet/i);
+    fireEvent.click(stopButton());
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog.textContent).toMatch(/2 people have already been sent this/);
+    expect(dialog.textContent).toMatch(/4,998 people are still queued/);
   });
 
   it("says so when the counts could not be read", () => {

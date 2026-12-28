@@ -224,7 +224,14 @@ export async function getCampaign(
   return row ?? null;
 }
 
-export type RecipientBreakdown = Record<RecipientStatus, number>;
+export type RecipientBreakdown = Record<RecipientStatus, number> & {
+  /**
+   * Of the `queued`: tried, with no clear answer, so it may have gone. Stop
+   * counts these as sent (abortCampaignSend), and the question it asks has to
+   * say so first.
+   */
+  unanswered: number;
+};
 
 function emptyBreakdown(): RecipientBreakdown {
   return {
@@ -234,6 +241,7 @@ function emptyBreakdown(): RecipientBreakdown {
     bounced: 0,
     complained: 0,
     failed: 0,
+    unanswered: 0,
   };
 }
 
@@ -253,6 +261,7 @@ export async function campaignRecipientBreakdown(
     .select({
       status: campaignRecipients.status,
       count: sql<number>`count(*)::int`,
+      timed: sql<number>`count(${campaignRecipients.sentAt})::int`,
     })
     .from(campaignRecipients)
     .innerJoin(campaigns, eq(campaigns.id, campaignRecipients.campaignId))
@@ -262,7 +271,10 @@ export async function campaignRecipientBreakdown(
     .groupBy(campaignRecipients.status);
 
   const out = emptyBreakdown();
-  for (const r of rows) out[r.status] = r.count;
+  for (const r of rows) {
+    out[r.status] = r.count;
+    if (r.status === "queued") out.unanswered = r.timed;
+  }
   return out;
 }
 
@@ -641,8 +653,9 @@ export type AbortResult = {
   stopped: number;
   /**
    * Rows already handed to the provider — sent, delivered, bounced,
-   * complained. NOT touched by this call, and reported back so the caller can
-   * say out loud how many people cannot be un-mailed.
+   * complained — and queued ones it was asked about and never answered.
+   * Reported back so the caller can say out loud how many people cannot be
+   * un-mailed.
    */
   alreadySent: number;
 };
@@ -1182,7 +1195,8 @@ const MAX_UNKNOWN_IN_A_ROW = 2;
  * the same time saw nobody left and closed the campaign over their head.
  *
  * The campaign row is locked first, so its status cannot change between being
- * read here and being acted on.
+ * read here and being acted on. A pass that is closing the campaign at the same
+ * instant can still miss this row, which rescueStrandedRecipients picks up.
  *
  * `sent_at` is the clock for AMBIGUOUS_RETRY_HOURS: a refusal puts back what
  * was there before this try, an unclear answer keeps the first try's time.
@@ -1218,7 +1232,7 @@ async function putRecipientBack(input: {
         AND cr.campaign_id = held.id
         AND cr.status = 'sent'
         AND cr.provider_message_id IS NULL
-      RETURNING cr.campaign_id, cr.status
+      RETURNING cr.campaign_id, cr.status, held.status AS campaign_was
     ),
     reopened AS (
       UPDATE campaigns c
@@ -1227,7 +1241,9 @@ async function putRecipientBack(input: {
       WHERE c.id = row_back.campaign_id
         AND c.workspace_id = ${input.workspaceId}
         AND row_back.status = 'queued'
-        AND c.status = 'sent'
+        -- As read under the lock. This statement's own view of the campaign can
+        -- be older than that, and still say sending.
+        AND row_back.campaign_was = 'sent'
       RETURNING c.id
     )
     SELECT status FROM row_back
@@ -1288,8 +1304,11 @@ async function retireSuppressedQueuedRows(
 ): Promise<number> {
   const res = await db.execute(sql`
     UPDATE campaign_recipients cr
-    SET status = 'failed',
-        error = 'Suppressed: this address is on the workspace suppression list.'
+    -- One with a time on it may have gone, and somebody unsubscribing now is a
+    -- sign that it did. See retireExpiredRetries.
+    SET status = CASE WHEN cr.sent_at IS NULL THEN 'failed' ELSE 'sent' END,
+        error = CASE WHEN cr.sent_at IS NULL
+          THEN 'Suppressed: this address is on the workspace suppression list.' END
     FROM campaigns c
     WHERE cr.campaign_id = c.id
       AND c.id = ${campaignId}
@@ -1436,8 +1455,6 @@ export async function sendCampaignBatch(input: {
       email: campaignRecipients.email,
       token: campaignRecipients.unsubscribeToken,
       subscriberId: campaignRecipients.subscriberId,
-      // Set on a queued row only when an earlier try had no clear answer.
-      firstUnclearTry: campaignRecipients.sentAt,
     })
     .from(campaignRecipients)
     .innerJoin(campaigns, eq(campaigns.id, campaignRecipients.campaignId))
@@ -1480,8 +1497,12 @@ export async function sendCampaignBatch(input: {
     const claim = await db.execute(sql`
       UPDATE campaign_recipients cr
       SET status = 'sent', sent_at = now(), attempts = cr.attempts + 1, error = NULL
-      FROM campaigns c
-      WHERE cr.id = ${row.id}
+      FROM campaigns c, (
+        -- The row as it is now, not as the list above read it: another pass may
+        -- have tried this person since and been given no answer.
+        SELECT id, sent_at FROM campaign_recipients WHERE id = ${row.id} FOR UPDATE
+      ) was
+      WHERE cr.id = was.id
         AND cr.status = 'queued'
         AND cr.campaign_id = c.id
         AND c.workspace_id = ${input.workspaceId}
@@ -1490,7 +1511,7 @@ export async function sendCampaignBatch(input: {
           WHERE sup.workspace_id = c.workspace_id
             AND lower(btrim(sup.email)) = lower(btrim(cr.email))
         )
-      RETURNING cr.id
+      RETURNING was.sent_at AS unclear_since
     `);
 
     // Zero rows: somebody else claimed it, or the address was suppressed a
@@ -1498,6 +1519,9 @@ export async function sendCampaignBatch(input: {
     // send anyway.
     if (claim.rows.length === 0) continue;
     claimed += 1;
+    // Set on a queued row only when an earlier try had no clear answer.
+    const since = claim.rows[0]?.unclear_since;
+    const firstUnclearTry = since ? new Date(String(since)) : null;
 
     const url = unsubscribeUrl(input.appUrl, row.token);
     const rendered = renderCampaign({
@@ -1557,7 +1581,7 @@ export async function sendCampaignBatch(input: {
         // gone. The provider also answers this way when it already has that
         // earlier copy and the settings have changed since. Left as claimed:
         // see retireExpiredRetries.
-        if (row.firstUnclearTry) continue;
+        if (firstUnclearTry) continue;
         failed += 1;
         // 'failed', not 'queued': a rejected address put back would be
         // retried forever.
@@ -1577,7 +1601,7 @@ export async function sendCampaignBatch(input: {
         workspaceId: input.workspaceId,
         recipientId: row.id,
         error,
-        firstUnclearTry: row.firstUnclearTry ?? (outcome === "unknown" ? triedAt : null),
+        firstUnclearTry: firstUnclearTry ?? (outcome === "unknown" ? triedAt : null),
       });
       if (back) putBack += 1;
       else failed += 1;
@@ -1761,6 +1785,50 @@ export function promoteDueStatement(onlyCampaignId?: number) {
 }
 
 /**
+ * Pick up people left `queued` on a campaign that is already over.
+ *
+ * putRecipientBack and the statement closing the campaign (settleCampaign or
+ * abortCampaignSend) can cross in the same few milliseconds, and each then acts
+ * on what it saw before the other finished. Nothing sweeps a finished campaign,
+ * so without this the person would be missed and nobody told.
+ *
+ * A campaign marked `sent` is opened again; one that was stopped has them ended
+ * the way abortCampaignSend would have.
+ *
+ * Only rows that were tried, on campaigns closed in the last day: it must never
+ * wake an old newsletter.
+ */
+async function rescueStrandedRecipients(onlyCampaignId?: number): Promise<void> {
+  await db.execute(sql`
+    WITH closed AS (
+      SELECT c.id, c.workspace_id, c.status
+      FROM campaigns c
+      WHERE c.status IN ('sent', 'failed')
+        AND c.updated_at > now() - interval '1 day'
+        AND (${onlyCampaignId ?? null}::int IS NULL OR c.id = ${onlyCampaignId ?? null}::int)
+        AND EXISTS (
+          SELECT 1 FROM campaign_recipients cr
+          WHERE cr.campaign_id = c.id AND cr.status = 'queued' AND cr.attempts > 0
+        )
+    ),
+    reopened AS (
+      UPDATE campaigns c
+      SET status = 'sending', sent_at = NULL, updated_at = now()
+      FROM closed
+      WHERE c.id = closed.id AND c.status = 'sent'
+    )
+    UPDATE campaign_recipients cr
+    SET status = CASE WHEN cr.sent_at IS NULL THEN 'failed' ELSE 'sent' END,
+        error = CASE WHEN cr.sent_at IS NULL THEN ${ABORT_RECIPIENT_ERROR} END
+    FROM closed
+    JOIN campaigns c ON c.id = closed.id AND c.workspace_id = closed.workspace_id
+    WHERE cr.campaign_id = c.id
+      AND closed.status = 'failed'
+      AND cr.status = 'queued'
+  `);
+}
+
+/**
  * Campaigns with work left to do, oldest-touched first.
  *
  * ── Ordering is fairness, not cosmetics ──
@@ -1794,6 +1862,7 @@ export async function claimDueCampaigns(
   onlyCampaignId?: number,
 ): Promise<DueCampaign[]> {
   await promoteDueScheduledCampaigns(onlyCampaignId);
+  await rescueStrandedRecipients(onlyCampaignId);
 
   const rows = await db
     .select({
