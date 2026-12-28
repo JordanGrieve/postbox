@@ -106,6 +106,8 @@ export async function POST(req: Request) {
   // Resend's email.received event carries METADATA ONLY — no body, no headers.
   // When the body is missing, fetch the full email from the Received Emails
   // API and merge it in (adds text/html and the headers record).
+  let unread = false;
+  let mayStillCome = false;
   if (!extractBody(data)) {
     const emailId = asString(data.email_id);
     if (emailId) {
@@ -128,6 +130,8 @@ export async function POST(req: Request) {
           { status: 503, headers: { "Retry-After": "60" } },
         );
       }
+      unread = full === null || full === "unavailable";
+      mayStillCome = full === "unavailable";
       if (full && full !== "unavailable") {
         const nonNull = Object.fromEntries(
           Object.entries(full).filter(([, v]) => v != null),
@@ -260,8 +264,9 @@ export async function POST(req: Request) {
       // read Auto-Submitted / Precedence / List-* and refuse to answer bulk or
       // automated mail — see lib/auto-reply.ts. Only NEW tickets get one:
       // replies into an existing thread never do, which is what stops two
-      // autoresponders from talking to each other.
-      await maybeSendAutoReply({ workspace, ticket, inboundPayload: data });
+      // autoresponders from talking to each other. An email we never read has
+      // no headers to check, so it is not answered either.
+      if (!unread) await maybeSendAutoReply({ workspace, ticket, inboundPayload: data });
       created.push(ticket.id);
       firstSource ??= source;
     }
@@ -311,6 +316,16 @@ export async function POST(req: Request) {
       referenced.length,
     );
     return json({ ok: true, ignored: true, reason: "unrouted-reply" });
+  }
+
+  // Unread, it may be a reply whose thread only its headers name. Nothing has
+  // been filed, so saying yes would lose it: let Resend's last tries run.
+  if (mayStillCome) {
+    console.warn("[inbound] an unread email matched no address; asked for it again");
+    return json(
+      { error: "Could not read the email yet. Try again later." },
+      { status: 503, headers: { "Retry-After": "3600" } },
+    );
   }
 
   // Nothing matched — acknowledge so Resend doesn't retry endlessly.

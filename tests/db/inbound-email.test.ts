@@ -194,6 +194,14 @@ describe("an email whose words have to be fetched", () => {
     const [ticket] = await inboxOf(bakery);
     expect((await conversation(ticket!.id))[0]?.body).toBe("(empty message)");
     expect(h.notify).toHaveBeenCalledTimes(1);
+    // Its headers say whether a person or a machine wrote, and nobody read them.
+    expect(h.autoReply).not.toHaveBeenCalled();
+  });
+
+  it("is asked for again when there is nowhere to file it: only its headers name the thread", async () => {
+    resendAnswers(async () => new Response("busy", { status: 500 }));
+    const old = { created_at: new Date(Date.now() - 7 * 3_600_000).toISOString() };
+    expect((await arrives({ ...announced(), ...old, to: ["replies@postbox.test"] })).status).toBe(503);
   });
 
   it("is still filed when Resend no longer has it: somebody wrote", async () => {
