@@ -128,7 +128,7 @@ const ALIASES = new Set([
 const IGNORED = new Set([
   "formtype", "utf8", "wpnonce", "wphttpreferer", "grecaptcharesponse",
   "hcaptcharesponse", "cfturnstileresponse", "csrftoken", "authenticitytoken",
-  "id", "action", "submit", "password", "tags",
+  "id", "action", "submit", "tags",
 ]);
 
 /** Every field, keyed by its normalised name. Earlier keys win a collision. */
@@ -184,7 +184,8 @@ const LEFT_OUT = "left out, as it looked private";
 /** Unmistakable wherever they appear in the name. */
 const PRIVATE_ANYWHERE = [
   "password", "passwd", "passcode", "passphrase", "pwd", "creditcard",
-  "debitcard", "cardnumber", "securitycode", "accountnumber",
+  "debitcard", "cardnumber", "securitycode", "accountnumber", "passwort",
+  "motdepasse", "contraseña", "wachtwoord",
 ];
 
 /**
@@ -194,30 +195,48 @@ const PRIVATE_ANYWHERE = [
 const PRIVATE_WORDS = new Set([
   "cardno", "cardnum", "cardexp", "cardexpiry", "cardholder", "cardcvc",
   "cardcode", "ccnumber", "ccnum", "ccno", "ccexp", "cccsc", "cvv", "cvv2",
-  "cvc", "cvn", "csc", "expirydate", "expirymonth", "expiryyear",
+  "cvc", "cvn", "csc", "ccv", "cardcvv", "cardccv", "cvvcode", "cvccode",
+  "cardpin", "pinnumber", "expirydate", "expirymonth", "expiryyear",
   "expirationdate", "expmonth", "expyear", "expdate", "iban", "sortcode",
   "routingnumber", "ssn", "socialsecurity", "nationalinsurance", "secret",
-  "otp",
+  "otp", "token", "apikey", "authkey", "sessionid",
 ]);
 
 /** Only as the whole name: "PIN code" is a postcode, and a pass can be a day's. */
-const PRIVATE_NAMES = new Set(["pass", "pass1", "pass2", "userpass", "pin"]);
+const PRIVATE_NAMES = new Set([
+  "pass", "pass1", "pass2", "userpass", "pin", "authorization",
+]);
 
 /** Card numbers by their first digits and length. */
 const CARD_SHAPE = /^(?:[2-6]\d{15}|3[47]\d{13})$/;
 
-/** Something in the text has the shape and the check digit of a card number. */
+function isCardNumber(digits: string): boolean {
+  if (!CARD_SHAPE.test(digits)) return false;
+  let sum = 0;
+  for (let i = 0; i < digits.length; i += 1) {
+    const digit = Number(digits[digits.length - 1 - i]);
+    const doubled = i % 2 === 1 ? digit * 2 : digit;
+    sum += doubled > 9 ? doubled - 9 : doubled;
+  }
+  return sum % 10 === 0;
+}
+
+/**
+ * Something in the text has the shape and the check digit of a card number.
+ *
+ * Groups of digits are joined one at a time from each starting group, so an
+ * expiry date or security code after the number does not hide it.
+ */
 function holdsCardNumber(value: string): boolean {
-  for (const found of value.match(/\d(?:[ -]?\d){12,}/g) ?? []) {
-    const digits = found.replace(/\D/g, "");
-    if (!CARD_SHAPE.test(digits)) continue;
-    let sum = 0;
-    for (let i = 0; i < digits.length; i += 1) {
-      const digit = Number(digits[digits.length - 1 - i]);
-      const doubled = i % 2 === 1 ? digit * 2 : digit;
-      sum += doubled > 9 ? doubled - 9 : doubled;
+  for (const run of value.match(/\d+(?:[ .-]{1,3}\d+)*/g) ?? []) {
+    const groups = run.match(/\d+/g) ?? [];
+    for (let from = 0; from < groups.length; from += 1) {
+      let digits = "";
+      for (let i = from; i < groups.length && digits.length < 16; i += 1) {
+        digits += groups[i];
+        if (isCardNumber(digits)) return true;
+      }
     }
-    if (sum % 10 === 0) return true;
   }
   return false;
 }
@@ -228,7 +247,7 @@ function wordsOf(raw: string): string[] {
     .slice(0, MAX_NAME)
     .replace(/([a-z])([A-Z])/g, "$1 $2")
     .toLowerCase()
-    .split(/[^a-z0-9]+/)
+    .split(/[^\p{L}\p{M}\p{N}]+/u)
     .filter(Boolean);
 }
 
@@ -254,39 +273,41 @@ function looksPrivate(words: readonly string[], key: string, value: string): boo
   );
 }
 
-/** Form plumbing, on top of IGNORED: ids and routing no customer typed. */
+/**
+ * Form plumbing, on top of IGNORED: ids and routing no customer typed. Compared
+ * with the whole name, so `shipping[method]` and `order[id]` are answers.
+ */
 const PLUMBING = new Set([
-  "postid", "formid", "queriedid", "referertitle", "referrer", "referer",
-  "returnto", "redirect", "redirectto", "next", "sectionid", "formname",
+  "postid", "formid", "queriedid", "referertitle", "returnto", "redirect", "redirectto", "next", "sectionid", "formname",
   "method", "locale", "gclid", "fbclid", "msclkid", "mceid", "botfield",
   "hscontext", "hubspotutk", "formbuildid", "op", "commit", "altcha",
   "sections", "sectionsurl", "ip", "remoteip", "useragent", "pageurl",
-  "phpsessid", "authorization",
+  "phpsessid", "token",
 ]);
 
-/** Keys a site uses to recognise its own form. Never an answer. */
-const TOKEN_WORDS = new Set([
-  "token", "nonce", "csrf", "xsrf", "captcha", "recaptcha", "hcaptcha",
-  "turnstile", "honeypot", "apikey", "authkey", "sessionid",
-]);
+/** How a site recognises its own form, wherever it appears. Never an answer. */
+const FORM_CHECKS = ["csrf", "xsrf", "nonce", "captcha", "turnstile", "honeypot"];
 
 /**
  * Starts of names that belong to a platform. WordPress and most frameworks
  * start their own with an underscore; Gravity Forms has the next three, Akismet
- * the one after; pb_hp_ is ours (CONTACT_HONEYPOT_FIELDS in lib/subscribe.ts).
+ * and Shopify one each; pb_hp_ is ours (CONTACT_HONEYPOT_FIELDS in
+ * lib/subscribe.ts).
  */
-const PLATFORM_NAME = /^(?:_|gform_|is_submit_\d|state_\d|ak_js|pb_hp_)/;
+const PLATFORM_NAME = /^(?:_|gform_|is_submit_\d|state_\d|ak_js|contact\[tags\]|pb_hp_)/;
 
-function isPlumbing(raw: string, words: readonly string[], key: string, value: string): boolean {
+function isPlumbing(raw: string, words: readonly string[], value: string): boolean {
+  const whole = words.join("");
   return (
     PLATFORM_NAME.test(raw) ||
-    IGNORED.has(key) ||
-    PLUMBING.has(key) ||
-    key.startsWith("utm") ||
-    key.startsWith("csrf") ||
-    hasWords(words, TOKEN_WORDS) ||
+    IGNORED.has(whole) ||
+    PLUMBING.has(whole) ||
+    whole.startsWith("utm") ||
+    FORM_CHECKS.some((word) => whole.includes(word)) ||
+    // The page somebody came from. Anything else in it is who sent them.
+    ((whole === "referrer" || whole === "referer") && /^(?:https?:|\/)/i.test(value)) ||
     // Shopify's own button. With anything else in it, it is a leaving date.
-    (key === "checkout" && normaliseFieldName(value) === "checkout")
+    (whole === "checkout" && normaliseFieldName(value) === "checkout")
   );
 }
 
@@ -296,7 +317,7 @@ const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 function labelFor(raw: string): string {
   const words = innerName(raw)
     .replace(/([a-z])([A-Z])/g, "$1 $2")
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
     .trim()
     .toLowerCase()
     .slice(0, MAX_LABEL);
@@ -327,10 +348,11 @@ function extraFields(
     if (!value || !label) continue;
     const key = normaliseFieldName(raw);
     const words = wordsOf(raw);
+    if (isPlumbing(raw, words, value)) continue;
     const secret = looksPrivate(words, key, value);
-    if (!secret && isPlumbing(raw, words, key, value)) continue;
     if (ALIASES.has(key) && shown.has(value)) continue;
-    const answer = secret ? LEFT_OUT : value.slice(0, MAX_VALUE);
+    const cut = value.length > MAX_VALUE ? `${value.slice(0, MAX_VALUE - 1)}…` : value;
+    const answer = secret ? LEFT_OUT : cut;
     const line = `${label}: ${answer}`;
     if (seen.has(line)) continue;
     seen.add(line);

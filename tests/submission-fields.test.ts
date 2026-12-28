@@ -158,14 +158,16 @@ describe("the answers we have no column for", () => {
     "cc-csc", "card_num", "ccnum", "expiry_date", "exp_month", "password[first]",
     "user[password][confirm]", "account[password][]", "user[pass]", "pass", "pass1",
     "user_pass", "passphrase", "pin", "user[pin]", "otp", "ssn",
-    "national_insurance_number", "routing_number", "client_secret",
+    "national_insurance_number", "routing_number", "client_secret", "ccv",
+    "cardcvv", "cvv_code", "pin_number", "card_pin", "Passwort", "mot_de_passe",
+    "contraseña", "session_id", "auth_key", "api_key", "gift_token", "authorization",
   ])("hide what was typed into %s", (field) => {
     const { extras } = filled({ [field]: "s3cr3t-value" });
     expect(extras).toEqual([{ label: expect.any(String), value: LEFT_OUT }]);
   });
 
   it.each([
-    "session_id", "PHPSESSID", "authorization", "auth_key", "api_key", "csrfmiddlewaretoken",
+    "PHPSESSID", "csrfmiddlewaretoken", "authenticity_token", "token", "contact[tags]", "id",
     "gform_submit", "is_submit_3", "state_3", "hs_context", "hubspotutk", "form_build_id",
     "ak_js_1", "altcha", "page_url", "user_agent", "msclkid", "mc_eid", "utm_source",
   ])("leave out %s, which no customer typed", (field) => {
@@ -173,7 +175,11 @@ describe("the answers we have no column for", () => {
   });
 
   it("hide a card number typed into any other field", () => {
-    for (const typed of ["4242424242424242", "my card is 4242 4242 4242 4242 thanks", "3782-822463-10005"]) {
+    for (const typed of [
+      "4242424242424242", "my card is 4242 4242 4242 4242 thanks", "3782-822463-10005",
+      "4242 4242 4242 4242 12/27 123", "4242424242424242 123", "4242.4242.4242.4242",
+      "4242 - 4242 - 4242 - 4242", "order 12 4242 4242 4242 4242",
+    ]) {
       expect(filled({ anything_else: typed }).extras, typed).toEqual([
         { label: "Anything else", value: LEFT_OUT },
       ]);
@@ -191,6 +197,10 @@ describe("the answers we have no column for", () => {
         card_notes: "Happy birthday Sam",
         "PIN code": "560001",
         shipping_method: "Collect",
+        "shipping[method]": "Courier",
+        "order[id]": "10492",
+        referrer: "Jane Smith",
+        "नाम": "प्रिया",
         state: "Ohio",
         "Телефон": "07700 900123",
         "pet[name]": "Rex",
@@ -202,6 +212,10 @@ describe("the answers we have no column for", () => {
       "Card notes: Happy birthday Sam",
       "Pin code: 560001",
       "Shipping method: Collect",
+      "Method: Courier",
+      "Id: 10492",
+      "Referrer: Jane Smith",
+      "नाम: प्रिया",
       "State: Ohio",
       "Телефон: 07700 900123",
       "Name: Rex",
@@ -209,6 +223,7 @@ describe("the answers we have no column for", () => {
       "City: Bath",
     ]);
     expect(filled({ checkout: "Check out" }).extras, "Shopify's button").toEqual([]);
+    expect(filled({ referrer: "https://shop.example.com/" }).extras).toEqual([]);
   });
 
   it("do not repeat the name, email or message posted under a second spelling", () => {
