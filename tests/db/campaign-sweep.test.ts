@@ -12,9 +12,8 @@ import { testEmail, throwawayWorkspace, type ThrowawayWorkspace } from "./throwa
  * The pass that both the cron and "Send now" run, from an armed newsletter to
  * a sent one. Delivery is the product's own log mode, which mails nobody.
  *
- * Every pass here names its campaign, because without one the sweep sends
- * whatever is due in the whole database and the dev branch is shared. It still
- * promotes any other due campaign from scheduled to sending, as the cron does.
+ * Every pass here names its campaign, because without one the sweep starts and
+ * sends whatever is due in the whole database, and the dev branch is shared.
  */
 
 let ws: ThrowawayWorkspace;
@@ -106,6 +105,14 @@ describe("a pass of the send loop", () => {
       summary: { campaigns: 0, delivered: 0 },
     });
     expect(mailed()).toHaveLength(1);
+  });
+
+  it("touches no other newsletter that is due, when it is asked for one", async () => {
+    const { id } = await armed(new Date(Date.now() - HOUR));
+    const waiting = await armed(new Date(Date.now() - HOUR));
+    await runCampaignSweep({ onlyCampaignId: id });
+    expect((await state(id)).campaign).toBe("sent");
+    expect(await state(waiting.id)).toEqual({ campaign: "scheduled", recipient: "queued" });
   });
 
   it("leaves one whose time has not come", async () => {

@@ -20,6 +20,11 @@ import {
   takeNewsletterSlot,
   type NewsletterUsage,
 } from "./newsletter-cap-store";
+import {
+  AMBIGUOUS_EXPIRED_ERROR,
+  AMBIGUOUS_RETRY_HOURS,
+  failureOutcome,
+} from "./delivery-failure";
 import { budgetFor } from "./usage";
 import { recordUsage } from "./usage-store";
 import {
@@ -1120,9 +1125,92 @@ export type SendBatchResult = {
    * the system working, not the provider refusing.
    */
   suppressed: number;
+  /**
+   * Claimed, not sent, and put back in the queue: the provider was refusing
+   * everything or not answering. Not `failed`: these are still to come.
+   */
+  putBack: number;
+  /**
+   * True when the batch gave up early because the provider, not an address,
+   * was the problem. The sweep stops there and raises it.
+   */
+  providerDown: boolean;
   /** True when there may be more queued rows after this batch. */
   more: boolean;
 };
+
+/** What a batch that sent nothing and touched nothing reports. */
+const REFUSED_BATCH = {
+  claimed: 0,
+  delivered: 0,
+  failed: 0,
+  suppressed: 0,
+  putBack: 0,
+  providerDown: false,
+  more: true,
+} satisfies SendBatchResult;
+
+/**
+ * Two sends in a row with no clear answer is an outage, not a hiccup. Each can
+ * take the full provider timeout, so waiting for more would run the sweep past
+ * its function budget.
+ */
+const MAX_UNKNOWN_IN_A_ROW = 2;
+
+/**
+ * Put a claimed recipient back in the queue after the provider failed us.
+ *
+ * Only while the campaign is still `sending`. Somebody can press Stop while the
+ * provider call is in flight, and a row queued on a stopped campaign would
+ * never be sent nor shown as missed, so then it is written off like the rest.
+ *
+ * `sent_at` is the clock for AMBIGUOUS_RETRY_HOURS: a refusal puts back what
+ * was there before this try, an unclear answer keeps the first try's time.
+ */
+async function putRecipientBack(input: {
+  workspaceId: number;
+  recipientId: number;
+  error: string;
+  firstUnclearTry: Date | null;
+}): Promise<boolean> {
+  const res = await db.execute(sql`
+    UPDATE campaign_recipients cr
+    SET status = CASE WHEN c.status = 'sending' THEN 'queued' ELSE 'failed' END,
+        error = CASE WHEN c.status = 'sending' THEN ${input.error}
+                     ELSE ${ABORT_RECIPIENT_ERROR} END,
+        sent_at = ${input.firstUnclearTry?.toISOString() ?? null}::timestamptz
+    FROM campaigns c
+    WHERE cr.id = ${input.recipientId}
+      AND cr.campaign_id = c.id
+      AND c.workspace_id = ${input.workspaceId}
+      AND cr.status = 'sent'
+      AND cr.provider_message_id IS NULL
+    RETURNING cr.status
+  `);
+  return res.rows[0]?.status === "queued";
+}
+
+/**
+ * Write off queued people whose first try had no clear answer, once it is too
+ * late to repeat it safely. See AMBIGUOUS_RETRY_HOURS in lib/delivery-failure.ts.
+ */
+async function retireExpiredRetries(
+  workspaceId: number,
+  campaignId: number,
+): Promise<number> {
+  const res = await db.execute(sql`
+    UPDATE campaign_recipients cr
+    SET status = 'failed', error = ${AMBIGUOUS_EXPIRED_ERROR}
+    FROM campaigns c
+    WHERE cr.campaign_id = c.id
+      AND c.id = ${campaignId}
+      AND c.workspace_id = ${workspaceId}
+      AND cr.status = 'queued'
+      AND cr.sent_at < now() - make_interval(hours => ${AMBIGUOUS_RETRY_HOURS})
+    RETURNING cr.id
+  `);
+  return res.rows.length;
+}
 
 /**
  * Retire queued rows whose address has since been suppressed.
@@ -1245,9 +1333,7 @@ export async function sendCampaignBatch(input: {
     be marked sent — a campaign recorded as delivered that nobody received.
   */
   const gate = await checkOutbound(input.workspaceId, "campaign");
-  if (!gate.ok) {
-    return { claimed: 0, delivered: 0, failed: 0, suppressed: 0, more: true };
-  }
+  if (!gate.ok) return REFUSED_BATCH;
 
   /*
     ── THE MONTHLY EMAIL ALLOWANCE, SPENT PARTIALLY ──
@@ -1281,7 +1367,7 @@ export async function sendCampaignBatch(input: {
     // `more: true` — the rows are untouched and still queued. Reporting false
     // would tell the sweep this campaign is finished and let it be marked
     // sent, which is the one outcome worse than not sending.
-    return { claimed: 0, delivered: 0, failed: 0, suppressed: 0, more: true };
+    return REFUSED_BATCH;
   }
 
   // Before anything is claimed: retire rows whose address was suppressed after
@@ -1290,6 +1376,7 @@ export async function sendCampaignBatch(input: {
     input.workspaceId,
     input.campaignId,
   );
+  const expired = await retireExpiredRetries(input.workspaceId, input.campaignId);
 
   // Queued rows for this campaign, joined up to `campaigns` for tenancy.
   const queued = await db
@@ -1298,6 +1385,8 @@ export async function sendCampaignBatch(input: {
       email: campaignRecipients.email,
       token: campaignRecipients.unsubscribeToken,
       subscriberId: campaignRecipients.subscriberId,
+      // Set on a queued row only when an earlier try had no clear answer.
+      firstUnclearTry: campaignRecipients.sentAt,
     })
     .from(campaignRecipients)
     .innerJoin(campaigns, eq(campaigns.id, campaignRecipients.campaignId))
@@ -1308,6 +1397,9 @@ export async function sendCampaignBatch(input: {
         eq(campaignRecipients.status, "queued"),
       ),
     )
+    // People not tried yet first, so one address the provider keeps choking on
+    // cannot hold up everybody behind it.
+    .orderBy(campaignRecipients.attempts, campaignRecipients.id)
     // The BUDGET, not the caller's limit: what is left of this month's
     // allowance has already narrowed it above.
     .limit(budget);
@@ -1322,7 +1414,10 @@ export async function sendCampaignBatch(input: {
 
   let claimed = 0;
   let delivered = 0;
-  let failed = 0;
+  let failed = expired;
+  let putBack = 0;
+  let unknownInARow = 0;
+  let providerDown = false;
 
   for (const row of queued) {
     // The claim carries THREE predicates, all inside the UPDATE: the latch
@@ -1333,7 +1428,7 @@ export async function sendCampaignBatch(input: {
     // that window must not be beaten by a send that was already in flight.
     const claim = await db.execute(sql`
       UPDATE campaign_recipients cr
-      SET status = 'sent', sent_at = now(), attempts = cr.attempts + 1
+      SET status = 'sent', sent_at = now(), attempts = cr.attempts + 1, error = NULL
       FROM campaigns c
       WHERE cr.id = ${row.id}
         AND cr.status = 'queued'
@@ -1380,8 +1475,10 @@ export async function sendCampaignBatch(input: {
       products: sanitiseStoredProducts(campaign.products),
     });
 
+    const triedAt = new Date();
+    let accepted: { id?: string };
     try {
-      const res = await input.deliver({
+      accepted = await input.deliver({
         to: row.email,
         // The client's name over the shared verified address — see
         // campaignFromHeader. The ADDRESS is unchanged.
@@ -1395,23 +1492,56 @@ export async function sendCampaignBatch(input: {
           mailto: input.unsubscribeMailto,
         }),
       });
-      delivered += 1;
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      const outcome = failureOutcome(err);
+
+      if (outcome === "refused") {
+        unknownInARow = 0;
+        failed += 1;
+        // 'failed', not 'queued': a rejected address put back would be
+        // retried forever.
+        await db
+          .update(campaignRecipients)
+          .set({ status: "failed", error })
+          .where(eq(campaignRecipients.id, row.id));
+        continue;
+      }
+
+      /*
+        The provider's problem, not this person's (28 Dec 2026). They go back
+        in the queue for the next sweep. A limit refuses everybody, so one is
+        enough to stop; no answer has to happen twice running first.
+      */
+      const back = await putRecipientBack({
+        workspaceId: input.workspaceId,
+        recipientId: row.id,
+        error,
+        firstUnclearTry: row.firstUnclearTry ?? (outcome === "unknown" ? triedAt : null),
+      });
+      if (back) putBack += 1;
+      else failed += 1;
+
+      unknownInARow = outcome === "unknown" ? unknownInARow + 1 : 0;
+      if (outcome === "not_accepted" || unknownInARow >= MAX_UNKNOWN_IN_A_ROW) {
+        providerDown = true;
+        break;
+      }
+      continue;
+    }
+
+    unknownInARow = 0;
+    delivered += 1;
+    try {
       await db
         .update(campaignRecipients)
-        .set({ providerMessageId: res.id ?? null })
+        .set({ providerMessageId: accepted.id ?? null })
         .where(eq(campaignRecipients.id, row.id));
     } catch (err) {
-      failed += 1;
-      // Back to 'failed', not 'queued': re-queueing would let a permanent
-      // failure (a rejected address) be retried forever, and `attempts` has
-      // already been incremented so a retry sweep can tell them apart.
-      await db
-        .update(campaignRecipients)
-        .set({
-          status: "failed",
-          error: err instanceof Error ? err.message : String(err),
-        })
-        .where(eq(campaignRecipients.id, row.id));
+      // It has gone, so it stays `sent`. Until 28 Dec 2026 this was in the
+      // same catch as the send and marked a delivered email `failed`. The
+      // missing id is stampUnconfirmedRecipients' to report.
+      console.error("[campaign] sent, but could not record the provider id:", err);
     }
   }
 
@@ -1431,10 +1561,12 @@ export async function sendCampaignBatch(input: {
     delivered,
     failed,
     suppressed,
+    putBack,
+    providerDown,
     // Measured against the BUDGET, which is what actually bounded the query.
     // Against input.limit, a batch trimmed by the allowance would report
     // "nothing more to do" and let the campaign be marked sent.
-    more: queued.length >= budget,
+    more: putBack > 0 || providerDown || queued.length >= budget,
   };
 }
 
@@ -1495,8 +1627,8 @@ export type DueCampaign = {
  * `sending` is ever touched, so a started campaign resumes whatever the count
  * says.
  */
-async function promoteDueScheduledCampaigns(): Promise<void> {
-  const res = await db.execute(promoteDueStatement());
+async function promoteDueScheduledCampaigns(onlyCampaignId?: number): Promise<void> {
+  const res = await db.execute(promoteDueStatement(onlyCampaignId));
   for (const row of res.rows as { id: number; workspace_id: number }[]) {
     // error, so Sentry hears: a send the client was promised is not happening.
     console.error(
@@ -1511,8 +1643,11 @@ async function promoteDueScheduledCampaigns(): Promise<void> {
  * Starts what is due, and returns what went back to draft. Both updates check
  * the row again, so one rescheduled or cancelled a moment ago is left alone.
  * Exported so tests can render it and read what it promises.
+ *
+ * Given one campaign, only that one moves. The rest are still ranked, so its
+ * place under the cap is the same either way.
  */
-export function promoteDueStatement() {
+export function promoteDueStatement(onlyCampaignId?: number) {
   return sql`
     WITH due AS (
       SELECT c.id, w.plan,
@@ -1547,6 +1682,7 @@ export function promoteDueStatement() {
     judged AS (
       SELECT id, plan = ${CAPPED_PLAN} AND place > ${newsletterCap(CAPPED_PLAN)}::int AS over_cap
       FROM due
+      WHERE ${onlyCampaignId ?? null}::int IS NULL OR id = ${onlyCampaignId ?? null}::int
     ),
     started AS (
       UPDATE campaigns c
@@ -1597,7 +1733,7 @@ export async function claimDueCampaigns(
    */
   onlyCampaignId?: number,
 ): Promise<DueCampaign[]> {
-  await promoteDueScheduledCampaigns();
+  await promoteDueScheduledCampaigns(onlyCampaignId);
 
   const rows = await db
     .select({

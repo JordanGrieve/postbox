@@ -32,3 +32,51 @@ export type DeliveryFailureKind =
 export function isRetryableFailure(kind: DeliveryFailureKind): boolean {
   return kind === "throttled" || kind === "transient";
 }
+
+/**
+ * What a failure means for the person it was addressed to (28 Dec 2026).
+ *
+ * Until then every failure wrote the recipient off, so a spent daily limit or
+ * a provider outage halfway through a newsletter dropped everybody left, and
+ * the campaign was marked sent.
+ *
+ *   - `not_accepted`: the provider said no to US, not to them. Nothing left,
+ *     so they go back in the queue and nobody can be mailed twice.
+ *   - `unknown`: no answer, or a server error. It may have gone. They go back
+ *     too, but only for as long as the provider still recognises the repeat
+ *     (AMBIGUOUS_RETRY_HOURS).
+ *   - `refused`: about this address. Never tried again.
+ */
+export type FailureOutcome = "not_accepted" | "unknown" | "refused";
+
+const OUTCOMES = {
+  throttled: "not_accepted",
+  paused: "not_accepted",
+  transient: "unknown",
+  suppressed: "refused",
+  permanent: "refused",
+} satisfies Record<DeliveryFailureKind, FailureOutcome>;
+
+/**
+ * Read off the `kind` a deliverer's error carries. Anything without one is
+ * `refused`, the direction that cannot send somebody a second copy.
+ */
+export function failureOutcome(err: unknown): FailureOutcome {
+  if (typeof err !== "object" || err === null || !("kind" in err)) return "refused";
+  const kind = err.kind;
+  return typeof kind === "string" && Object.hasOwn(OUTCOMES, kind)
+    ? OUTCOMES[kind as DeliveryFailureKind]
+    : "refused";
+}
+
+/**
+ * How long after a first try with no clear answer the same message may be
+ * tried again. Resend drops a repeat of the same idempotency key for 24 hours
+ * (idempotencyKeyFor in lib/deliver-resend.ts); an hour short of that, so a
+ * slow pass cannot cross the line. After it, a repeat could be a second copy.
+ */
+export const AMBIGUOUS_RETRY_HOURS = 23;
+
+/** What the campaign report says about somebody that window ran out on. */
+export const AMBIGUOUS_EXPIRED_ERROR =
+  "The mail provider never confirmed this one, so it was not tried again: a second try could have been a second copy.";

@@ -73,7 +73,8 @@ describe("it is impossible whenever anybody was reached", () => {
     // bug unless it explains itself.
     const v = canRequeueFailed("sent", counts({ reached: 5 }));
     expect(describeRequeue(v)).toMatch(/duplicate/i);
-    expect(describeRequeue(v)).toMatch(/new campaign/i);
+    // Not "build a new campaign for the rest": there is no way to pick them.
+    expect(describeRequeue(v)).not.toMatch(/new campaign/i);
   });
 });
 

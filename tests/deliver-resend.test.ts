@@ -128,15 +128,17 @@ describe("classifyResendError", () => {
     }
   });
 
-  it("calls a bad request, a bad key and an unverified domain permanent", () => {
-    // Every one of these needs a human or a different address. Retrying is
-    // deliverability damage charged to the domain every tenant sends from.
+  it("calls a bad key and an unverified domain paused: they are about us, not the address", () => {
     expect(
       classifyResendError({ statusCode: 403, name: "validation_error", message: "The acme.com domain is not verified." }),
-    ).toBe("permanent");
-    expect(classifyResendError({ statusCode: 401, name: "missing_api_key" })).toBe(
-      "permanent",
-    );
+    ).toBe("paused");
+    expect(classifyResendError({ statusCode: 401, name: "missing_api_key" })).toBe("paused");
+    expect(isRetryableFailure("paused"), "not worth hammering").toBe(false);
+  });
+
+  it("calls a bad request permanent", () => {
+    // Every one of these needs a human or a different address. Retrying is
+    // deliverability damage charged to the domain every tenant sends from.
     expect(classifyResendError({ statusCode: 422, name: "missing_required_field" })).toBe(
       "permanent",
     );
@@ -551,7 +553,7 @@ describe("what the campaign report is left holding", () => {
     const err = await deliver(outbound()).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ResendDeliveryError);
     const failure = err as ResendDeliveryError;
-    expect(failure.message).toContain("[permanent]");
+    expect(failure.message).toContain("[paused]");
     expect(failure.message).toContain("403");
     expect(failure.message).toContain("validation_error");
     expect(failure.message).toContain("The acme.com domain is not verified.");

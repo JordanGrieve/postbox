@@ -1172,7 +1172,7 @@ const BUILDER_EXEMPT: Exemption[] = [
   },
   {
     file: "lib/campaign-send.ts",
-    match: /providerMessageId: res\.id \?\? null/,
+    match: /providerMessageId: accepted\.id \?\? null/,
     why:
       "Stamps the provider's id on the recipient row just sent to. Keyed by " +
       "campaign_recipients.id taken from the claim statement above, which is " +

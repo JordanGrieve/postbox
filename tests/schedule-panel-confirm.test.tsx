@@ -43,6 +43,7 @@ const armed = {
     suppressed: 0,
     completed: 0,
     errored: 0,
+    putBack: 0,
     more: true,
   },
 } satisfies ScheduleState;

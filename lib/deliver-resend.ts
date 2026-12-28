@@ -99,7 +99,7 @@ export type ResendDelivererConfig = {
    */
   minIntervalMs?: number;
   /**
-   * How many extra attempts a THROTTLED send gets before the row is failed.
+   * How many extra attempts a THROTTLED send gets before this gives up on it.
    *
    * Only throttles are retried, and that restriction is the whole safety
    * argument: a 429 is the provider saying it did not accept the message, so
@@ -230,6 +230,10 @@ export function classifyResendError(input: {
     return "throttled";
   }
   if (status !== null && status >= 500) return "transient";
+  // Our key or our domain, never the person written to: a key rotated or a
+  // domain that lost its verification halfway through a newsletter must not
+  // write off everybody left (28 Dec 2026).
+  if (status === 401 || status === 403) return "paused";
   if (status !== null && status >= 400) return "permanent";
 
   // No status and no recognised name. Not retryable — see isRetryableFailure:

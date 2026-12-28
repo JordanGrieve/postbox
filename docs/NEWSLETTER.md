@@ -48,8 +48,8 @@ Items still missing, from `BACKEND-REVIEW.md` and since:
 - Placeholder validation server-side: a direct API call can arm a campaign
   still carrying the template's `[brackets]`.
 - Liveness for the sweep: nothing notices if GitHub stops scheduling it.
-- A retry policy for `failed` recipient rows, and a reconciliation for rows at
-  `sent` with no provider id (the documented residue of claim-before-send).
+- A reconciliation for rows at `sent` with no provider id (the documented
+  residue of claim-before-send).
 - Named lists. `lists` and `list_subscribers` stay in the schema; nothing on
   the send path reads them.
 
@@ -199,8 +199,8 @@ and Neon answers an overage by suspending the compute.
 
 Resend's limit is 10 requests a second per **team**, shared with
 transactional mail. The deliverer paces itself across the whole sweep and
-retries a 429, and only a 429: a timeout may already have been accepted, and
-retrying that is how somebody gets mailed twice. A daily or monthly quota also
+retries a 429, and only a 429, within the call: a timeout may already have been
+accepted, and racing it is how somebody gets mailed twice. A daily or monthly quota also
 arrives as a 429 and means the opposite thing; those classify `paused` so the
 sweep stops hammering a provider that has said no.
 
@@ -210,13 +210,27 @@ unsubscribes from Resend's audience rather than from our `subscribers` table.
 
 ### Retries
 
-A transient provider failure writes the row `failed` with the error and
-`attempts` incremented; it does not go back to `queued`, or a permanently
-rejected address would be retried forever. A campaign that reached **nobody**
-can be requeued and returned to draft (`lib/campaign-requeue.ts`); one that
-reached anybody cannot, because retrying beside a delivered row risks a
-duplicate. There is still no retry sweep with a policy for which errors are
-retryable.
+`failureOutcome()` in `lib/delivery-failure.ts` decides, since 28 Dec 2026.
+Until then every failure was `failed` for good, so a spent daily limit or an
+outage partway through dropped everybody left and the campaign said sent.
+
+- **The provider refused us** (a spent quota, a rate limit after its retries, a
+  suspended key): nothing left, so the row goes back to `queued` and the batch
+  stops there. The next hourly sweep carries on.
+- **No clear answer** (a timeout, a server error): it may have gone. The row
+  goes back to `queued` too, but `sent_at` keeps the time of the first try and
+  it is written off after `AMBIGUOUS_RETRY_HOURS` (23), because Resend only
+  recognises the repeat for 24. Two in a row stop the batch.
+- **This address was refused**: `failed`, never tried again.
+
+A batch that stops this way ends the whole sweep, since every tenant shares
+the provider, and raises the `campaign-provider-down` issue in Sentry. The
+campaign stays `sending` meanwhile. If somebody presses Stop while a call is in
+flight, a row that would have gone back is written off with the rest.
+
+A campaign that reached **nobody** can still be requeued and returned to draft
+(`lib/campaign-requeue.ts`); one that reached anybody cannot, because retrying
+beside a delivered row risks a duplicate.
 
 ## 4. Unsubscribe
 

@@ -244,6 +244,8 @@ export type SweepSummary = {
   delivered: number;
   failed: number;
   suppressed: number;
+  /** Put back in the queue because the provider was refusing or not answering. */
+  putBack: number;
   completed: number;
   errored: number;
   /** True when at least one campaign still has queued rows. */
@@ -267,6 +269,7 @@ export function summariseSweep(
     delivered: 0,
     failed: 0,
     suppressed: 0,
+    putBack: 0,
     completed: 0,
     errored: 0,
     more: false,
@@ -285,6 +288,7 @@ export function summariseSweep(
     summary.delivered += outcome.result.delivered;
     summary.failed += outcome.result.failed;
     summary.suppressed += outcome.result.suppressed;
+    summary.putBack += outcome.result.putBack;
     if (outcome.result.more) summary.more = true;
   }
 

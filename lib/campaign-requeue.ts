@@ -102,7 +102,7 @@ export function describeRequeue(verdict: RequeueVerdict): string {
     case "not_finished":
       return "This campaign has not finished sending, so there is nothing to put back yet.";
     case "partially_delivered":
-      return "Some of these messages reached people, so the failed ones cannot be re-queued — a second attempt could send somebody a duplicate. Build a new campaign for the people who missed out.";
+      return "Some of these messages reached people, so the failed ones cannot be re-queued — a second attempt could send somebody a duplicate.";
     case "nothing_failed":
       return "Nothing failed, so there is nothing to re-queue.";
   }
