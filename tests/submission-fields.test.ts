@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  messageWithExtras,
   normaliseFieldName,
   readContactSubmission,
   readSignupSubmission,
@@ -96,7 +97,69 @@ describe("a WordPress Contact Form 7 form", () => {
       email: "marcus@example.com",
       subject: "Order ORD-4821",
       message: "It arrived damaged.",
+      extras: [],
     });
+  });
+});
+
+/*
+  Until 28 Dec 2026 every other answer was read off the form and dropped, and
+  neither the client nor the customer was told.
+*/
+describe("the answers we have no column for", () => {
+  const filled = (more: Record<string, string>) =>
+    readContactSubmission({
+      name: "Priya",
+      email: "priya@example.com",
+      message: "Where is my order?",
+      ...more,
+    });
+
+  it("are kept, named as the form named them, under the message", () => {
+    const s = filled({ phone: "07700 900123", order_number: "ORD-4821", "contact[Delivery Date]": "Friday" });
+    expect(s.extras).toEqual([
+      { label: "Phone", value: "07700 900123" },
+      { label: "Order number", value: "ORD-4821" },
+      { label: "Delivery date", value: "Friday" },
+    ]);
+    expect(messageWithExtras(s.message, s.extras)).toBe(
+      "Where is my order?\n\nPhone: 07700 900123\nOrder number: ORD-4821\nDelivery date: Friday",
+    );
+  });
+
+  it("leaves a message with nothing else exactly as it was", () => {
+    expect(messageWithExtras("Hello", filled({ phone: "  " }).extras)).toBe("Hello");
+  });
+
+  it("never include a password, a card, a token or our own trap", () => {
+    const s = filled({
+      password: "hunter2",
+      account_password: "hunter2",
+      cardNumber: "4242424242424242",
+      cvc: "123",
+      "g-recaptcha-response": "03AG",
+      csrf_token: "abc",
+      _wpnonce: "abc",
+      pb_hp_company: "bot",
+      utm_source: "news",
+      form_id: "7",
+    });
+    expect(s.extras).toEqual([]);
+  });
+
+  it("keeps an ordinary field that only looks like one of those", () => {
+    expect(filled({ postcard_design: "Robin", postcode: "GL5 1AB" }).extras).toEqual([
+      { label: "Postcard design", value: "Robin" },
+      { label: "Postcode", value: "GL5 1AB" },
+    ]);
+  });
+
+  it("are capped, and one cannot pose as another", () => {
+    const many = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`q${i}`, "x".repeat(2000)]));
+    const s = filled(many);
+    expect(s.extras).toHaveLength(20);
+    expect(Math.max(...s.extras.map((e) => e.value.length))).toBe(500);
+    expect(filled({ size: "Large\nPaid: yes" }).extras).toEqual([{ label: "Size", value: "Large Paid: yes" }]);
   });
 });
 
@@ -128,6 +191,7 @@ describe("a form somebody wrote by hand", () => {
       email: "sam@example.com",
       message: "Hello",
       subject: "Hi",
+      extras: [],
     });
   });
 
@@ -273,7 +337,7 @@ describe("the endpoints actually use it", () => {
 
 describe("the newsletter signup reads the same way", () => {
   it("accepts a Shopify signup", () => {
-    // What byamoria.com's own "opening soon" form posts today.
+    // What one client's own "opening soon" form posts today.
     expect(
       readSignupSubmission({
         form_type: "customer",

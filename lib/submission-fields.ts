@@ -17,8 +17,8 @@
  * So "point your form's action at this URL" — the simplest mode we offer, the
  * one a non-technical client picks — posted three empty strings from a Shopify
  * or WordPress site and got back "Missing required field(s)". Found on
- * 14 Sep 2026 while preparing a walkthrough on a real Shopify store,
- * byamoria.com, before a single enquiry had been sent.
+ * 14 Sep 2026 while preparing a walkthrough on a client's Shopify store,
+ * before a single enquiry had been sent.
  *
  * The fix belongs HERE, at the boundary, and not in the JavaScript snippet.
  * Fixing the snippet would have left the native-form mode broken, left every
@@ -35,12 +35,14 @@
  * than a plausible-looking guess that files a phone number as a name.
  */
 
-/** The four things a ticket is built from. */
+/** The four things a ticket is built from, and whatever else was asked. */
 export type ContactSubmission = {
   name: string;
   email: string;
   message: string;
   subject: string;
+  /** Already trimmed, capped and cleared of passwords and form plumbing. */
+  extras: ExtraField[];
 };
 
 /**
@@ -131,12 +133,107 @@ function index(fields: Record<string, string>): Map<string, string> {
   return out;
 }
 
-function pick(map: Map<string, string>, aliases: string[]): string {
+/** `used` collects the key that was read, so the rest can be told apart. */
+function pick(
+  map: Map<string, string>,
+  aliases: string[],
+  used?: Set<string>,
+): string {
   for (const alias of aliases) {
     const v = map.get(alias);
-    if (typeof v === "string" && v.trim() !== "") return v;
+    if (typeof v === "string" && v.trim() !== "") {
+      used?.add(alias);
+      return v;
+    }
   }
   return "";
+}
+
+// ── The fields we have no column for ─────────────────────────────
+
+/** One answer from the client's form that is not the name, email or message. */
+export type ExtraField = { label: string; value: string };
+
+/** Caps, because the form's address is public and anyone can post to it. */
+const MAX_EXTRAS = 20;
+const MAX_LABEL = 60;
+const MAX_VALUE = 500;
+
+/**
+ * Names that must never be shown in an inbox or an email.
+ *
+ * The pasted snippet posts EVERY field the form has, so a password or a card
+ * number on the same form arrives here. Matched anywhere in the name:
+ * `account_password` and `cardNumber` are the ordinary spellings. Not a bare
+ * "card", which would drop "Postcard design" from a printer's enquiry form.
+ */
+const PRIVATE = [
+  "password", "passwd", "passcode", "pwd", "token", "nonce", "csrf", "xsrf",
+  "captcha", "turnstile", "secret", "cardnumber", "cardno", "cardexp",
+  "cardholder", "creditcard", "debitcard", "ccnumber", "ccexp", "cvv", "cvc",
+  "iban", "sortcode", "accountnumber", "apikey", "honeypot",
+];
+
+/** Form plumbing, on top of IGNORED: ids and routing no customer typed. */
+const PLUMBING = new Set([
+  "postid", "formid", "queriedid", "referertitle", "referrer", "referer",
+  "returnto", "redirect", "redirectto", "next", "sectionid", "formname",
+  "method", "locale", "gclid", "fbclid", "botfield",
+]);
+
+/** `order_number` and `contact[Order Number]` → "Order number". */
+function labelFor(raw: string): string {
+  const brackets = raw.match(/\[([^\]]*)\]/g);
+  const inner = brackets ? brackets[brackets.length - 1].slice(1, -1) : raw;
+  const words = (inner.trim() === "" ? raw.split("[")[0] : inner)
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()
+    .toLowerCase()
+    .slice(0, MAX_LABEL);
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
+ * Everything else the customer filled in: a phone number, an order number, a
+ * date. Until 28 Dec 2026 these were read off the form and dropped, and
+ * neither the client nor the customer was told.
+ */
+function extraFields(
+  fields: Record<string, string>,
+  used: ReadonlySet<string>,
+): ExtraField[] {
+  const out: ExtraField[] = [];
+  const seen = new Set(used);
+  for (const [raw, given] of Object.entries(fields)) {
+    if (out.length >= MAX_EXTRAS) break;
+    // WordPress and most frameworks start their own fields with an underscore;
+    // pb_hp_ is ours (CONTACT_HONEYPOT_FIELDS in lib/subscribe.ts).
+    if (raw.startsWith("_") || raw.startsWith("pb_hp_")) continue;
+    const key = normaliseFieldName(raw);
+    if (!key || seen.has(key) || IGNORED.has(key) || PLUMBING.has(key)) continue;
+    if (key.startsWith("utm") || PRIVATE.some((word) => key.includes(word))) continue;
+    if (typeof given !== "string") continue;
+    // One line each, so a value cannot pass itself off as another field.
+    const value = given.replace(/\s+/g, " ").trim().slice(0, MAX_VALUE);
+    const label = labelFor(raw);
+    if (!value || !label) continue;
+    seen.add(key);
+    out.push({ label, value });
+  }
+  return out;
+}
+
+/**
+ * The message as the client reads it: the customer's words, then a line for
+ * each extra answer.
+ */
+export function messageWithExtras(
+  message: string,
+  extras: readonly ExtraField[],
+): string {
+  if (extras.length === 0) return message;
+  return `${message}\n\n${extras.map((e) => `${e.label}: ${e.value}`).join("\n")}`;
 }
 
 /**
@@ -149,21 +246,20 @@ export function readContactSubmission(
   fields: Record<string, string>,
 ): ContactSubmission {
   const map = index(fields);
+  const used = new Set<string>();
 
-  let name = pick(map, NAME_ALIASES);
+  let name = pick(map, NAME_ALIASES, used);
   if (!name) {
     // Split-name forms. Either half alone is still a usable name.
-    const first = pick(map, FIRST_ALIASES);
-    const last = pick(map, LAST_ALIASES);
+    const first = pick(map, FIRST_ALIASES, used);
+    const last = pick(map, LAST_ALIASES, used);
     name = [first, last].filter((p) => p.trim() !== "").join(" ");
   }
+  const email = pick(map, EMAIL_ALIASES, used);
+  const message = pick(map, MESSAGE_ALIASES, used);
+  const subject = pick(map, SUBJECT_ALIASES, used);
 
-  return {
-    name,
-    email: pick(map, EMAIL_ALIASES),
-    message: pick(map, MESSAGE_ALIASES),
-    subject: pick(map, SUBJECT_ALIASES),
-  };
+  return { name, email, message, subject, extras: extraFields(fields, used) };
 }
 
 /** The newsletter signup asks for less, and reads it the same way. */
