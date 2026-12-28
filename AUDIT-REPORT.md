@@ -61,7 +61,7 @@ scrubber moved to `beforeSendSpan` and reads a span's `name` and
 | Important | An operator starting checkout inside a client workspace created the client's Stripe customer with the **operator's** email, so receipts and dunning went to Postbox staff. Operators could also open the client's billing portal and cancel. | **Block.** `operatorBillingRefusal` (`lib/stripe.ts`): checkout and portal return 403 for an operator before reaching Stripe. Settings → Billing shows operators the state with no buttons, and hides Close workspace (that route already refused them). Guarded in `tests/checkout-refusal.test.ts`. |
 | Important | The admin-action hash chain was written on every action but **never verified**. | **Daily health job.** `app/api/cron/health` verifies it; `adminChainAlert` sends a break to Sentry as an error and a failed read as a warning, on fixed fingerprints. `tests/admin-chain-health.test.ts`. |
 | Maybe | Operator replies, campaign sends and settings changes made while impersonating were not recorded (only exports were). | **Record them.** `recordOperatorAction` (`lib/operator-actions.ts`) writes an admin action before the reply, the schedule/send, and every settings write (business, auto-reply, welcome, forms, team invite), and refuses the action if the row cannot be written, as exports do. The client sees them on Access log under "Things Postbox staff did here"; the console labels them. `tests/operator-actions.test.ts`. |
-| Maybe | Search returned trashed tickets and linked them to a view where they don't appear. | **Exclude Trash from search** (ticket and message legs). `tests/search-trash.test.ts`. |
+| Maybe | Search returned trashed tickets and linked them to a view where they don't appear. | **Exclude Trash from search** (ticket and message legs). `tests/db/tenant-isolation.test.ts`. |
 | Maybe | Contact ticket counts include trashed tickets. | **Left as is.** |
 | Nit | Any team member can invite; only the owner can remove. | **Left as is.** |
 
@@ -78,7 +78,7 @@ to fail with its fix reverted, except where noted:
   install scripts npm 10 used to run. The six left in Sentry's build plugin
   went with Sentry 11 the same day (see the table at the top).
 - **Stripe webhook** applies an event only to the workspace that has no
-  subscription or this exact one (`tests/stripe-webhook-ownership.test.ts`).
+  subscription or this exact one (`tests/db/stripe-webhook.test.ts`).
 - **Inbound** de-duplicates per workspace, and a message addressed to two
   workspaces is now filed in both (it used to stop at the first). Resend's
   delivery of one message to two recipients is still not verified; the fix

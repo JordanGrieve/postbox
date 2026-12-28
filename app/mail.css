@@ -921,8 +921,12 @@
   flex: none;
   border: none;
   border-radius: var(--radius-13);
-  background: var(--accent-soft);
-  color: var(--text-3);
+  /* Neutral, matching "Mark as done" beside it (26 Dec 2026: the accent tint
+     read as a murky green in dark). The edge is an inset shadow, not a
+     border, so the tooltip below still touches the button. */
+  background: var(--surface-3);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--text);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -939,6 +943,7 @@
 */
 .pbm-icon-btn:hover:not(:disabled) {
   background: var(--accent-grad);
+  box-shadow: none;
   color: var(--on-accent);
 }
 
@@ -1763,17 +1768,10 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
     flex-basis: 100%;
     justify-content: flex-end;
     /*
-      4px, not 8: seven 44px buttons at 8px are 356px, and a 375 screen has
-      343 for them, so the last one wrapped alone onto a second row — the
-      first thing Jordan's screenshot of this header showed on 8 Sep 2026.
-      Measured after that: the row has 317px, not 343 — and the hidden
-      live-region span in it is a flex item too, taking a gap of its own. So
-      the span is lifted out of flow below, the head's side padding drops to
-      12px (325px for the row), and the gap is 2px: 7 x 44 + 6 x 2 = 320.
-      320px screens still wrap, and there two right-aligned rows is the honest
-      answer.
+      4px between "Mark as done" and Details (Jordan, 26 Dec 2026). It was
+      2px from when seven icon buttons had to share this row.
     */
-    gap: var(--space-2);
+    gap: var(--space-4);
     /*
       ── 1.4.10 SAYS 320px, AND THIS ROW NEEDED 322 ──
       Seven 38px buttons with 8px gaps come to about 322px. At 375 that fits
@@ -2472,5 +2470,20 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
 @media (min-width: 1181px) {
   body:has(.pbi-banner) .pbm-rail {
     padding-top: 62px;
+  }
+}
+
+/* On a phone it covered the customer's name and email instead. The pill is
+   54px, 8px from the top, so a conversation's header starts 8px below it.
+   Every other phone screen has the top bar, where the pill sits beside the
+   burger; the bar's own name gives way, because the pill already says it. */
+@media (max-width: 768px) {
+  body:has(.pbi-banner) .pbm-thread-head {
+    padding-top: calc(var(--space-8) + 54px + var(--space-8));
+  }
+}
+@media (max-width: 640px) {
+  body:has(.pbi-banner) .pbm-topbar-text {
+    display: none;
   }
 }

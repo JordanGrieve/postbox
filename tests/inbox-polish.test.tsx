@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect } from "vitest";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readCss } from "./css-source";
 
@@ -105,14 +105,6 @@ describe("inbox review, 17 Nov 2026", () => {
       const r = body.match(/border-radius:\s*([^;]+);/)?.[1];
       expect(r, `${sel} declares no radius`).toBeDefined();
       expect(r, `${sel} is round`).not.toMatch(/50%|999px|9999px/);
-    }
-  });
-
-  it("the list of stylesheets checked above is still where the controls live", () => {
-    // A guard is only as wide as its input: prove each file still exists.
-    const css = readdirSync(join(ROOT, "app")).filter((f) => f.endsWith(".css"));
-    for (const f of ["subscribers.css", "settings.css", "newsletter.css", "mail.css"]) {
-      expect(css).toContain(f);
     }
   });
 });

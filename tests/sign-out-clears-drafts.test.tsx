@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
@@ -81,6 +83,23 @@ afterEach(() => {
 });
 
 describe("signing out", () => {
+  it("is the only sign-out there is", () => {
+    // Clerk's own runs in the browser alone: it keeps the drafts, and leaves an
+    // operator's visit to a client's workspace open in the access log.
+    const files = ["app", "components"].flatMap((dir) =>
+      readdirSync(dir, { recursive: true, encoding: "utf8" })
+        .filter((f) => /\.tsx?$/.test(f))
+        .map((f) => join(dir, f)),
+    );
+    const imports = (f: string) =>
+      [...readFileSync(f, "utf8").matchAll(/import\s*\{([^}]*)\}\s*from\s*"@clerk\/[^"]*"/g)]
+        .map((m) => m[1]!)
+        .join(",");
+    expect(files.filter((f) => /\b(useClerk|useAuth|SignOutButton|UserButton)\b/.test(imports(f)))).toEqual([
+      join("components", "AuditedSignOutButton.tsx"),
+    ]);
+  });
+
   it("clears kept drafts before Clerk signs out, and nothing else", async () => {
     window.localStorage.setItem(DRAFT, JSON.stringify({ text: "Dear Margarethe" }));
     window.localStorage.setItem(OTHER, "1");

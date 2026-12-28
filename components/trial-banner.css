@@ -71,12 +71,21 @@
   z-index: var(--z-trial);
   box-sizing: border-box;
   min-height: var(--pbt-h);
+  /* --warn-bg is translucent in dark, so without an opaque ground whatever
+     is behind this fixed bar shows through its text. */
+  background: var(--surface-2);
 }
 
 /* Trial banner alone. */
 .pbt-slot ~ .pb-shell {
   box-sizing: border-box;
   padding-top: var(--pbt-h, 46px);
+}
+
+/* The phone and tablet top bar is fixed too, so the shell's padding does not
+   move it: it sat under this banner, and took the burger with it. */
+.pbt-slot ~ .pb-shell .pb-topbar {
+  top: var(--pbt-h, 46px);
 }
 
 /*

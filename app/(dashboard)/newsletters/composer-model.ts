@@ -81,7 +81,7 @@ export type AudienceJson = {
  * stopped compiling. That is the reason it is a union member and not a
  * boolean: the same retirement had already left `list_id IS NOT NULL` in
  * scheduleCampaign, where nothing could catch it and nothing did until
- * somebody ran the whole journey by hand (tests/campaign-arming.test.ts).
+ * somebody ran the whole journey by hand (tests/db/campaign-lifecycle.test.ts).
  */
 export type AudienceState =
   | { kind: "unsaved" }

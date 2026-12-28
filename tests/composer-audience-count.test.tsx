@@ -28,7 +28,7 @@ import type { CampaignRowDTO } from "../app/(dashboard)/newsletters/Composer";
  * new Resend deliverer. Nothing in the repository could see it: the endpoint
  * was right (`previewAudience` ignores list_id and calls `workspaceAudience`),
  * the arming predicate had already been fixed
- * (tests/campaign-arming.test.ts), and the render harness's own fixtures
+ * (tests/db/campaign-lifecycle.test.ts), and the render harness's own fixtures
  * carried `listId: 1` — a state the database can no longer produce — so the
  * one fixture that would have shown it was never the selected one.
  *
