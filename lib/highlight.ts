@@ -53,7 +53,7 @@ type Rule = { kind: TokenKind; re: RegExp };
 */
 
 const PROMPT_RULES: Rule[] = [
-  // Quoted text first at a tie, so the workspace name in "AMORIA" and the JSON
+  // Quoted text first at a tie, so the workspace name in "WILLOW" and the JSON
   // keys in the example responses read as strings rather than as punctuation
   // around bare words.
   { kind: "str", re: /"[^"\n]*"/g },

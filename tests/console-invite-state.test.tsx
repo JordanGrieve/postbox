@@ -36,10 +36,10 @@ const ago = (days: number) => new Date(Date.now() - days * DAY);
 const account = (over: Partial<WorkspaceSummary>): WorkspaceSummary =>
   ({
     id: 27,
-    name: "Amoria",
+    name: "Willow",
     apiKey: "cli_abc123",
-    inboundEmail: "amoria@inbound.postbox.help",
-    sendingEmail: "owner@amoria.example",
+    inboundEmail: "willow@inbound.postbox.help",
+    sendingEmail: "owner@willow.example",
     accent: "terracotta",
     legalName: null,
     postalAddress: null,
@@ -57,7 +57,7 @@ const account = (over: Partial<WorkspaceSummary>): WorkspaceSummary =>
     createdAt: ago(5),
     openCount: 0,
     totalCount: 0,
-    ownerEmail: "owner@amoria.example",
+    ownerEmail: "owner@willow.example",
     pending: true,
     inviteExpired: false,
     memberCount: 0,

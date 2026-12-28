@@ -18,7 +18,7 @@ export const metadata = { title: "Welcome email" };
  * ── WHY IT IS HERE AND NOT IN SETTINGS ──
  * It was in Settings → General, under Newsletter branding. Jordan, 14 Sep
  * 2026, standing on the newsletter page: "I don't see the newsletter on
- * AMORIA's page." A client looking for the emails their newsletter sends
+ * WILLOW's page." A client looking for the emails their newsletter sends
  * looks at Newsletter, and something nobody can find is something nobody
  * edits — while this one sends to real customers whether or not it has been
  * read.

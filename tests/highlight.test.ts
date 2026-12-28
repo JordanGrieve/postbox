@@ -13,7 +13,7 @@ import { highlight, type Token } from "../lib/highlight";
  */
 
 const PROMPT = `You are helping integrate a website's contact form with Postbox, a support-ticket
-inbox used by "AMORIA". When a visitor submits the contact form, the
+inbox used by "WILLOW". When a visitor submits the contact form, the
 submission must be POSTed to the Postbox API, which turns it into a support ticket.
 
 ## The API
@@ -97,7 +97,7 @@ describe("the prompt grammar", () => {
   });
 
   it("reads the workspace name as a string, quotes and all", () => {
-    expect(textsOf(tokens, "str")).toContain('"AMORIA"');
+    expect(textsOf(tokens, "str")).toContain('"WILLOW"');
   });
 
   it("names the field on a bullet line and greys its explanation", () => {
