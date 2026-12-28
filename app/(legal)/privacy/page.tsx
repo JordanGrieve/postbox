@@ -456,11 +456,12 @@ export default function PrivacyPage() {
         On export, specifically: clients can download their workspace data as a
         JSON file from within Postbox. It contains tickets, messages, support
         contacts and the notes kept about them, newsletters, the welcome email,
-        and subscribers with each person&rsquo;s status and consent record. It
+        the automatic reply, and subscribers with each person&rsquo;s status and consent record. It
         includes the addresses that are blocked from mailing, so an opt-out
         travels with the list. Subscribers can also be downloaded on their own,
         as a spreadsheet, from Newsletters, People. The send log of who each
-        campaign went to, and the IP address a signup came from, are{" "}
+        campaign went to, which list somebody is on, any note on a blocked
+        address, and the IP address a signup came from, are{" "}
         <em>not</em> in either file; we produce them on request.
       </p>
 

@@ -27,9 +27,8 @@ export const metadata = { title: "Website & email · Settings" };
  *     moved to the setup steps on 28 Nov 2026, to make room for it.
  *   - Replies thread back into the conversation via per-ticket reply
  *     addresses.
- *   - The download is GET /api/workspace/export: conversations, messages and
- *     contacts (exportWorkspaceData in lib/data.ts) — not subscribers, so the
- *     row does not claim them.
+ *   - The download is GET /api/workspace/export (exportWorkspaceData in
+ *     lib/data.ts), which holds everything the row names.
  */
 export default async function WebsiteEmailPage() {
   const viewer = await resolveViewer();

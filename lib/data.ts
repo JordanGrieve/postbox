@@ -10,10 +10,12 @@ import {
   suppressions,
   campaigns,
   welcomeEmails,
+  autoReplies,
   agents,
   type Workspace,
   type Campaign,
   type WelcomeEmail,
+  type AutoReply,
   type Ticket,
   type TicketMessage,
   type Agent,
@@ -625,6 +627,8 @@ export type WorkspaceExport = {
     | "heroImageAlt"
     | "products"
   > | null;
+  /** Null when they never set one up. */
+  autoReply: Omit<AutoReply, "id" | "workspaceId" | "updatedAt"> | null;
 };
 
 /**
@@ -657,6 +661,7 @@ export async function exportWorkspaceData(
     blockedRows,
     newsletterRows,
     [welcomeRow],
+    [autoReplyRow],
   ] = await Promise.all([
     db
       .select({
@@ -768,6 +773,21 @@ export async function exportWorkspaceData(
       })
       .from(welcomeEmails)
       .where(eq(welcomeEmails.workspaceId, workspaceId)),
+
+    db
+      .select({
+        enabled: autoReplies.enabled,
+        subject: autoReplies.subject,
+        body: autoReplies.body,
+        outOfHoursBody: autoReplies.outOfHoursBody,
+        delay: autoReplies.delay,
+        scheduleMode: autoReplies.scheduleMode,
+        businessHours: autoReplies.businessHours,
+        timezone: autoReplies.timezone,
+        skipIfTeammateReplied: autoReplies.skipIfTeammateReplied,
+      })
+      .from(autoReplies)
+      .where(eq(autoReplies.workspaceId, workspaceId)),
   ]);
 
   return {
@@ -785,6 +805,7 @@ export async function exportWorkspaceData(
     blockedAddresses: blockedRows,
     newsletters: newsletterRows,
     welcomeEmail: welcomeRow ?? null,
+    autoReply: autoReplyRow ?? null,
   };
 }
 

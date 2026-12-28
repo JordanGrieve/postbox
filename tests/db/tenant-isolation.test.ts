@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import {
+  autoReplies,
   campaigns,
   contactNotes,
   subscribers,
@@ -231,6 +232,9 @@ describe("the file a client downloads", () => {
         templateKey: "postcard",
       });
       await upsertWelcomeEmail(ws.id, { ...DEFAULT_WELCOME, subject: `${whose} welcome` });
+      await db
+        .insert(autoReplies)
+        .values({ workspaceId: ws.id, subject: `${whose} reply`, body: `${whose} thanks` });
     }
 
     const data = await exportWorkspaceData(closing.id);
@@ -245,6 +249,7 @@ describe("the file a client downloads", () => {
       { name: "mine newsletter", subject: "mine subject", body: "mine words", status: "draft" },
     ]);
     expect(data?.welcomeEmail).toMatchObject({ subject: "mine welcome" });
+    expect(data?.autoReply).toMatchObject({ subject: "mine reply", body: "mine thanks" });
 
     const file = JSON.stringify(data);
     expect(file).not.toContain("theirs");
