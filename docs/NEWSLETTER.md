@@ -48,8 +48,6 @@ Items still missing, from `BACKEND-REVIEW.md` and since:
 - Placeholder validation server-side: a direct API call can arm a campaign
   still carrying the template's `[brackets]`.
 - Liveness for the sweep: nothing notices if GitHub stops scheduling it.
-- A reconciliation for rows at `sent` with no provider id (the documented
-  residue of claim-before-send).
 - Named lists. `lists` and `list_subscribers` stay in the schema; nothing on
   the send path reads them.
 
@@ -177,8 +175,8 @@ or the same one retried, gets zero rows and sends nothing. One statement per
 row, on purpose: a batch-wide UPDATE would mark the whole batch sent on a
 crash. The cost, stated plainly: a crash between the UPDATE and the provider
 call loses that one email rather than duplicating it. The Resend deliverer
-adds a per-recipient idempotency key derived from the message, which turns
-that trade into a free one in the common case.
+adds an idempotency key fixed per recipient and per send, which turns that
+trade into a free one in the common case.
 
 The batch is budgeted **before** any claim: `min(RECIPIENTS_PER_SWEEP,
 allowance remaining this month)`, and the counter is incremented as rows are
@@ -219,14 +217,21 @@ outage partway through dropped everybody left and the campaign said sent.
   stops there. The next hourly sweep carries on.
 - **No clear answer** (a timeout, a server error): it may have gone. The row
   goes back to `queued` too, but `sent_at` keeps the time of the first try and
-  it is written off after `AMBIGUOUS_RETRY_HOURS` (23), because Resend only
-  recognises the repeat for 24. Two in a row stop the batch.
+  it is not tried again after `AMBIGUOUS_RETRY_HOURS` (23), because Resend only
+  recognises the repeat for 24. Every try carries the same `retryKey`, so a
+  change to the workspace's settings in between cannot make the repeat look
+  like a new email. Two in a row stop the batch.
 - **This address was refused**: `failed`, never tried again.
 
 A batch that stops this way ends the whole sweep, since every tenant shares
 the provider, and raises the `campaign-provider-down` issue in Sentry. The
 campaign stays `sending` meanwhile. If somebody presses Stop while a call is in
 flight, a row that would have gone back is written off with the rest.
+
+A row that never got a clear answer ends at `sent` with no provider id, never
+`failed`, whether time ran out, somebody pressed Stop or a later try was
+refused. The daily check explains it on the report and raises it, and it counts
+as reached, so the campaign cannot be put back and sent to it twice.
 
 A campaign that reached **nobody** can still be requeued and returned to draft
 (`lib/campaign-requeue.ts`); one that reached anybody cannot, because retrying

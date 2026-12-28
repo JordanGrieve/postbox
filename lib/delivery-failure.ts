@@ -76,7 +76,3 @@ export function failureOutcome(err: unknown): FailureOutcome {
  * slow pass cannot cross the line. After it, a repeat could be a second copy.
  */
 export const AMBIGUOUS_RETRY_HOURS = 23;
-
-/** What the campaign report says about somebody that window ran out on. */
-export const AMBIGUOUS_EXPIRED_ERROR =
-  "The mail provider never confirmed this one, so it was not tried again: a second try could have been a second copy.";

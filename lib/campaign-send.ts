@@ -21,7 +21,6 @@ import {
   type NewsletterUsage,
 } from "./newsletter-cap-store";
 import {
-  AMBIGUOUS_EXPIRED_ERROR,
   AMBIGUOUS_RETRY_HOURS,
   failureOutcome,
 } from "./delivery-failure";
@@ -742,11 +741,14 @@ export async function abortCampaignSend(
     ),
     stopped AS (
       UPDATE campaign_recipients cr
-      SET status = 'failed', error = ${ABORT_RECIPIENT_ERROR}
+      -- A queued row with a time on it was tried and never answered, so it may
+      -- have gone. It ends where retireExpiredRetries would leave it.
+      SET status = CASE WHEN cr.sent_at IS NULL THEN 'failed' ELSE 'sent' END,
+          error = CASE WHEN cr.sent_at IS NULL THEN ${ABORT_RECIPIENT_ERROR} END
       FROM aborted a
       WHERE cr.campaign_id = a.id
         AND cr.status = 'queued'
-      RETURNING cr.id
+      RETURNING cr.status
     ),
     untouched AS (
       SELECT cr.id FROM campaign_recipients cr
@@ -755,8 +757,9 @@ export async function abortCampaignSend(
     )
     SELECT
       (SELECT count(*)::int FROM aborted)   AS aborted,
-      (SELECT count(*)::int FROM stopped)   AS stopped,
-      (SELECT count(*)::int FROM untouched) AS already_sent
+      (SELECT count(*)::int FROM stopped WHERE status = 'failed') AS stopped,
+      (SELECT count(*)::int FROM untouched)
+        + (SELECT count(*)::int FROM stopped WHERE status = 'sent') AS already_sent
   `);
 
   const row = res.rows[0] as
@@ -1104,6 +1107,16 @@ export type OutboundCampaignEmail = {
   text: string;
   html: string;
   headers: Record<string, string>;
+  /**
+   * The same for every try at one recipient of one send, and never shared with
+   * anybody else: it is how the provider recognises a repeat (28 Dec 2026).
+   * It cannot be worked out from the message, because the message is drawn
+   * again from the workspace's settings on each try, and a changed address or
+   * colour in between would make the repeat look like a new email.
+   *
+   * Null for a one-off such as a test send, which nothing tries again.
+   */
+  retryKey: string | null;
 };
 
 /**
@@ -1151,18 +1164,25 @@ const REFUSED_BATCH = {
 } satisfies SendBatchResult;
 
 /**
- * Two sends in a row with no clear answer is an outage, not a hiccup. Each can
- * take the full provider timeout, so waiting for more would run the sweep past
- * its function budget.
+ * Two sends in a row with no clear answer is an outage, not a hiccup, so the
+ * batch stops asking. Timeouts with an answer in between are not counted, and
+ * each still costs the full provider timeout.
  */
 const MAX_UNKNOWN_IN_A_ROW = 2;
 
 /**
  * Put a claimed recipient back in the queue after the provider failed us.
  *
- * Only while the campaign is still `sending`. Somebody can press Stop while the
- * provider call is in flight, and a row queued on a stopped campaign would
- * never be sent nor shown as missed, so then it is written off like the rest.
+ * Not on a stopped campaign: somebody can press Stop while the provider call is
+ * in flight, and a row queued there would never be sent nor shown as missed. It
+ * ends the way abortCampaignSend ends the rest.
+ *
+ * On one already marked `sent`, the campaign is opened again. While this call
+ * was in flight the row was claimed, not queued, so a second pass running at
+ * the same time saw nobody left and closed the campaign over their head.
+ *
+ * The campaign row is locked first, so its status cannot change between being
+ * read here and being acted on.
  *
  * `sent_at` is the clock for AMBIGUOUS_RETRY_HOURS: a refusal puts back what
  * was there before this try, an unclear answer keeps the first try's time.
@@ -1173,26 +1193,57 @@ async function putRecipientBack(input: {
   error: string;
   firstUnclearTry: Date | null;
 }): Promise<boolean> {
+  const firstTry = sql`${input.firstUnclearTry?.toISOString() ?? null}::timestamptz`;
   const res = await db.execute(sql`
-    UPDATE campaign_recipients cr
-    SET status = CASE WHEN c.status = 'sending' THEN 'queued' ELSE 'failed' END,
-        error = CASE WHEN c.status = 'sending' THEN ${input.error}
-                     ELSE ${ABORT_RECIPIENT_ERROR} END,
-        sent_at = ${input.firstUnclearTry?.toISOString() ?? null}::timestamptz
-    FROM campaigns c
-    WHERE cr.id = ${input.recipientId}
-      AND cr.campaign_id = c.id
-      AND c.workspace_id = ${input.workspaceId}
-      AND cr.status = 'sent'
-      AND cr.provider_message_id IS NULL
-    RETURNING cr.status
+    WITH held AS (
+      SELECT c.id, c.status
+      FROM campaigns c
+      WHERE c.workspace_id = ${input.workspaceId}
+        AND c.id = (
+          SELECT campaign_id FROM campaign_recipients WHERE id = ${input.recipientId}
+        )
+      FOR UPDATE
+    ),
+    row_back AS (
+      UPDATE campaign_recipients cr
+      SET status = CASE WHEN held.status IN ('sending', 'sent') THEN 'queued'
+                        WHEN ${firstTry} IS NOT NULL THEN 'sent'
+                        ELSE 'failed' END,
+          error = CASE WHEN held.status IN ('sending', 'sent') THEN ${input.error}
+                       WHEN ${firstTry} IS NOT NULL THEN NULL
+                       ELSE ${ABORT_RECIPIENT_ERROR} END,
+          sent_at = ${firstTry}
+      FROM held
+      WHERE cr.id = ${input.recipientId}
+        AND cr.campaign_id = held.id
+        AND cr.status = 'sent'
+        AND cr.provider_message_id IS NULL
+      RETURNING cr.campaign_id, cr.status
+    ),
+    reopened AS (
+      UPDATE campaigns c
+      SET status = 'sending', sent_at = NULL, updated_at = now()
+      FROM row_back
+      WHERE c.id = row_back.campaign_id
+        AND c.workspace_id = ${input.workspaceId}
+        AND row_back.status = 'queued'
+        AND c.status = 'sent'
+      RETURNING c.id
+    )
+    SELECT status FROM row_back
   `);
   return res.rows[0]?.status === "queued";
 }
 
 /**
- * Write off queued people whose first try had no clear answer, once it is too
+ * Stop trying queued people whose first try had no clear answer, once it is too
  * late to repeat it safely. See AMBIGUOUS_RETRY_HOURS in lib/delivery-failure.ts.
+ *
+ * Left at `sent` with no provider id and no error, which is what this product
+ * already calls "it may have gone" (lib/campaign-reconcile.ts): the daily check
+ * explains it on the report and raises it, and a campaign holding one cannot be
+ * put back and sent again. `failed` would say nobody received it, and offer
+ * exactly the second copy this exists to prevent.
  */
 async function retireExpiredRetries(
   workspaceId: number,
@@ -1200,7 +1251,7 @@ async function retireExpiredRetries(
 ): Promise<number> {
   const res = await db.execute(sql`
     UPDATE campaign_recipients cr
-    SET status = 'failed', error = ${AMBIGUOUS_EXPIRED_ERROR}
+    SET status = 'sent', error = NULL
     FROM campaigns c
     WHERE cr.campaign_id = c.id
       AND c.id = ${campaignId}
@@ -1278,8 +1329,8 @@ async function retireSuppressedQueuedRows(
  * This is claim-before-send, and the cost is stated plainly in db/schema.ts: a
  * crash between the UPDATE and the provider call LOSES that email rather than
  * duplicating it. Losing one beats mailing someone twice. The residue is rows
- * sitting at `sent` with no providerMessageId, which a reconciliation sweep has
- * to find — that sweep does not exist yet either.
+ * sitting at `sent` with no providerMessageId, which stampUnconfirmedRecipients
+ * finds and reports each day.
  *
  * The claim is one statement per row on purpose. Claiming a batch in a single
  * UPDATE would be faster and wrong: a crash mid-batch would mark every row in
@@ -1376,7 +1427,7 @@ export async function sendCampaignBatch(input: {
     input.workspaceId,
     input.campaignId,
   );
-  const expired = await retireExpiredRetries(input.workspaceId, input.campaignId);
+  await retireExpiredRetries(input.workspaceId, input.campaignId);
 
   // Queued rows for this campaign, joined up to `campaigns` for tenancy.
   const queued = await db
@@ -1414,7 +1465,7 @@ export async function sendCampaignBatch(input: {
 
   let claimed = 0;
   let delivered = 0;
-  let failed = expired;
+  let failed = 0;
   let putBack = 0;
   let unknownInARow = 0;
   let providerDown = false;
@@ -1491,6 +1542,10 @@ export async function sendCampaignBatch(input: {
           url,
           mailto: input.unsubscribeMailto,
         }),
+        // The time it was armed, so a campaign put back and sent again on
+        // purpose is not taken for a repeat of the first try. The link holds
+        // their own token, which no other person or database shares.
+        retryKey: `${campaign.id}|${campaign.scheduledAt?.toISOString() ?? ""}|${url}`,
       });
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);
@@ -1498,6 +1553,11 @@ export async function sendCampaignBatch(input: {
 
       if (outcome === "refused") {
         unknownInARow = 0;
+        // Refused now, but an earlier try was never answered and may have
+        // gone. The provider also answers this way when it already has that
+        // earlier copy and the settings have changed since. Left as claimed:
+        // see retireExpiredRetries.
+        if (row.firstUnclearTry) continue;
         failed += 1;
         // 'failed', not 'queued': a rejected address put back would be
         // retried forever.

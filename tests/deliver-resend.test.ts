@@ -39,6 +39,7 @@ function outbound(
         "<mailto:unsub@postbox.help>, <https://postbox.help/u/TOKEN-SAM>",
       "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
     },
+    retryKey: null,
     ...overrides,
   };
 }
@@ -234,6 +235,33 @@ describe("the idempotency key", () => {
     expect(idempotencyKeyFor(outbound())).not.toBe(
       idempotencyKeyFor(outbound({ html: "<p>Rewritten</p>" })),
     );
+  });
+
+  describe("for a send that may be tried again", () => {
+    const first = outbound({ retryKey: "12|2026-12-28T09:00:00.000Z|TOKEN-SAM" });
+
+    it("stays the same when the workspace's settings change between tries", () => {
+      // Until 28 Dec 2026 a corrected postal address made the second try a new
+      // email to Resend, and the subscriber got both.
+      const again = outbound({
+        ...first,
+        from: "Acme Ltd <news@news.postbox.help>",
+        html: "<p>Body text</p><p>14 Mill Lane</p>",
+        headers: {},
+      });
+      expect(idempotencyKeyFor(again)).toBe(idempotencyKeyFor(first));
+    });
+
+    it("differs for another person, another send, and a message with no key", () => {
+      const keys = [
+        first,
+        outbound({ ...first, to: "priya@example.com" }),
+        outbound({ ...first, retryKey: "12|2026-12-28T09:00:00.000Z|TOKEN-PRIYA" }),
+        outbound({ ...first, retryKey: "12|2026-12-30T09:00:00.000Z|TOKEN-SAM" }),
+        outbound({ ...first, retryKey: null }),
+      ].map(idempotencyKeyFor);
+      expect(new Set(keys).size).toBe(keys.length);
+    });
   });
 
   it("is recognisable and inside Resend's 256-character limit", () => {
