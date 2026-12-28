@@ -118,7 +118,7 @@ export default async function WebsiteEmailPage() {
       <RowGroup title="Your data">
         <InfoRow
           label="Download everything"
-          value="Every message, conversation and contact, as one file"
+          value="Every message, contact, note, subscriber and newsletter, as one file"
           note="Contains customer details, so keep it safe."
           action={
             <ButtonLink

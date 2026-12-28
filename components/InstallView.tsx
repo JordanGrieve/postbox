@@ -494,9 +494,9 @@ integration, however well the submission works.
           <div className="sti-gap--lg" />
           <Label>Your data</Label>
           <p className="sti-help sti-help--tight">
-            Download every conversation, message and contact in this workspace
-            as one file. It contains your customers&rsquo; personal data, so
-            keep it somewhere safe.
+            Download every message, contact, note, subscriber and newsletter in
+            this workspace as one file. It contains your customers&rsquo;
+            personal data, so keep it somewhere safe.
           </p>
           <ButtonLink variant="secondary" href="/api/workspace/export" download>
             Download my data

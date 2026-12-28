@@ -17,7 +17,7 @@ export default function PrivacyPage() {
         Privacy Policy
       </h1>
       <p style={{ color: "var(--muted)", marginTop: 0 }}>
-        Last updated: 28 November 2026
+        Last updated: 28 December 2026
       </p>
 
       <h2 style={h2}>Who we are</h2>
@@ -150,8 +150,8 @@ export default function PrivacyPage() {
           It covers <strong>entry by us</strong> and the conversations opened.
           Since 31 August 2026 it also covers any occasion we took a{" "}
           <strong>full copy</strong>{" "}
-          of a workspace &mdash; an export of every conversation, message and
-          contact as a single file. Copies are listed separately on that page,
+          of a workspace &mdash; the single file described under &ldquo;On
+          export&rdquo; below. Copies are listed separately on that page,
           because the data left our servers rather than being looked at on a
           screen; any taken before that date were not recorded.
         </li>
@@ -171,7 +171,7 @@ export default function PrivacyPage() {
       </ul>
       <p>
         The entry records are chained to each other cryptographically, and a
-        check runs over that chain. What it catches is a row being{" "}
+        check runs over that chain once a day. What it catches is a row being{" "}
         <strong>deleted</strong>, and the entry facts &mdash; who, which
         workspace, when they went in, the reason given &mdash; being{" "}
         <strong>changed</strong> after the fact. It does not cover how a visit
@@ -410,9 +410,8 @@ export default function PrivacyPage() {
         time, by email or with &ldquo;Close workspace&rdquo; under Settings,
         Billing; either way a person at Postbox confirms it with them first.
         Before that, a client can download the workspace&rsquo;s conversations,
-        messages and contacts from Settings, Website &amp; email, and its
-        subscriber list from Newsletters, People (see &ldquo;On export&rdquo;
-        below).
+        messages, contacts, notes, subscribers and newsletters from Settings,
+        Website &amp; email (see &ldquo;On export&rdquo; below).
       </p>
       <p>
         Beyond that, the honest position is that the software has no
@@ -455,12 +454,14 @@ export default function PrivacyPage() {
       </p>
       <p>
         On export, specifically: clients can download their workspace data as a
-        JSON file from within Postbox, and that file contains tickets, messages
-        and support contacts. Their subscribers are a separate download, a
-        spreadsheet from Newsletters, People, with each person&rsquo;s status
-        and consent record, and it includes the addresses that are blocked
-        from mailing so an opt-out travels with the list. Lists and campaigns
-        are <em>not</em> in either file yet; we produce them on request.
+        JSON file from within Postbox. It contains tickets, messages, support
+        contacts and the notes kept about them, newsletters, the welcome email,
+        and subscribers with each person&rsquo;s status and consent record. It
+        includes the addresses that are blocked from mailing, so an opt-out
+        travels with the list. Subscribers can also be downloaded on their own,
+        as a spreadsheet, from Newsletters, People. The send log of who each
+        campaign went to, and the IP address a signup came from, are{" "}
+        <em>not</em> in either file; we produce them on request.
       </p>
 
       <h2 style={h2}>Cookies</h2>

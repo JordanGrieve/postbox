@@ -31,7 +31,7 @@ export default function WebsiteLoading() {
           rows: [
             {
               label: "Download everything",
-              value: "Every message, conversation and contact, as one file",
+              value: "Every message, contact, note, subscriber and newsletter, as one file",
               note: "Contains customer details, so keep it safe.",
               action: "Download",
             },
