@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { asc, eq, like, or } from "drizzle-orm";
 import { db } from "@/db";
 import { rateLimits, ticketMessages, tickets, workspaces } from "@/db/schema";
@@ -135,6 +135,56 @@ describe("a new email", () => {
     await arrives({ to: [toBakery, toFlorist] });
     expect(await inboxOf(bakery)).toHaveLength(1);
     expect(await inboxOf(florist)).toHaveLength(1);
+  });
+});
+
+/*
+  The webhook carries only an id; the words are fetched from Resend. Until
+  28 Dec 2026 a moment's trouble there filed the enquiry as "(empty message)"
+  and answered 201, so Resend never sent it again.
+*/
+describe("an email whose words have to be fetched", () => {
+  const announced = () => ({ to: [toBakery], text: undefined, email_id: `em_${randomUUID()}` });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.stubEnv("RESEND_API_KEY", "");
+  });
+
+  function resendAnswers(answer: () => Promise<Response>) {
+    vi.stubEnv("RESEND_API_KEY", "re_dbtest_never_sent");
+    // Only Resend's own address: the database is asked through fetch too.
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).startsWith("https://api.resend.com/") ? answer() : real(input, init),
+    );
+  }
+
+  it("is refused while Resend cannot give them, then filed whole on the next delivery", async () => {
+    const mail = announced();
+    for (const failing of [
+      async () => new Response("busy", { status: 500 }),
+      async () => new Response("slow down", { status: 429 }),
+      async () => new Response("bad key", { status: 401 }),
+      async () => Promise.reject(new TypeError("fetch failed")),
+    ]) {
+      resendAnswers(failing);
+      expect((await arrives(mail)).status).toBe(503);
+    }
+    expect(await inboxOf(bakery)).toEqual([]);
+    expect(h.notify).not.toHaveBeenCalled();
+    expect(h.autoReply).not.toHaveBeenCalled();
+
+    resendAnswers(async () => Response.json({ text: "Do you do wedding cakes?" }));
+    expect((await arrives(mail)).status).toBe(201);
+    const [ticket] = await inboxOf(bakery);
+    expect((await conversation(ticket!.id))[0]?.body).toBe("Do you do wedding cakes?");
+  });
+
+  it("is still filed when Resend no longer has it: somebody wrote", async () => {
+    resendAnswers(async () => new Response("gone", { status: 404 }));
+    expect((await arrives(announced())).status).toBe(201);
+    expect(await inboxOf(bakery)).toHaveLength(1);
   });
 });
 

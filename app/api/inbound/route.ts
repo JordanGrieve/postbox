@@ -110,6 +110,20 @@ export async function POST(req: Request) {
     const emailId = asString(data.email_id);
     if (emailId) {
       const full = await fetchReceivedEmail(emailId);
+      /*
+        ── NOTHING IS FILED WITHOUT ITS WORDS (28 Dec 2026) ──
+        Until then a moment's trouble at Resend filed the enquiry as "(empty
+        message)" and answered 201, so Resend never sent it again and the
+        customer's words were gone from the inbox for good. Refused before
+        anything is written, Resend delivers it again (its retries run from
+        seconds to hours), and it arrives late but whole.
+      */
+      if (full === "unavailable") {
+        return json(
+          { error: "Could not read the email yet. Try again shortly." },
+          { status: 503, headers: { "Retry-After": "60" } },
+        );
+      }
       if (full) {
         const nonNull = Object.fromEntries(
           Object.entries(full).filter(([, v]) => v != null),
@@ -362,29 +376,44 @@ async function inboundLimited(
 
 /**
  * Fetch the full received email (text/html body + headers) from Resend —
- * the webhook event itself only carries metadata. Best-effort: returns null
- * on any failure so the ticket is still created (with an empty-body marker).
+ * the webhook event itself only carries metadata.
+ *
+ * "unavailable" means asking again later could work: no answer, a rate limit,
+ * a server error, or a key Resend refuses, which somebody will put right.
+ *
+ * Null means it never will (no key on this machine, or Resend has no such
+ * email), so the ticket is still created, with an empty-body marker: a
+ * customer wrote, and that is worth knowing even without the words.
  */
 async function fetchReceivedEmail(
   emailId: string,
-): Promise<Record<string, unknown> | null> {
+): Promise<Record<string, unknown> | "unavailable" | null> {
   const key = process.env.RESEND_API_KEY;
   if (!key || key === "re_placeholder") return null;
   try {
     const res = await fetch(
       `https://api.resend.com/emails/receiving/${encodeURIComponent(emailId)}`,
-      { headers: { Authorization: `Bearer ${key}` } },
+      {
+        headers: { Authorization: `Bearer ${key}` },
+        signal: AbortSignal.timeout(RECEIVED_EMAIL_TIMEOUT_MS),
+      },
     );
     if (!res.ok) {
       console.error("[inbound] fetch received email failed:", res.status);
-      return null;
+      return RETRY_LATER.has(res.status) || res.status >= 500 ? "unavailable" : null;
     }
     return (await res.json()) as Record<string, unknown>;
   } catch (err) {
     console.error("[inbound] fetch received email error:", err);
-    return null;
+    return "unavailable";
   }
 }
+
+/** Shorter than the time Resend waits for this webhook to answer. */
+const RECEIVED_EMAIL_TIMEOUT_MS = 8_000;
+
+/** Statuses under 500 that are about us or the moment, not about the email. */
+const RETRY_LATER = new Set([401, 403, 408, 429]);
 
 // ── parsing helpers ──────────────────────────────────────────────
 
