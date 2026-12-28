@@ -132,6 +132,18 @@ export type ChainVerification = {
   note: string | null;
 };
 
+/**
+ * What the daily health job sends to Sentry about a chain. The fingerprint is
+ * fixed, so a lasting break is one issue whose count rises, not a new one
+ * each morning.
+ */
+export type ChainAlert = {
+  level: "error" | "warning";
+  fingerprint: string;
+  title: string;
+  detail: string;
+};
+
 /** What a caller has to tell the walk about its own domain. */
 export type ChainSpec<R extends ChainableRow> = {
   /** Domain tag, matching the one used when the rows were written. */

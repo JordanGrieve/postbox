@@ -2,6 +2,7 @@ import {
   chainGenesis,
   chainRowHash,
   verifyHashChain,
+  type ChainAlert,
   type ChainBreak,
   type ChainBreakKind,
   type ChainVerification,
@@ -256,6 +257,31 @@ export function verifyImpersonationChain(
     writer: "startImpersonation",
     secretEnvName: "IMPERSONATION_CHAIN_SECRET",
   });
+}
+
+/**
+ * What the daily health job raises about this log, or null. The same rules as
+ * adminChainAlert (lib/admin-actions-chain.ts): a break is an error, a log
+ * that could not be read is a warning, a clean one raises nothing.
+ */
+export function impersonationChainAlert(v: ChainVerification): ChainAlert | null {
+  if (v.firstBreak) {
+    return {
+      level: "error",
+      fingerprint: "impersonation-chain-broken",
+      title: "The staff access log's hash chain is broken",
+      detail: [describeChainVerification(v), v.note].filter(Boolean).join(" "),
+    };
+  }
+  if (!v.ok) {
+    return {
+      level: "warning",
+      fingerprint: "impersonation-chain-unverified",
+      title: "The staff access log could not be verified",
+      detail: v.note ?? "The chain did not verify, and no break was found.",
+    };
+  }
+  return null;
 }
 
 /**
