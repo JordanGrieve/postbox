@@ -60,6 +60,9 @@ export const CAMPAIGN_NAME_MAX = 80;
 export const CAMPAIGN_SUBJECT_MAX = 150;
 export const CAMPAIGN_PREHEADER_MAX = 150;
 export const CAMPAIGN_BODY_MAX = 50_000;
+/** Said when a picture has no description, by a newsletter and the welcome email. */
+export const HERO_ALT_REQUIRED =
+  "Describe the image in a few words. Most people have images turned off, and that description is what they see instead.";
 /**
  * The welcome email's message. One home, because three places hold it to
  * this: the box's maxLength, the merge-field chips beside it (which write
@@ -1036,9 +1039,9 @@ export function emailAccent(
  * ── WHY THIS EXISTS ──
  * `CAMPAIGN_FROM_ADDRESS` is ONE address for the whole platform, on the
  * verified marketing subdomain, and it was passed to the deliverer verbatim.
- * So AMORIA's first campaign arrived from "newsletter@news.postbox.help" and
+ * So WILLOW's first campaign arrived from "newsletter@news.postbox.help" and
  * Gmail showed the sender as "newsletter" — while that same client's ticket
- * replies and welcome emails arrive from "AMORIA", because those go through
+ * replies and welcome emails arrive from "WILLOW", because those go through
  * lib/email.ts, which has composed a display name all along.
  *
  * That is worse than untidy. The From line is the first thing a subscriber
@@ -1065,7 +1068,7 @@ export function campaignFromHeader(
 
     CAMPAIGN_FROM_ADDRESS may be set to `Postbox <news@…>` by whoever
     configured the environment, and wrapping that again produces
-    `"AMORIA" <Postbox <news@…>>`, which is not an address at all. Take what is
+    `"WILLOW" <Postbox <news@…>>`, which is not an address at all. Take what is
     inside the angle brackets and use that.
   */
   const angled = /<([^>]+)>/.exec(address);
@@ -1199,8 +1202,8 @@ function senderBlockText(sender: SenderIdentity): string {
 
     The trailing separator strip is not tidiness. People write addresses with
     a comma at the end of each line — it is how an address is written — and
-    this joiner then adds its own, so AMORIA's first real campaign carried
-    "AMORIA, 12 High Street,, Edinburgh,, EH13 9LN" in the footer on
+    this joiner then adds its own, so WILLOW's first real campaign carried
+    "WILLOW, 12 Mill Lane,, Stroud,, GL5 1AB" in the footer on
     14 Sep 2026. That block is the CAN-SPAM identification, the one part of a
     marketing email the law is specific about, and it went out looking like a
     string-handling bug because it was one.
@@ -2323,8 +2326,7 @@ export function parseCampaignInput(body: {
     if (!heroImageAlt) {
       return {
         ok: false,
-        error:
-          "Describe the image in a few words. Most people have images turned off, and that description is what they see instead.",
+        error: HERO_ALT_REQUIRED,
       };
     }
   }

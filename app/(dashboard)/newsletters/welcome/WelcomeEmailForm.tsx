@@ -5,6 +5,7 @@ import { Button, ButtonLink } from "@/components/Button";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import type { CampaignProduct } from "@/db/schema";
 import {
+  HERO_ALT_REQUIRED,
   TEMPLATE_KEYS,
   TEMPLATE_LABELS,
   WELCOME_BODY_MAX,
@@ -183,7 +184,8 @@ export default function WelcomeEmailForm({
   /*
     ── A REFUSAL ABOUT ONE FIELD GOES TO THAT FIELD (4 Dec 2026) ──
     app/api/welcome/route.ts refuses an empty subject, an empty message, an
-    unusable picture link and a named product's unusable link, each in one
+    unusable picture link, a picture with no description (28 Dec 2026, as the
+    newsletter does) and a named product's unusable link, each in one
     sentence and with no field named. The message used to land in the bar
     at the bottom, and someone using a keyboard then tabbed back up past the
     looks, the picture and the products to find what it meant. Each of these
@@ -196,6 +198,7 @@ export default function WelcomeEmailForm({
     if (!subject.trim()) return "nw-subject";
     if (!body.trim()) return "nw-body";
     if (unusableLink(heroUrl)) return "nw-hero-url";
+    if (heroUrl.trim() && !heroAlt.trim()) return "nw-hero-alt";
     // Only a row with a name is sent; parseProducts skips the rest.
     for (const p of products.filter((q) => q.name.trim())) {
       if (unusableLink(p.imageUrl)) return productFieldId(p.id, "imageUrl");
@@ -245,7 +248,43 @@ export default function WelcomeEmailForm({
   }
 
   /** True when the server accepted it. */
-  async function save(next?: { enabled: boolean }): Promise<boolean> {
+  async function patch(change: string): Promise<boolean> {
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/welcome", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: change,
+      });
+      const payload = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        refuse(payload.error ?? "Couldn’t save that.");
+        return false;
+      }
+      return true;
+    } catch {
+      refuse("Couldn’t reach the server. Check your connection and try again.");
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  /*
+    ── THE SWITCH SAYS ONLY ON OR OFF (28 Dec 2026) ──
+    It used to send the whole form with it, so turning the email on also
+    published whatever was half written, to real subscribers, and turning it
+    off was refused while a field had a problem. Unsaved edits now stay
+    unsaved, and the bar keeps saying so.
+  */
+  async function switchTo(on: boolean) {
+    if (saving) return;
+    if (await patch(JSON.stringify({ enabled: on }))) setEnabled(on);
+  }
+
+  /** Save what is written. True when the server accepted it. */
+  async function save(): Promise<boolean> {
     if (saving) return false;
     const field = fieldProblem();
     if (field) {
@@ -255,32 +294,10 @@ export default function WelcomeEmailForm({
       return false;
     }
     setTried(false);
-    setSaving(true);
-    setError(null);
     const sent = content;
-    try {
-      const res = await fetch("/api/welcome", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...(JSON.parse(sent) as object),
-          enabled: next ? next.enabled : enabled,
-        }),
-      });
-      const payload = (await res.json()) as { error?: string };
-      if (!res.ok) {
-        refuse(payload.error ?? "Couldn’t save that.");
-        return false;
-      }
-      if (next) setEnabled(next.enabled);
-      setSavedContent(sent);
-      return true;
-    } catch {
-      refuse("Couldn’t reach the server. Check your connection and try again.");
-      return false;
-    } finally {
-      setSaving(false);
-    }
+    if (!(await patch(sent))) return false;
+    setSavedContent(sent);
+    return true;
   }
 
   /**
@@ -327,6 +344,7 @@ export default function WelcomeEmailForm({
   const subjectMissing = tried && !subject.trim();
   const bodyMissing = tried && !body.trim();
   const bodyProblem = bodyMissing || noRoom > 0;
+  const heroAltMissing = tried && !!heroUrl.trim() && !heroAlt.trim();
   // aria-disabled rather than disabled on everything that can be busy: a
   // disabled button drops the focus that pressed it to the top of the page,
   // which is where a keyboard user found themselves after every save.
@@ -363,7 +381,7 @@ export default function WelcomeEmailForm({
             aria-disabled={switchBlocked || undefined}
             aria-describedby={hasPostalAddress ? undefined : "nw-no-address"}
             onClick={() => {
-              if (!switchBlocked) void save({ enabled: !enabled });
+              if (!switchBlocked) void switchTo(!enabled);
             }}
           >
             <span>{enabled ? "On — sending automatically" : "Off — not sending"}</span>
@@ -537,10 +555,15 @@ export default function WelcomeEmailForm({
                       value={heroAlt}
                       maxLength={200}
                       disabled={saving}
+                      aria-invalid={heroAltMissing || undefined}
+                      aria-describedby={heroAltMissing ? "nw-hero-alt-error" : undefined}
                       onChange={(e) => patchMedia({ heroImageAlt: e.target.value })}
                     />
                   </>
                 )}
+                <LiveRegion kind="alert" id="nw-hero-alt-error" className="nl-warn">
+                  {heroAltMissing && HERO_ALT_REQUIRED}
+                </LiveRegion>
               </div>
             </div>
           </div>

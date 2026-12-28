@@ -4,7 +4,7 @@ import { render, screen, cleanup, fireEvent, act, within } from "@testing-librar
 import WelcomeEmailForm from "../app/(dashboard)/newsletters/welcome/WelcomeEmailForm";
 import { DEFAULT_WELCOME } from "../lib/welcome-store";
 import { PREVIEW_SAMPLE_HERO, PREVIEW_SAMPLE_PRODUCTS } from "../lib/campaign-templates";
-import { WELCOME_BODY_MAX } from "../lib/newsletter";
+import { HERO_ALT_REQUIRED, WELCOME_BODY_MAX } from "../lib/newsletter";
 
 /**
  * The welcome email screen, ACTUALLY CLICKED (19 Nov 2026 redesign).
@@ -204,7 +204,7 @@ describe("the welcome email screen", () => {
     });
     fireEvent.change(screen.getByLabelText("Buy link"), { target: { value: "http://shop.example/loaf" } });
     await act(async () => {
-      fireEvent.click(screen.getByRole("switch"));
+      fireEvent.click(saveButton());
     });
     await act(async () => {
       await new Promise((r) => requestAnimationFrame(() => r(null)));
@@ -223,12 +223,59 @@ describe("the welcome email screen", () => {
     });
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("/api/welcome");
-    const sent = JSON.parse(String(init.body)) as { body: string; subject: string; enabled: boolean };
+    const sent = JSON.parse(String(init.body)) as { body: string; subject: string };
     expect(sent.body).toBe("Hi {first_name}, from {company}.");
     expect(sent.subject).toBe("Thanks for subscribing to {company}");
-    expect(sent.enabled).toBe(true);
+    expect(sent, "on or off is the switch's to say").not.toHaveProperty("enabled");
     expect(blocked(saveButton())).toBe(true);
     expect(screen.getByText("Everything is saved.")).toBeTruthy();
+  });
+
+  it("turns off without publishing unsaved edits, or being refused over them", async () => {
+    // The switch used to send the whole form, so half-written words went live.
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    show();
+    fireEvent.change(message(), { target: { value: "Half a sent" } });
+    fireEvent.change(screen.getByLabelText("Subject"), { target: { value: "" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("switch"));
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({ enabled: false });
+    expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("false");
+    expect(message().value).toBe("Half a sent");
+    expect(blocked(saveButton()), "the edits are still to save").toBe(false);
+    expect(screen.getByText("You have changes that aren’t saved.")).toBeTruthy();
+  });
+
+  it("stops a save over a picture with no description, on the description", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    show();
+    fireEvent.change(screen.getByLabelText(/^Picture/), { target: { value: "https://shop.example/loaf.jpg" } });
+    const alt = screen.getByLabelText("Describe the photo") as HTMLInputElement;
+    expect(alt.getAttribute("aria-invalid"), "not while it is still being filled in").toBeNull();
+    await act(async () => {
+      fireEvent.click(saveButton());
+    });
+    await act(async () => {
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(alt);
+    expect(alt.getAttribute("aria-invalid")).toBe("true");
+    const reason = document.getElementById(alt.getAttribute("aria-describedby") ?? "");
+    expect(reason?.getAttribute("role")).toBe("alert");
+    expect(reason?.textContent).toBe(HERO_ALT_REQUIRED);
+
+    fireEvent.change(alt, { target: { value: "A sourdough loaf" } });
+    expect(alt.getAttribute("aria-invalid")).toBeNull();
+    await act(async () => {
+      fireEvent.click(saveButton());
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("offers the five looks as one choice, and none of the retired two", () => {
