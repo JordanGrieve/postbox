@@ -9,7 +9,7 @@ import { resolveIngestKey } from "@/lib/forms";
 import { notifyWorkspace } from "@/lib/notify";
 import { maybeSendAutoReply } from "@/lib/auto-reply-send";
 import { formErrorPage, formReturnUrl, formSuccessPage } from "@/lib/form-response-pages";
-import { readFields, wantsHtml } from "@/lib/request-fields";
+import { readFieldsAndRepeats, wantsHtml } from "@/lib/request-fields";
 
 /**
  * POST /api/tickets/:apiKey — PUBLIC contact-form ingestion. The dashboard
@@ -104,7 +104,7 @@ export async function POST(
 
   // Accept JSON (Mode B fetch) or form-encoded (Mode A native form).
   // Public, attacker-reachable input — cap every field's length.
-  const fields = await readFields(req);
+  const { fields, repeats } = await readFieldsAndRepeats(req);
 
   /*
     Honeypot, on NAMESPACED field names — not the signup's.
@@ -135,7 +135,7 @@ export async function POST(
     mode a non-technical client picks, posted three empty strings from the two
     platforms most of them are on. See lib/submission-fields.ts.
   */
-  const raw = readContactSubmission(fields);
+  const raw = readContactSubmission(fields, repeats);
   const name = raw.name.trim().slice(0, 120);
   const email = raw.email.trim();
   const message = raw.message.trim().slice(0, 10_000);

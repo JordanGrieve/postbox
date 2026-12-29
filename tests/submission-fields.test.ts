@@ -161,7 +161,7 @@ describe("the answers we have no column for", () => {
     "national_insurance_number", "routing_number", "client_secret", "ccv",
     "cardcvv", "cvv_code", "pin_number", "card_pin", "Passwort", "mot_de_passe",
     "contraseña", "session_id", "auth_key", "api_key", "gift_token", "authorization",
-    "pw", "user[pw]", "Kennwort", "clave", "confirm", "access_key", "security_answer",
+    "pw", "user[pw]", "Kennwort", "clave", "access_key", "security_answer",
   ])("hide what was typed into %s", (field) => {
     const { extras } = filled({ [field]: "s3cr3t-value" });
     expect(extras).toEqual([{ label: expect.any(String), value: LEFT_OUT }]);
@@ -201,13 +201,26 @@ describe("the answers we have no column for", () => {
         if (filled({ dates: typed }).extras[0]?.value !== typed) hidden.push(typed);
       }
     }
+    for (let year = 1990; year <= 2050; year += 1) {
+      const typed = [year, year + 1, year + 2, year + 3].join(", ").replaceAll(",", "");
+      if (filled({ years: typed }).extras[0]?.value !== typed) hidden.push(typed);
+    }
     expect(hidden).toEqual([]);
-    expect(filled({ notes: "2027-01-15 4242-4242-4242-4242" }).extras[0]?.value).toBe(LEFT_OUT);
+  });
+
+  it.each([
+    "2027-01-15 4242-4242-4242-4242", "4242-4242-4242-4242-12-27", "4242 4242 4242 4242-12-27",
+    "4242.4242.4242.4242.12.27", "12-27-4242-4242-4242-4242", "2223 0031 2200 3222",
+  ])("still hide the card in %s", (typed) => {
+    expect(filled({ notes: typed }).extras[0]?.value).toBe(LEFT_OUT);
   });
 
   it("hide a card number the length limit would cut in two", () => {
     const typed = `${"x".repeat(488)} 4242 4242 4242 4242`;
     expect(filled({ notes: typed }).extras).toEqual([{ label: "Notes", value: LEFT_OUT }]);
+    // One well past the limit is never shown, so the rest can be.
+    const [long] = filled({ notes: `${"x".repeat(2000)} 4242 4242 4242 4242` }).extras;
+    expect(long.value).toBe(`${"x".repeat(499)}…`);
   });
 
   it("never end on half an emoji", () => {
@@ -437,7 +450,7 @@ describe("the endpoints actually use it", () => {
   const subscribeRoute = code("app/api/subscribe/[key]/route.ts");
 
   it("the contact endpoint reads by meaning", () => {
-    expect(ticketsRoute).toContain("readContactSubmission(fields)");
+    expect(ticketsRoute).toContain("readContactSubmission(fields, repeats)");
   });
 
   it("the contact endpoint no longer reaches for the exact spellings", () => {

@@ -66,12 +66,11 @@ function innerName(raw: string): string {
   // Cut before the search: a name that is nothing but opening brackets makes it
   // take time by the square of its length, and anyone can post one.
   const name = raw.slice(0, MAX_NAME);
-  const segments = (name.match(/\[([^\]]*)\]/g) ?? [])
-    .map((segment) => segment.slice(1, -1))
-    .filter((segment) => segment.trim() !== "");
-  // An empty final segment means an array field. `contact[services][]` is named
-  // by the segment before it, and `tags[]` by the part before the brackets.
-  return segments.at(-1) ?? name.split("[")[0];
+  const brackets = name.match(/\[([^\]]*)\]/g);
+  const inner = brackets ? brackets[brackets.length - 1].slice(1, -1) : name;
+  // An empty final segment means an array field like `tags[]`; fall back to
+  // the part before the brackets so `contact[]` does not normalise to "".
+  return inner.trim() === "" ? name.split("[")[0] : inner;
 }
 
 const MAX_NAME = 200;
@@ -110,11 +109,6 @@ const ALIASES = new Set([
   ...EMAIL_ALIASES, ...NAME_ALIASES, ...MESSAGE_ALIASES, ...SUBJECT_ALIASES,
   ...FIRST_ALIASES, ...LAST_ALIASES,
 ]);
-
-/** A name, email, message or subject, under any of its spellings. */
-export function isTicketField(raw: string): boolean {
-  return ALIASES.has(normaliseFieldName(raw));
-}
 
 /**
  * Platform machinery that must never be mistaken for a person's words.
@@ -172,6 +166,9 @@ function pick(
 /** One answer from the client's form that is not the name, email or message. */
 export type ExtraField = { label: string; value: string };
 
+/** Every answer posted under one name, for the names posted more than once. */
+export type RepeatedFields = ReadonlyMap<string, readonly string[]>;
+
 /** Caps, because the form's address is public and anyone can post to it. */
 const MAX_EXTRAS = 20;
 const MAX_LABEL = 60;
@@ -212,14 +209,21 @@ const PRIVATE_WORDS = new Set([
 /** Only as the whole name: "PIN code" is a postcode, and a pass can be a day's. */
 const PRIVATE_NAMES = new Set([
   "pass", "pass1", "pass2", "userpass", "pw", "pw1", "pw2", "userpw", "clave",
-  "confirm", "pin", "authorization",
+  "pin", "authorization",
 ]);
 
-/** Card numbers by their first digits and length. */
-const CARD_SHAPE = /^(?:[2-6]\d{15}|3[47]\d{13})$/;
+/**
+ * Card numbers by their first digits and length. The ones that start with a 2
+ * start at 22, so "2019 2020 2021 2022" is a list of years.
+ */
+const CARD_SHAPE = /^(?:2[2-7]\d{14}|[3-6]\d{15}|3[47]\d{13})$/;
 
-/** 2027-01-15 and 15.01.2027. Two in a row have a card's sixteen digits. */
-const DATE = /(?<!\d)(?:\d{4}([.-])\d{1,2}\1\d{1,2}|\d{1,2}([.-])\d{1,2}\2\d{4})(?!\d)/g;
+/**
+ * 2027-01-15 and 15.01.2027. Two in a row have a card's sixteen digits. The
+ * year has to look like one, or the last four digits of a card would.
+ */
+const DATE =
+  /(?<!\d)(?:(?:19|20)\d\d([.-])\d{1,2}\1\d{1,2}|\d{1,2}([.-])\d{1,2}\2(?:19|20)\d\d)(?!\d)/g;
 
 function isCardNumber(digits: string): boolean {
   if (!CARD_SHAPE.test(digits)) return false;
@@ -326,11 +330,15 @@ function isPlumbing(raw: string, words: readonly string[], value: string): boole
   );
 }
 
-const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+/** Cut first: a field can be megabytes long, and no message kept is longer. */
+const oneLine = (text: string) => text.slice(0, 20_000).replace(/\s+/g, " ").trim();
 
-/** `order_number` and `contact[Order Number]` → "Order number". */
+/**
+ * `order_number` and `contact[Order Number]` → "Order number", and
+ * `contact[services][]` → "Services".
+ */
 function labelFor(raw: string): string {
-  const words = innerName(raw)
+  const words = innerName(raw.slice(0, MAX_NAME).replace(/\[\]$/, ""))
     .replace(/([a-z])([A-Z])/g, "$1 $2")
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
     .trim()
@@ -350,6 +358,7 @@ function labelFor(raw: string): string {
  */
 function extraFields(
   fields: Record<string, string>,
+  repeats: RepeatedFields,
   shown: ReadonlySet<string>,
 ): ExtraField[] {
   const out: ExtraField[] = [];
@@ -357,14 +366,16 @@ function extraFields(
   let over = 0;
   for (const [raw, given] of Object.entries(fields)) {
     if (typeof given !== "string") continue;
+    const ticked = repeats.get(raw) ?? [given];
     // One line each, so a value cannot pass itself off as another field.
-    const value = oneLine(given);
+    const value = oneLine(ticked.join(", "));
     const label = labelFor(raw);
     if (!value || !label) continue;
     const key = normaliseFieldName(raw);
     const words = wordsOf(raw);
     if (isPlumbing(raw, words, value)) continue;
-    const secret = looksPrivate(words, key, value);
+    // With spaces, so a card number typed into four boxes is read as one.
+    const secret = looksPrivate(words, key, oneLine(ticked.join(" ")));
     if (ALIASES.has(key) && shown.has(value)) continue;
     // Never half an emoji, which is not valid text.
     const cut =
@@ -399,9 +410,13 @@ export function messageWithExtras(
  *
  * Returns raw strings — trimming, length caps and validation stay with the
  * caller, which already does all three and is where the honest 400 comes from.
+ *
+ * `repeats` is every answer to a question that was answered more than once. Only
+ * the extra lines read it: two email addresses joined are not an address.
  */
 export function readContactSubmission(
   fields: Record<string, string>,
+  repeats: RepeatedFields = new Map(),
 ): ContactSubmission {
   const map = index(fields);
   const used = new Set<string>();
@@ -417,7 +432,7 @@ export function readContactSubmission(
   const message = pick(map, MESSAGE_ALIASES, used);
   const subject = pick(map, SUBJECT_ALIASES, used);
 
-  return { name, email, message, subject, extras: extraFields(fields, used) };
+  return { name, email, message, subject, extras: extraFields(fields, repeats, used) };
 }
 
 /** The newsletter signup asks for less, and reads it the same way. */
