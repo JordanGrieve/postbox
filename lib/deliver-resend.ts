@@ -37,11 +37,10 @@
  *
  * Not per API key — per TEAM, shared with every transactional send. Confirmed
  * on resend.com/docs/api-reference/introduction, 11 Sep 2026. The send loop in
- * lib/campaign-send.ts has no pacing of its own and no retry: it stores a
- * throw as `campaign_recipients.error` and never looks at that row again. So a
- * burst that trips the limit does not slow the campaign down, it PERMANENTLY
- * drops those recipients. The pacer and the throttle retry below are what stand
- * between a fast batch and a silently short mailout.
+ * lib/campaign-send.ts has no pacing of its own. Since 28 Dec 2026 it puts a
+ * throttled recipient back for a later sweep and stops the batch, so a burst
+ * that trips the limit costs the campaign time, not people. The pacer and the
+ * throttle retry below are what keep that from happening on every batch.
  *
  * ── CONFIG ──
  *
@@ -234,6 +233,8 @@ export function classifyResendError(input: {
   // domain that lost its verification halfway through a newsletter must not
   // write off everybody left (28 Dec 2026).
   if (status === 401 || status === 403) return "paused";
+  // What Resend really answers for a bad key is a 400, "API key is invalid".
+  if (status === 400 && message.includes("api key")) return "paused";
   if (status !== null && status >= 400) return "permanent";
 
   // No status and no recognised name. Not retryable — see isRetryableFailure:

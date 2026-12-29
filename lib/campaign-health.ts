@@ -194,8 +194,9 @@ export function diagnoseCampaign(input: CampaignHealthInput): CampaignHealth {
 
   // Not blocking — the campaign is finished. But "sent" with every row failed
   // is the single most misleading state the product can show, because
-  // settleCampaign counts failed rows as drained and marks it sent.
-  if (attempted > 0 && r.failed === attempted) {
+  // settleCampaign counts failed rows as drained and marks it sent. Not while
+  // people are still queued: one refused address then a quota is not the end.
+  if (attempted > 0 && r.failed === attempted && remaining === 0) {
     blockers.push({
       code: "all_recipients_failed",
       message:

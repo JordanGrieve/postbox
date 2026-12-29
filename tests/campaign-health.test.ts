@@ -160,6 +160,12 @@ describe("blockers", () => {
     expect(b?.blocking).toBe(false);
   });
 
+  it("does not call a campaign finished while people are still queued", () => {
+    // The first address refused, then the day's quota spent.
+    const h = diagnoseCampaign(input({ recipients: { ...NOBODY, failed: 1, queued: 99 } }));
+    expect(h.blockers.map((b) => b.code)).toEqual([]);
+  });
+
   it("does not flag a partial failure as total", () => {
     const h = diagnoseCampaign(
       input({ status: "sent", recipients: { ...NOBODY, sent: 9, failed: 1 } }),
