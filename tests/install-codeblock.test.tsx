@@ -418,4 +418,47 @@ describe("the prompt tells the assistant what the form may SAY", () => {
       expect(claimsDone && claimsPending, "the prompt says both things").toBe(false);
     }
   });
+
+  /*
+   * The wording rules were right and the steps under them were not: until
+   * 29 Dec 2026 both ways of connecting the form said "check your email"
+   * whatever the setting, so a single opt-in prompt forbade the wording and
+   * then asked for it.
+   */
+  const connectSteps = () => {
+    const text = promptText();
+    const start = text.indexOf("## Two ways to connect it");
+    const end = text.indexOf("## Responses");
+    expect(start, "the connection steps are gone or renamed").toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    return text.slice(start, end);
+  };
+
+  it("the connection steps ask for the DONE wording when there is no confirmation", () => {
+    show(false);
+    const steps = connectSteps();
+    expect(steps).toContain('hosted "you\'re subscribed" page');
+    expect(steps).toContain('show the "You\'re subscribed" wording');
+    expect(steps).not.toMatch(/check your (email|inbox)/i);
+  });
+
+  it("and the check-your-email wording when confirmation IS required", () => {
+    show(true);
+    const steps = connectSteps();
+    expect(steps).toContain('hosted "check your inbox" page');
+    expect(steps).toContain('show the "check your email" wording');
+    expect(steps).not.toMatch(/you're subscribed/i);
+  });
+});
+
+describe("both prompts say what may be installed", () => {
+  it("tells the assistant to add no dependency", () => {
+    show();
+    const blocks = [...document.querySelectorAll(".sti-code pre")];
+    expect(blocks).toHaveLength(2);
+    for (const block of blocks) {
+      expect(block.textContent).toContain("## Dependencies\nInstall nothing.");
+      expect(block.textContent).toContain("keep using it");
+    }
+  });
 });

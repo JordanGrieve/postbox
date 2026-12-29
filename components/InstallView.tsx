@@ -129,6 +129,8 @@ give it a class the site's own CSS can target and set no colours, spacing or
 fonts on it yourself. A visibly different form after this change is a failed
 integration, however well the submission works.
 
+${DEPENDENCY_RULES}
+
 ## Your task
 1. FIND the form yourself — do not assume an id. Look at the actual page. Common
    shapes: Shopify renders {% form 'contact' %} as <form id="contact_form">
@@ -508,6 +510,21 @@ integration, however well the submission works.
 }
 
 /**
+ * What an assistant may install, said once for both prompts.
+ *
+ * Neither prompt mentioned dependencies until 29 Dec 2026, and an assistant
+ * left to guess can add an HTTP or form library to a client's site for what is
+ * one POST. "Keep using it" is there so that a site whose form already runs on
+ * a library is not rewritten to obey "install nothing".
+ */
+const DEPENDENCY_RULES = `## Dependencies
+Install nothing. Postbox has no package or SDK, and none is needed: use the
+browser's built-in fetch, or a plain HTML form. Do not add a form, validation
+or HTTP library. If the site already uses one for this form, keep using it.
+Work in the site's existing framework and language, and do not upgrade or
+change any package.`;
+
+/**
  * The AI-assistant prompt for the newsletter form.
  *
  * Separate from the contact-form prompt above, and deliberately more insistent,
@@ -649,13 +666,19 @@ Set the form's action to the endpoint and its method to POST:
 
   <form action="${endpoint}" method="POST">
 
-On submit the visitor is taken to a hosted "check your email" page. You do not
+On submit the visitor is taken to a hosted ${
+    requireConfirmation ? `"check your inbox"` : `"you're subscribed"`
+  } page. You do not
 need to write a success message at all in this case — the hosted page handles it.
 
 Option 2, JavaScript (keeps the visitor on the page):
 Intercept the submit, POST the fields as JSON, and show an inline message. While
 the request is in flight, disable the submit button so the form cannot be sent
-twice. Then show the "check your email" wording described above.
+twice. Then show the ${
+    requireConfirmation ? `"check your email"` : `"You're subscribed"`
+  } wording described above.
+
+${DEPENDENCY_RULES}
 
 ## Responses
 
