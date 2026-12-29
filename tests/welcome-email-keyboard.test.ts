@@ -370,6 +370,21 @@ describe("the welcome email screen, by keyboard, in Chrome", () => {
     const typed = await focused(page);
     j.note('type "Welcome to {company}"', "valid, no message", typed.invalid === "true" || typed.description ? `${typed.invalid}, ${typed.description}` : "valid, no message");
 
+    // A picture nobody has described.
+    await page.focus("#nw-hero-url");
+    await page.keyboard.type("https://shop.example/front.jpg");
+    await focusButton(page, "Save changes");
+    await j.key(
+      page,
+      "Enter",
+      { role: "textbox", name: "Describe the photo", invalid: true, description: /^Describe the image in a few words\./ },
+      "with a picture and no description",
+    );
+    const undescribed = (await regions(page)).find((r) => r.text.startsWith("Describe the image"));
+    j.note("(under Describe the photo)", "alert, shown", undescribed ? `${undescribed.role}, ${undescribed.shown ? "shown" : "NOT SHOWN"}` : "nothing");
+    j.note("(requests)", "0 save requests", `${(await calls(page)).length} save requests`);
+    await page.keyboard.type("Our shop front");
+
     // A named product's photo link that cannot be used.
     await focusButton(page, "Add a product");
     await j.key(page, "Enter", { role: "textbox", name: "Name", group: "Product 1" });
@@ -560,6 +575,13 @@ describe("the welcome email screen, measured in Chrome", () => {
       await idle.page.type('[id^="nl-p-name-"]', "Sourdough loaf");
       await idle.page.type('[id^="nl-p-img-"]', "http://shop.example/loaf.jpg");
       expect(await axe(idle.page), "a product with an unusable photo link").toEqual([]);
+
+      const undescribed = await open("", undefined, theme);
+      await undescribed.page.type("#nw-hero-url", "https://shop.example/front.jpg");
+      await focusButton(undescribed.page, "Save changes");
+      await press(undescribed.page, "Enter");
+      await undescribed.page.waitForSelector('#nw-hero-alt[aria-invalid="true"]');
+      expect(await axe(undescribed.page), "a picture with no description").toEqual([]);
 
       const refused = await open("?refuse=1", undefined, theme);
       await refused.page.type("#nw-subject", " today");

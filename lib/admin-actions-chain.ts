@@ -2,6 +2,7 @@ import {
   chainGenesis,
   chainRowHash,
   verifyHashChain,
+  type ChainAlert,
   type ChainVerification,
 } from "./hash-chain";
 import type { AdminActionKind } from "@/db/schema";
@@ -142,18 +143,8 @@ export function verifyAdminActionChain(
  *     "checked and fine" must never look the same.
  *   - A clean chain raises nothing. An unkeyed one is still clean; the
  *     health job logs that it is unkeyed rather than alerting every day.
- *
- * The fingerprint is fixed, so a lasting break is one Sentry issue whose
- * count rises, not a new issue each morning.
  */
-export type AdminChainAlert = {
-  level: "error" | "warning";
-  fingerprint: string;
-  title: string;
-  detail: string;
-};
-
-export function adminChainAlert(v: ChainVerification): AdminChainAlert | null {
+export function adminChainAlert(v: ChainVerification): ChainAlert | null {
   if (v.firstBreak) {
     return {
       level: "error",

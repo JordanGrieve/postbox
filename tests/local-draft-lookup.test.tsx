@@ -245,7 +245,7 @@ describe("a campaign", () => {
       updatedAt: "2026-12-02T08:00:00.000Z",
       sentAt: null,
     } satisfies CampaignJson;
-    const none = { queued: 0, sent: 0, delivered: 0, bounced: 0, complained: 0, failed: 0 } satisfies RecipientBreakdown;
+    const none = { queued: 0, sent: 0, delivered: 0, bounced: 0, complained: 0, failed: 0, unanswered: 0 } satisfies RecipientBreakdown;
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) =>

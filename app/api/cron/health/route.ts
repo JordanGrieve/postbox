@@ -15,6 +15,12 @@ import { TRASH_RETENTION_DAYS } from "@/lib/trash";
 import { transactionalSentToday } from "@/lib/email-quota-store";
 import { verifyAdminActionLog } from "@/lib/admin-audit";
 import { adminChainAlert, describeAdminChain } from "@/lib/admin-actions-chain";
+import type { ChainAlert } from "@/lib/hash-chain";
+import { verifyImpersonationLog } from "@/lib/impersonation";
+import {
+  describeChainVerification,
+  impersonationChainAlert,
+} from "@/lib/impersonation-chain";
 import { POSTBOX_CONTACT_KEY } from "@/lib/config";
 import { contactFormAlert, contactFormState, type ContactFormState } from "@/lib/forms";
 import { sendTrialReminders, type TrialReminderRun } from "@/lib/trial-reminder-store";
@@ -174,18 +180,19 @@ async function runHealthCheck(): Promise<Response> {
   */
   const chain = await verifyAdminActionLog();
   const chainAlert = adminChainAlert(chain);
-  if (chainAlert) {
-    console.error("[cron/health] %s: %s", chainAlert.title, chainAlert.detail);
-    Sentry.withScope((scope) => {
-      scope.setFingerprint([chainAlert.fingerprint]);
-      scope.setLevel(chainAlert.level);
-      scope.setTag("alert_kind", "admin_action_chain");
-      scope.setContext("chain", { detail: chainAlert.detail });
-      Sentry.captureMessage(chainAlert.title, chainAlert.level);
-    });
-  } else {
-    console.info("[cron/health] admin action log: %s", describeAdminChain(chain));
-  }
+  if (chainAlert) raiseChainAlert("admin_action_chain", chainAlert);
+  else console.info("[cron/health] admin action log: %s", describeAdminChain(chain));
+
+  /*
+    ── THE STAFF ACCESS LOG (28 Dec 2026) ──
+    The other chained log: who from Postbox went into which client's
+    workspace. /privacy has told clients all along that a check runs over it.
+    verifyImpersonationLog was written for that and nothing called it.
+  */
+  const accessChain = await verifyImpersonationLog();
+  const accessAlert = impersonationChainAlert(accessChain);
+  if (accessAlert) raiseChainAlert("impersonation_chain", accessAlert);
+  else console.info("[cron/health] staff access log: %s", describeChainVerification(accessChain));
 
   /*
     ── THE WAY IN ──
@@ -287,6 +294,16 @@ async function runHealthCheck(): Promise<Response> {
     console.info("[cron/health] pruned %d expired rate-limit window(s)", pruned);
   }
 
+  /*
+    ── COUNTS ONLY: THIS IS PRINTED IN PUBLIC ──
+    .github/workflows/health-check.yml echoes this body, and the repository is
+    public, so its Actions log is too. Until 28 Dec 2026 the alerts went out
+    whole, naming a client's workspace and saying how quiet it was. Sentry has
+    the detail. Nothing here may name or number a workspace.
+  */
+  const alerts: Record<string, number> = {};
+  for (const a of report.alerts) alerts[a.kind] = (alerts[a.kind] ?? 0) + 1;
+
   return json({
     ok: true,
     checked: report.checked,
@@ -296,12 +313,17 @@ async function runHealthCheck(): Promise<Response> {
     purgedFromTrash: purgedTrash.purged,
     contactForm,
     trialReminders,
-    alerts: report.alerts.map((a) => ({
-      kind: a.kind,
-      level: a.level,
-      workspaceId: a.workspaceId,
-      title: a.title,
-      detail: a.detail,
-    })),
+    alerts,
+  });
+}
+
+function raiseChainAlert(kind: string, alert: ChainAlert): void {
+  console.error("[cron/health] %s: %s", alert.title, alert.detail);
+  Sentry.withScope((scope) => {
+    scope.setFingerprint([alert.fingerprint]);
+    scope.setLevel(alert.level);
+    scope.setTag("alert_kind", kind);
+    scope.setContext("chain", { detail: alert.detail });
+    Sentry.captureMessage(alert.title, alert.level);
   });
 }

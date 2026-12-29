@@ -1,7 +1,7 @@
 import { CORS_HEADERS, json, isValidEmail, clientIp } from "@/lib/http";
 import { rateLimitDurable } from "@/lib/rate-limit-store";
 import { isContactHoneypotTripped } from "@/lib/subscribe";
-import { readContactSubmission } from "@/lib/submission-fields";
+import { messageWithExtras, readContactSubmission } from "@/lib/submission-fields";
 import { recordIngestionFailure, recordInvalidKey } from "@/lib/ingestion-log";
 import { previewText } from "@/lib/tickets";
 import { upsertContact, createTicket } from "@/lib/data";
@@ -9,7 +9,7 @@ import { resolveIngestKey } from "@/lib/forms";
 import { notifyWorkspace } from "@/lib/notify";
 import { maybeSendAutoReply } from "@/lib/auto-reply-send";
 import { formErrorPage, formReturnUrl, formSuccessPage } from "@/lib/form-response-pages";
-import { readFields, wantsHtml } from "@/lib/request-fields";
+import { readFieldsAndRepeats, wantsHtml } from "@/lib/request-fields";
 
 /**
  * POST /api/tickets/:apiKey — PUBLIC contact-form ingestion. The dashboard
@@ -104,7 +104,7 @@ export async function POST(
 
   // Accept JSON (Mode B fetch) or form-encoded (Mode A native form).
   // Public, attacker-reachable input — cap every field's length.
-  const fields = await readFields(req);
+  const { fields, repeats } = await readFieldsAndRepeats(req);
 
   /*
     Honeypot, on NAMESPACED field names — not the signup's.
@@ -135,7 +135,7 @@ export async function POST(
     mode a non-technical client picks, posted three empty strings from the two
     platforms most of them are on. See lib/submission-fields.ts.
   */
-  const raw = readContactSubmission(fields);
+  const raw = readContactSubmission(fields, repeats);
   const name = raw.name.trim().slice(0, 120);
   const email = raw.email.trim();
   const message = raw.message.trim().slice(0, 10_000);
@@ -162,6 +162,11 @@ export async function POST(
 
   await upsertContact(workspace.id, name, email);
 
+  // What the client reads, in the inbox and in the notification: the message,
+  // then anything else their form asked. The subject and the checks above use
+  // the message alone.
+  const body = messageWithExtras(message, raw.extras);
+
   const ticket = await createTicket({
     workspaceId: workspace.id,
     // Null when the workspace-wide key was used, which is every form installed
@@ -171,10 +176,10 @@ export async function POST(
     customerName: name,
     customerEmail: email,
     subject: subject || previewText(message, 60),
-    body: message,
+    body,
   });
 
-  await notifyWorkspace({ workspace, ticket, kind: "new", body: message });
+  await notifyWorkspace({ workspace, ticket, kind: "new", body });
   // Acknowledge the customer. Best-effort and self-guarding — see
   // lib/auto-reply.ts; a suppressed or failed auto-reply never fails the
   // submission.

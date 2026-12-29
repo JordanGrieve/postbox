@@ -48,6 +48,7 @@ function outbound(
         "<mailto:unsub@postbox.help>, <https://postbox.help/u/TOKEN>",
       "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
     },
+    retryKey: null,
     ...overrides,
   };
 }

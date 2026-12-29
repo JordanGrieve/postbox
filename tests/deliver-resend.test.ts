@@ -39,6 +39,7 @@ function outbound(
         "<mailto:unsub@postbox.help>, <https://postbox.help/u/TOKEN-SAM>",
       "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
     },
+    retryKey: null,
     ...overrides,
   };
 }
@@ -128,15 +129,24 @@ describe("classifyResendError", () => {
     }
   });
 
-  it("calls a bad request, a bad key and an unverified domain permanent", () => {
-    // Every one of these needs a human or a different address. Retrying is
-    // deliverability damage charged to the domain every tenant sends from.
+  it("calls a bad key and an unverified domain paused: they are about us, not the address", () => {
     expect(
       classifyResendError({ statusCode: 403, name: "validation_error", message: "The acme.com domain is not verified." }),
+    ).toBe("paused");
+    expect(classifyResendError({ statusCode: 401, name: "missing_api_key" })).toBe("paused");
+    // The answer Resend really gives for a key that has been replaced.
+    expect(
+      classifyResendError({ statusCode: 400, name: "validation_error", message: "API key is invalid" }),
+    ).toBe("paused");
+    expect(
+      classifyResendError({ statusCode: 400, name: "validation_error", message: "Invalid `to` field." }),
     ).toBe("permanent");
-    expect(classifyResendError({ statusCode: 401, name: "missing_api_key" })).toBe(
-      "permanent",
-    );
+    expect(isRetryableFailure("paused"), "not worth hammering").toBe(false);
+  });
+
+  it("calls a bad request permanent", () => {
+    // Every one of these needs a human or a different address. Retrying is
+    // deliverability damage charged to the domain every tenant sends from.
     expect(classifyResendError({ statusCode: 422, name: "missing_required_field" })).toBe(
       "permanent",
     );
@@ -232,6 +242,33 @@ describe("the idempotency key", () => {
     expect(idempotencyKeyFor(outbound())).not.toBe(
       idempotencyKeyFor(outbound({ html: "<p>Rewritten</p>" })),
     );
+  });
+
+  describe("for a send that may be tried again", () => {
+    const first = outbound({ retryKey: "12|2026-12-28T09:00:00.000Z|TOKEN-SAM" });
+
+    it("stays the same when the workspace's settings change between tries", () => {
+      // Until 28 Dec 2026 a corrected postal address made the second try a new
+      // email to Resend, and the subscriber got both.
+      const again = outbound({
+        ...first,
+        from: "Acme Ltd <news@news.postbox.help>",
+        html: "<p>Body text</p><p>14 Mill Lane</p>",
+        headers: {},
+      });
+      expect(idempotencyKeyFor(again)).toBe(idempotencyKeyFor(first));
+    });
+
+    it("differs for another person, another send, and a message with no key", () => {
+      const keys = [
+        first,
+        outbound({ ...first, to: "priya@example.com" }),
+        outbound({ ...first, retryKey: "12|2026-12-28T09:00:00.000Z|TOKEN-PRIYA" }),
+        outbound({ ...first, retryKey: "12|2026-12-30T09:00:00.000Z|TOKEN-SAM" }),
+        outbound({ ...first, retryKey: null }),
+      ].map(idempotencyKeyFor);
+      expect(new Set(keys).size).toBe(keys.length);
+    });
   });
 
   it("is recognisable and inside Resend's 256-character limit", () => {
@@ -551,7 +588,7 @@ describe("what the campaign report is left holding", () => {
     const err = await deliver(outbound()).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ResendDeliveryError);
     const failure = err as ResendDeliveryError;
-    expect(failure.message).toContain("[permanent]");
+    expect(failure.message).toContain("[paused]");
     expect(failure.message).toContain("403");
     expect(failure.message).toContain("validation_error");
     expect(failure.message).toContain("The acme.com domain is not verified.");

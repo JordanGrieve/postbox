@@ -221,6 +221,7 @@ export async function POST(
         url,
         mailto: envelope.envelope.unsubscribeMailto,
       }),
+      retryKey: null,
     });
 
     // A transmitted test is an email on this workspace's bill like any other

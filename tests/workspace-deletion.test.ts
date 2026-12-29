@@ -66,8 +66,8 @@ describe("the keys", () => {
 
 describe("deleteWorkspace", () => {
   it("deletes the requests of the workspace's people in the same statement as the workspace", async () => {
-    db.execute.mockResolvedValueOnce({ rows: [{ id: 27, name: "Amoria", requests_deleted: 1 }] });
-    expect(await deleteWorkspace(27)).toEqual({ id: 27, name: "Amoria" });
+    db.execute.mockResolvedValueOnce({ rows: [{ id: 27, name: "Willow", requests_deleted: 1 }] });
+    expect(await deleteWorkspace(27)).toEqual({ id: 27, name: "Willow" });
     expect(db.execute).toHaveBeenCalledTimes(1);
     const { sql, params } = dialect.sqlToQuery(db.execute.mock.calls[0]![0] as SQL);
     const flat = sql.replace(/\s+/g, " ").trim();

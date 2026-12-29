@@ -81,6 +81,5 @@ describe("app/api/cron/health", () => {
   it("verifies the admin action log and passes the result to adminChainAlert", () => {
     expect(src).toMatch(/await verifyAdminActionLog\(\)/);
     expect(src).toMatch(/adminChainAlert\(chain\)/);
-    expect(src).toMatch(/Sentry\.captureMessage\(chainAlert\.title/);
   });
 });

@@ -66,6 +66,7 @@ const summary = {
   suppressed: 0,
   completed: 1,
   errored: 0,
+  putBack: 0,
   more: false,
 } satisfies SweepSummary;
 

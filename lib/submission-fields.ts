@@ -17,8 +17,8 @@
  * So "point your form's action at this URL" — the simplest mode we offer, the
  * one a non-technical client picks — posted three empty strings from a Shopify
  * or WordPress site and got back "Missing required field(s)". Found on
- * 14 Sep 2026 while preparing a walkthrough on a real Shopify store,
- * byamoria.com, before a single enquiry had been sent.
+ * 14 Sep 2026 while preparing a walkthrough on a client's Shopify store,
+ * before a single enquiry had been sent.
  *
  * The fix belongs HERE, at the boundary, and not in the JavaScript snippet.
  * Fixing the snippet would have left the native-form mode broken, left every
@@ -35,12 +35,14 @@
  * than a plausible-looking guess that files a phone number as a name.
  */
 
-/** The four things a ticket is built from. */
+/** The four things a ticket is built from, and whatever else was asked. */
 export type ContactSubmission = {
   name: string;
   email: string;
   message: string;
   subject: string;
+  /** Already trimmed, capped and cleared of passwords and form plumbing. */
+  extras: ExtraField[];
 };
 
 /**
@@ -56,15 +58,22 @@ export type ContactSubmission = {
  * one key rather than three.
  */
 export function normaliseFieldName(raw: string): string {
-  const brackets = raw.match(/\[([^\]]*)\]/g);
-  const inner = brackets
-    ? brackets[brackets.length - 1].slice(1, -1)
-    : raw;
+  return innerName(raw).toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+/** The innermost part of a namespaced name, as it was written. */
+function innerName(raw: string): string {
+  // Cut before the search: a name that is nothing but opening brackets makes it
+  // take time by the square of its length, and anyone can post one.
+  const name = raw.slice(0, MAX_NAME);
+  const brackets = name.match(/\[([^\]]*)\]/g);
+  const inner = brackets ? brackets[brackets.length - 1].slice(1, -1) : name;
   // An empty final segment means an array field like `tags[]`; fall back to
   // the part before the brackets so `contact[]` does not normalise to "".
-  const chosen = inner.trim() === "" ? raw.split("[")[0] : inner;
-  return chosen.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return inner.trim() === "" ? name.split("[")[0] : inner;
 }
+
+const MAX_NAME = 200;
 
 /*
  * Aliases, most specific first. Order is the whole contract: the first alias
@@ -96,6 +105,11 @@ const SUBJECT_ALIASES = [
 const FIRST_ALIASES = ["firstname", "fname", "givenname", "forename", "yourfirstname"];
 const LAST_ALIASES = ["lastname", "lname", "surname", "familyname", "yourlastname"];
 
+const ALIASES = new Set([
+  ...EMAIL_ALIASES, ...NAME_ALIASES, ...MESSAGE_ALIASES, ...SUBJECT_ALIASES,
+  ...FIRST_ALIASES, ...LAST_ALIASES,
+]);
+
 /**
  * Platform machinery that must never be mistaken for a person's words.
  *
@@ -114,7 +128,7 @@ const LAST_ALIASES = ["lastname", "lname", "surname", "familyname", "yourlastnam
 const IGNORED = new Set([
   "formtype", "utf8", "wpnonce", "wphttpreferer", "grecaptcharesponse",
   "hcaptcharesponse", "cfturnstileresponse", "csrftoken", "authenticitytoken",
-  "id", "action", "submit", "password", "tags", "checkout",
+  "id", "action", "submit", "tags",
 ]);
 
 /** Every field, keyed by its normalised name. Earlier keys win a collision. */
@@ -131,12 +145,277 @@ function index(fields: Record<string, string>): Map<string, string> {
   return out;
 }
 
-function pick(map: Map<string, string>, aliases: string[]): string {
+/** `used` collects what was read, so the rest can be told apart. */
+function pick(
+  map: Map<string, string>,
+  aliases: string[],
+  used?: Set<string>,
+): string {
   for (const alias of aliases) {
     const v = map.get(alias);
-    if (typeof v === "string" && v.trim() !== "") return v;
+    if (typeof v === "string" && v.trim() !== "") {
+      used?.add(oneLine(v));
+      return v;
+    }
   }
   return "";
+}
+
+// ── The fields we have no column for ─────────────────────────────
+
+/** One answer from the client's form that is not the name, email or message. */
+export type ExtraField = { label: string; value: string };
+
+/** Every answer posted under one name, for the names posted more than once. */
+export type RepeatedFields = ReadonlyMap<string, readonly string[]>;
+
+/** Caps, because the form's address is public and anyone can post to it. */
+const MAX_EXTRAS = 20;
+const MAX_LABEL = 60;
+const MAX_VALUE = 500;
+
+/**
+ * Answers that must never be shown in an inbox or an email.
+ *
+ * The pasted snippet posts EVERY field the form has, so a password or a card
+ * number on the same form arrives here. The field is still listed, without its
+ * value: a guess that is wrong ("Secret Santa budget") then costs the client a
+ * question to the customer, not an answer nobody knew was missing.
+ */
+const LEFT_OUT = "left out, as it looked private";
+
+/** Unmistakable wherever they appear in the name. */
+const PRIVATE_ANYWHERE = [
+  "password", "passwd", "passcode", "passphrase", "pwd", "creditcard",
+  "debitcard", "cardnumber", "securitycode", "accountnumber", "passwort",
+  "kennwort", "motdepasse", "contraseña", "wachtwoord",
+];
+
+/**
+ * Only as whole words, one or several together, so "Card notes", "Postcard
+ * design" and "Shipping" are not taken for a card number and a PIN.
+ */
+const PRIVATE_WORDS = new Set([
+  "cardno", "cardnum", "cardexp", "cardexpiry", "cardholder", "cardcvc",
+  "cardcode", "ccnumber", "ccnum", "ccno", "ccexp", "cccsc", "cvv", "cvv2",
+  "cvc", "cvn", "csc", "ccv", "cardcvv", "cardccv", "cvvcode", "cvccode",
+  "cardpin", "pinnumber", "expirydate", "expirymonth", "expiryyear",
+  "expirationdate", "expmonth", "expyear", "expdate", "iban", "sortcode",
+  "routingnumber", "ssn", "socialsecurity", "nationalinsurance", "secret",
+  "otp", "token", "apikey", "authkey", "sessionid",
+  "securityanswer",
+  // `current_pin` and `user[pass][confirm]`, but not "PIN code" or "Day pass".
+  ...["pin", "pass", "pw"].flatMap((word) => [
+    ...["current", "old", "new", "confirm", "repeat", "retype", "user", "login", "account"].map(
+      (before) => before + word,
+    ),
+    ...["confirm", "confirmation", "repeat", "again"].map((after) => word + after),
+  ]),
+]);
+
+/** Only as the whole name: "PIN code" is a postcode, and a pass can be a day's. */
+const PRIVATE_NAMES = new Set([
+  "pass", "pass1", "pass2", "userpass", "pw", "pw1", "pw2", "userpw", "clave",
+  "pin", "authorization", "accesskey",
+]);
+
+/**
+ * Card numbers by their first digits and length: sixteen for most, fifteen for
+ * American Express, fourteen for Diners Club, nineteen for some UnionPay. The
+ * ones that start with a 2 start at 22, so "2019 2020 2021 2022" is years.
+ */
+const CARD_SHAPE =
+  /^(?:2[2-7]\d{14}|[3-6]\d{15}|3[47]\d{13}|3(?:0[0-5]|[68]\d)\d{11}|62\d{17})$/;
+const LONGEST_CARD = 19;
+
+/**
+ * 2027-01-15 and 15.01.2027. Two in a row have a card's sixteen digits. The
+ * year has to look like one and no digits may lead up to it, or the end of a
+ * card number beside its expiry date would be taken for a date.
+ */
+const DATE =
+  /(?<!\d|\d[ .-])(?:(?:19|20)\d\d([.-])\d{1,2}\1\d{1,2}|\d{1,2}([.-])\d{1,2}\2(?:19|20)\d\d)(?!\d)/g;
+
+function isCardNumber(digits: string): boolean {
+  if (!CARD_SHAPE.test(digits)) return false;
+  let sum = 0;
+  for (let i = 0; i < digits.length; i += 1) {
+    const digit = Number(digits[digits.length - 1 - i]);
+    const doubled = i % 2 === 1 ? digit * 2 : digit;
+    sum += doubled > 9 ? doubled - 9 : doubled;
+  }
+  return sum % 10 === 0;
+}
+
+/**
+ * Something in the text has the shape and the check digit of a card number.
+ *
+ * Groups of digits are joined one at a time from each starting group, so an
+ * expiry date or security code after the number does not hide it.
+ *
+ * Only what will be shown is read, and enough past it to finish a number the
+ * cut would fall inside: a field can be megabytes long.
+ */
+function holdsCardNumber(value: string): boolean {
+  const text = value.slice(0, MAX_VALUE + 100).replace(DATE, "/");
+  for (const run of text.match(/\d+(?:[ .-]{1,3}\d+)*/g) ?? []) {
+    const groups = run.match(/\d+/g) ?? [];
+    for (let from = 0; from < groups.length; from += 1) {
+      let digits = "";
+      for (let i = from; i < groups.length && digits.length < LONGEST_CARD; i += 1) {
+        digits += groups[i];
+        if (isCardNumber(digits)) return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** `card[number]`, `cardNumber` and `card_number` → ["card", "number"]. */
+function wordsOf(raw: string): string[] {
+  return raw
+    .slice(0, MAX_NAME)
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^\p{L}\p{M}\p{N}]+/u)
+    .filter(Boolean);
+}
+
+/** True when any one, two or three words in a row are in the set. */
+function hasWords(words: readonly string[], set: ReadonlySet<string>): boolean {
+  return words.some((_, i) =>
+    [1, 2, 3].some((n) => i + n <= words.length && set.has(words.slice(i, i + n).join(""))),
+  );
+}
+
+/**
+ * The whole name is read, not only the last part: `card[number]` ends in
+ * "number", and `password[first]` in "first".
+ */
+function looksPrivate(words: readonly string[], key: string, value: string): boolean {
+  const whole = words.join("");
+  return (
+    PRIVATE_ANYWHERE.some((word) => whole.includes(word)) ||
+    hasWords(words, PRIVATE_WORDS) ||
+    PRIVATE_NAMES.has(whole) ||
+    PRIVATE_NAMES.has(key) ||
+    holdsCardNumber(value)
+  );
+}
+
+/**
+ * Form plumbing, on top of IGNORED: ids and routing no customer typed. Compared
+ * with the whole name, so `shipping[method]` and `order[id]` are answers.
+ */
+const PLUMBING = new Set([
+  "postid", "formid", "queriedid", "referertitle", "returnto", "redirect", "redirectto", "next", "sectionid", "formname",
+  "method", "locale", "gclid", "fbclid", "msclkid", "mceid", "botfield",
+  "hscontext", "hubspotutk", "formbuildid", "op", "commit", "altcha",
+  "sections", "sectionsurl", "ip", "remoteip", "useragent", "pageurl",
+  "phpsessid", "token",
+]);
+
+/** How a site recognises its own form, wherever it appears. Never an answer. */
+const FORM_CHECKS = ["csrf", "xsrf", "nonce", "captcha", "turnstile", "honeypot"];
+
+/**
+ * Starts of names that belong to a platform. WordPress and most frameworks
+ * start their own with an underscore; Gravity Forms has the next three, Akismet
+ * and Shopify one each; pb_hp_ is ours (CONTACT_HONEYPOT_FIELDS in
+ * lib/subscribe.ts).
+ */
+const PLATFORM_NAME = /^(?:_|gform_|is_submit_\d|state_\d|ak_js|contact\[tags\]|pb_hp_)/;
+
+function isPlumbing(raw: string, words: readonly string[], value: string): boolean {
+  const whole = words.join("");
+  return (
+    PLATFORM_NAME.test(raw) ||
+    IGNORED.has(whole) ||
+    PLUMBING.has(whole) ||
+    whole.startsWith("utm") ||
+    FORM_CHECKS.some((word) => whole.includes(word)) ||
+    // The page somebody came from. Anything else in it is who sent them.
+    ((whole === "referrer" || whole === "referer") && /^(?:https?:|\/)/i.test(value)) ||
+    // Shopify's own button. With anything else in it, it is a leaving date.
+    (whole === "checkout" && normaliseFieldName(value) === "checkout")
+  );
+}
+
+/** Cut first: a field can be megabytes long, and no message kept is longer. */
+const oneLine = (text: string) => text.slice(0, 20_000).replace(/\s+/g, " ").trim();
+
+/**
+ * `order_number` and `contact[Order Number]` → "Order number", and
+ * `contact[services][]` → "Services".
+ */
+function labelFor(raw: string): string {
+  const words = innerName(raw.slice(0, MAX_NAME).replace(/\[\]$/, ""))
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
+    .trim()
+    .toLowerCase()
+    .slice(0, MAX_LABEL);
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
+ * Everything else the customer filled in: a phone number, an order number, a
+ * date. Until 28 Dec 2026 these were read off the form and dropped, and
+ * neither the client nor the customer was told.
+ *
+ * `shown` is what the ticket already says. A name, email, message or subject
+ * under another spelling is a second copy only when it says the same thing:
+ * `contact[name]` beside `name` does, `pet[name]` does not.
+ */
+function extraFields(
+  fields: Record<string, string>,
+  repeats: RepeatedFields,
+  shown: ReadonlySet<string>,
+): ExtraField[] {
+  const out: ExtraField[] = [];
+  const seen = new Set<string>();
+  let over = 0;
+  for (const [raw, given] of Object.entries(fields)) {
+    if (typeof given !== "string") continue;
+    const ticked = repeats.get(raw) ?? [given];
+    // One line each, so a value cannot pass itself off as another field.
+    const value = oneLine(ticked.join(", "));
+    const label = labelFor(raw);
+    if (!value || !label) continue;
+    const key = normaliseFieldName(raw);
+    const words = wordsOf(raw);
+    if (isPlumbing(raw, words, value)) continue;
+    // A card number typed into four boxes is read as one. Sizes and quantities
+    // are shorter, and enough of them would look like a card.
+    const inBoxes = ticked.length > 1 && ticked.every((v) => /^\s*\d{3,6}\s*$/.test(v));
+    const secret = looksPrivate(words, key, inBoxes ? oneLine(ticked.join(" ")) : value);
+    if (ALIASES.has(key) && ticked.every((v) => shown.has(oneLine(v)))) continue;
+    // Never half an emoji, which is not valid text.
+    const cut =
+      value.length > MAX_VALUE
+        ? `${value.slice(0, MAX_VALUE - 1).replace(/[\uD800-\uDBFF]$/, "")}…`
+        : value;
+    const answer = secret ? LEFT_OUT : cut;
+    const line = `${label}: ${answer}`;
+    if (seen.has(line)) continue;
+    seen.add(line);
+    if (out.length < MAX_EXTRAS) out.push({ label, value: answer });
+    else over += 1;
+  }
+  if (over > 0) out.push({ label: "More answers not shown", value: String(over) });
+  return out;
+}
+
+/**
+ * The message as the client reads it: the customer's words, then a line for
+ * each extra answer.
+ */
+export function messageWithExtras(
+  message: string,
+  extras: readonly ExtraField[],
+): string {
+  if (extras.length === 0) return message;
+  return `${message}\n\n${extras.map((e) => `${e.label}: ${e.value}`).join("\n")}`;
 }
 
 /**
@@ -144,26 +423,29 @@ function pick(map: Map<string, string>, aliases: string[]): string {
  *
  * Returns raw strings — trimming, length caps and validation stay with the
  * caller, which already does all three and is where the honest 400 comes from.
+ *
+ * `repeats` is every answer to a question that was answered more than once. Only
+ * the extra lines read it: two email addresses joined are not an address.
  */
 export function readContactSubmission(
   fields: Record<string, string>,
+  repeats: RepeatedFields = new Map(),
 ): ContactSubmission {
   const map = index(fields);
+  const used = new Set<string>();
 
-  let name = pick(map, NAME_ALIASES);
+  let name = pick(map, NAME_ALIASES, used);
   if (!name) {
     // Split-name forms. Either half alone is still a usable name.
-    const first = pick(map, FIRST_ALIASES);
-    const last = pick(map, LAST_ALIASES);
+    const first = pick(map, FIRST_ALIASES, used);
+    const last = pick(map, LAST_ALIASES, used);
     name = [first, last].filter((p) => p.trim() !== "").join(" ");
   }
+  const email = pick(map, EMAIL_ALIASES, used);
+  const message = pick(map, MESSAGE_ALIASES, used);
+  const subject = pick(map, SUBJECT_ALIASES, used);
 
-  return {
-    name,
-    email: pick(map, EMAIL_ALIASES),
-    message: pick(map, MESSAGE_ALIASES),
-    subject: pick(map, SUBJECT_ALIASES),
-  };
+  return { name, email, message, subject, extras: extraFields(fields, repeats, used) };
 }
 
 /** The newsletter signup asks for less, and reads it the same way. */

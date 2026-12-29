@@ -24,6 +24,7 @@ const summary = {
   suppressed: 0,
   completed: 2,
   errored: 0,
+  putBack: 0,
   more: false,
 } satisfies SweepSummary;
 

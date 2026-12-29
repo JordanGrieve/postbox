@@ -261,7 +261,7 @@ export default function AccountsBrowser({
                     clicking it only highlighted it; now a click opens a modal,
                     and a control that size with no visible label is a surprise.
                     The button names the account so a screen reader hears
-                    "Details for Amoria", not six "Details" in a row.
+                    "Details for Willow", not six "Details" in a row.
                   */
                   <div key={w.id} className="pba-row pba-row-accounts">
                     <div>

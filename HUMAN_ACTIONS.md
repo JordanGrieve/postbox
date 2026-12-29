@@ -57,10 +57,10 @@ up, confirm or reply to on the AWS side any more.
   no consent recorded (check `SELECT convalidated FROM pg_constraint WHERE
   conname = 'subscribers_subscribed_has_consent'` afterwards; false means
   such rows exist and should be looked at, not backfilled). **2 min.**
-- [ ] **Resend AMORIA's invite when they are ready** — updated 28 Nov 2026.
+- [ ] **Resend the January client's invite when they are ready** — updated 28 Nov 2026.
   Invites now need the secret link in their email as well as the address,
   and an invite sent before that has no link, so migration 0035 marks every
-  pending invite expired. Workspace 27 (AMORIA, live in January) will show
+  pending invite expired. Workspace 27 (live in January) will show
   "Invite expired": press **Resend invite** when they are ready to sign up —
   the new email's link works for 48 hours, on the device it is opened on.
   The same applies to every other client "Awaiting sign-in", and to

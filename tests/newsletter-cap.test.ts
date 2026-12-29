@@ -99,7 +99,7 @@ describe("the sweep, as SQL", () => {
 
   it("starts what is within the cap and sends the rest back to draft, with no date to go out on", () => {
     expect(r.text).toMatch(/plan = \$1 AND place > \$2::int AS over_cap/);
-    expect(r.params).toEqual(["beta", CAP]);
+    expect(r.params).toEqual(["beta", CAP, null, null]);
     expect(r.text).toMatch(/SET status = 'sending', updated_at = now\(\) FROM judged j WHERE c\.id = j\.id AND NOT j\.over_cap/);
     expect(r.text).toMatch(/SET status = 'draft', scheduled_at = NULL, updated_at = now\(\) FROM judged j WHERE c\.id = j\.id AND j\.over_cap/);
   });

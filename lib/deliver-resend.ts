@@ -37,11 +37,10 @@
  *
  * Not per API key — per TEAM, shared with every transactional send. Confirmed
  * on resend.com/docs/api-reference/introduction, 11 Sep 2026. The send loop in
- * lib/campaign-send.ts has no pacing of its own and no retry: it stores a
- * throw as `campaign_recipients.error` and never looks at that row again. So a
- * burst that trips the limit does not slow the campaign down, it PERMANENTLY
- * drops those recipients. The pacer and the throttle retry below are what stand
- * between a fast batch and a silently short mailout.
+ * lib/campaign-send.ts has no pacing of its own. Since 28 Dec 2026 it puts a
+ * throttled recipient back for a later sweep and stops the batch, so a burst
+ * that trips the limit costs the campaign time, not people. The pacer and the
+ * throttle retry below are what keep that from happening on every batch.
  *
  * ── CONFIG ──
  *
@@ -99,7 +98,7 @@ export type ResendDelivererConfig = {
    */
   minIntervalMs?: number;
   /**
-   * How many extra attempts a THROTTLED send gets before the row is failed.
+   * How many extra attempts a THROTTLED send gets before this gives up on it.
    *
    * Only throttles are retried, and that restriction is the whole safety
    * argument: a 429 is the provider saying it did not accept the message, so
@@ -230,6 +229,12 @@ export function classifyResendError(input: {
     return "throttled";
   }
   if (status !== null && status >= 500) return "transient";
+  // Our key or our domain, never the person written to: a key rotated or a
+  // domain that lost its verification halfway through a newsletter must not
+  // write off everybody left (28 Dec 2026).
+  if (status === 401 || status === 403) return "paused";
+  // What Resend really answers for a bad key is a 400, "API key is invalid".
+  if (status === 400 && message.includes("api key")) return "paused";
   if (status !== null && status >= 400) return "permanent";
 
   // No status and no recognised name. Not retryable — see isRetryableFailure:
@@ -254,28 +259,31 @@ export const IDEMPOTENCY_PREFIX = "pbx-";
  * choice — Resend deduplicates for 24 hours, so a retry of an ambiguous send
  * returns the ORIGINAL message id instead of mailing anybody twice.
  *
- * Derived from the message rather than passed in, because passing it in would
- * mean a tenth optional field on `OutboundCampaignEmail` and a call site free
- * to forget it — the exact shape of the bug AGENTS.md describes under "A new
- * field reaches the database only where somebody listed it".
+ * A send that may be tried again brings its own `retryKey`, and only that and
+ * the address are hashed. Until 28 Dec 2026 the whole message was, and the
+ * message is drawn again on every try: a client who corrected their postal
+ * address between the two would have had the second try sent as a new email.
+ * The field is required, so no call site can leave it out by forgetting.
  *
- * The unsubscribe URL is in the hash and is what makes the key per-RECIPIENT:
- * it carries that subscriber's own token. Two different people receiving the
- * identical campaign therefore get different keys, which is the property that
- * matters — a shared key would have Resend deliver the campaign to the first
- * recipient and silently return that same id for everyone else.
+ * With no `retryKey` (a test send) the key comes from the message, so an edited
+ * test is a new email.
+ *
+ * Either way the unsubscribe URL is in the hash and is what makes the key
+ * per-RECIPIENT: it carries that subscriber's own token. Two different people
+ * receiving the identical campaign therefore get different keys, which is the
+ * property that matters — a shared key would have Resend deliver the campaign
+ * to the first recipient and silently return that same id for everyone else.
  */
 export function idempotencyKeyFor(email: OutboundCampaignEmail): string {
   const unsubscribe =
     Object.entries(email.headers ?? {}).find(
       ([k]) => k.toLowerCase() === "list-unsubscribe",
     )?.[1] ?? "";
-  const digest = createHash("sha256")
-    .update(
-      [email.to, email.from, email.subject, unsubscribe, email.html].join("|"),
-      "utf8",
-    )
-    .digest("hex");
+  const parts =
+    email.retryKey === null
+      ? [email.to, email.from, email.subject, unsubscribe, email.html]
+      : ["retry", email.to, email.retryKey];
+  const digest = createHash("sha256").update(parts.join("|"), "utf8").digest("hex");
   return `${IDEMPOTENCY_PREFIX}${digest.slice(0, 48)}`;
 }
 

@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import type { CampaignStatus, RecipientStatus } from "@/db/schema";
+import type { CampaignStatus } from "@/db/schema";
+import type { RecipientBreakdown } from "@/lib/campaign-send";
 import type { CampaignHealth } from "@/lib/campaign-health";
 import { canRequeueFailed, describeRequeue } from "@/lib/campaign-requeue";
 import {
@@ -74,7 +75,7 @@ export default function SchedulePanel({
   scheduledAtIso: string | null;
   recipientsPerSweep: number;
   health: CampaignHealth | null;
-  recipients: Record<RecipientStatus, number> | null;
+  recipients: RecipientBreakdown | null;
   abort: AbortState;
   onAbort: () => void;
   requeue: RequeueState;

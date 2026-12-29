@@ -130,7 +130,7 @@ describe("every production renderCampaign call names its image and products", ()
  * ── WHY IT IS THE SAME SHAPE OF GUARD ──
  * `CAMPAIGN_FROM_ADDRESS` is one address for the whole platform. Passed
  * through untouched it makes every client's newsletter arrive from
- * "newsletter@news.postbox.help", which is what AMORIA's first real campaign
+ * "newsletter@news.postbox.help", which is what WILLOW's first real campaign
  * did on 14 Sep 2026: Gmail showed the sender as "newsletter".
  *
  * `campaignFromHeader` fixes it, and has unit tests — which is precisely why

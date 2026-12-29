@@ -25,7 +25,7 @@ import {
   type CampaignTemplate,
 } from "@/lib/campaign-templates";
 import { readinessSteps, readyToSend } from "@/lib/campaign-readiness";
-import type { RecipientStatus } from "@/db/schema";
+import type { RecipientBreakdown } from "@/lib/campaign-send";
 import { useDismiss } from "@/lib/use-dismiss";
 import {
   formatKeptTime,
@@ -278,10 +278,7 @@ export default function Composer({
    * rows, which would tell somebody stopping a campaign that forty thousand
    * people are still queued when thirty thousand have already been mailed.
    */
-  const [recipients, setRecipients] = useState<Record<
-    RecipientStatus,
-    number
-  > | null>(null);
+  const [recipients, setRecipients] = useState<RecipientBreakdown | null>(null);
   const [abort, setAbort] = useState<AbortState>({ kind: "idle" });
   /** Which template this draft was started from. Presentational only. */
   const [startedFrom, setStartedFrom] = useState("blank");
@@ -726,7 +723,7 @@ export default function Composer({
       const payload = (await res.json()) as {
         campaign?: CampaignJson;
         health?: CampaignHealth;
-        recipients?: Record<RecipientStatus, number>;
+        recipients?: RecipientBreakdown;
         error?: string;
       };
       if (opened.current !== mine) return;
@@ -1002,7 +999,7 @@ export default function Composer({
       const payload = (await res.json()) as {
         campaign?: CampaignJson;
         health?: CampaignHealth;
-        recipients?: Record<RecipientStatus, number>;
+        recipients?: RecipientBreakdown;
       };
       // Not for another campaign's screen (`opened`): the stop confirmation
       // is built from `recipients`.

@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/Button";
-import type { RecipientStatus } from "@/db/schema";
 import { describeAbort, SWEEP_CADENCE } from "@/lib/campaign-schedule";
+import type { RecipientBreakdown } from "@/lib/campaign-send";
 import { useDismiss } from "@/lib/use-dismiss";
 import type { AbortState } from "./composer-model";
 
@@ -31,18 +31,23 @@ export function AbortPanel({
   onAbort,
 }: {
   state: AbortState;
-  recipients: Record<RecipientStatus, number> | null;
+  recipients: RecipientBreakdown | null;
   stalled: boolean;
   /** Called once the person has confirmed. The panel asks; the caller acts. */
   onAbort: () => void;
 }) {
+  // Somebody the provider never answered about may have it, and Stop counts
+  // them as sent. Counted as queued, this promised a way back to draft that the
+  // server then refused (28 Dec 2026).
   const alreadySent =
     recipients === null
       ? null
       : recipients.sent +
         recipients.delivered +
         recipients.bounced +
-        recipients.complained;
+        recipients.complained +
+        recipients.unanswered;
+  const queued = recipients === null ? null : recipients.queued - recipients.unanswered;
 
   /*
     ── THE QUESTION, IN THE PANEL ──
@@ -75,8 +80,8 @@ export function AbortPanel({
   }, [confirming]);
 
   const question = (
-    recipients !== null && alreadySent !== null
-      ? describeAbort({ queued: recipients.queued, alreadySent })
+    queued !== null && alreadySent !== null
+      ? describeAbort({ queued, alreadySent })
       : "Stop this campaign for good?\n\nWe couldn’t read how many people have already been sent this, so this may stop a campaign that is part way through a live audience. Anyone already mailed cannot be un-mailed.\n\nThis cannot be undone. The campaign is marked Failed and can’t be edited, re-scheduled or sent again."
   ).split("\n\n");
 
@@ -91,7 +96,7 @@ export function AbortPanel({
           : "The sweep is working through it a batch at a time."}
       </p>
 
-      {recipients !== null && alreadySent !== null && (
+      {queued !== null && alreadySent !== null && (
         <ul className="nl-facts">
           <li className="nl-fact nl-fact--no">
             <b>
@@ -105,8 +110,8 @@ export function AbortPanel({
           </li>
           <li className="nl-fact nl-fact--yes">
             <b>
-              {recipients.queued.toLocaleString()}{" "}
-              {recipients.queued === 1 ? "person is" : "people are"} still
+              {queued.toLocaleString()}{" "}
+              {queued === 1 ? "person is" : "people are"} still
               queued.
             </b>{" "}
             Stopping is the only thing that reaches them — they would never be
