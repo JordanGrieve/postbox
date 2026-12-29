@@ -40,11 +40,11 @@ const OUT = process.env.EDITORIAL_HARNESS_OUT;
 
 const base = {
   recipient: { email: "sample@example.com", name: "Sample Person" },
-  workspaceName: "Amoria",
+  workspaceName: "Willow",
   unsubscribeUrl: "https://postbox.help/u/token",
   sender: {
-    workspaceName: "Amoria",
-    legalName: "Amoria Ltd",
+    workspaceName: "Willow",
+    legalName: "Willow Ltd",
     postalAddress: "2 Ellismuir Way, Glasgow, G71 5PW",
   },
   brand: NO_BRAND,

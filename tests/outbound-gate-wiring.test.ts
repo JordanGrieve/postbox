@@ -287,7 +287,15 @@ describe("a campaign batch", () => {
     expect(h.checkOutbound).toHaveBeenCalledWith(3, "campaign");
     // more: true — the rows are untouched, so the campaign must not be
     // settled as sent.
-    expect(result).toEqual({ claimed: 0, delivered: 0, failed: 0, suppressed: 0, more: true });
+    expect(result).toEqual({
+      claimed: 0,
+      delivered: 0,
+      failed: 0,
+      suppressed: 0,
+      putBack: 0,
+      providerDown: false,
+      more: true,
+    });
     expect(deliver).not.toHaveBeenCalled();
   });
 });

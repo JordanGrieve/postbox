@@ -11,15 +11,23 @@ import {
 } from "@/db/schema";
 import {
   abortCampaignSend,
+  campaignRecipientBreakdown,
+  claimDueCampaigns,
   createCampaign,
   deleteCampaign,
   duplicateCampaign,
   materialiseAudience,
+  requeueFailedRecipients,
   scheduleCampaign,
   sendCampaignBatch,
   settleCampaign,
   type OutboundCampaignEmail,
 } from "@/lib/campaign-send";
+import { idempotencyKeyFor, ResendDeliveryError } from "@/lib/deliver-resend";
+import {
+  AMBIGUOUS_RETRY_HOURS,
+  type DeliveryFailureKind,
+} from "@/lib/delivery-failure";
 import type { CampaignDraftInput } from "@/lib/newsletter";
 import { generateUnsubscribeToken } from "@/lib/tokens";
 import { testEmail, throwawayWorkspace, type ThrowawayWorkspace } from "./throwaway-workspace";
@@ -112,15 +120,23 @@ async function recipients(id: number): Promise<Record<string, string>> {
 
 /** One pass of the send loop, the way the sweep calls it. The provider refuses `refused`. */
 function send(id: number, inbox: OutboundCampaignEmail[], refused?: string) {
+  return sendVia(id, async (email) => {
+    if (email.to === refused) throw new Error("mailbox does not exist");
+    inbox.push(email);
+    return { id: `re_dbtest_${inbox.length}` };
+  });
+}
+
+function sendVia(
+  id: number,
+  deliver: (email: OutboundCampaignEmail) => Promise<{ id?: string }>,
+  postalAddress = "12 Mill Lane, Stroud, GL5 1AB",
+) {
   return sendCampaignBatch({
     workspaceId: ws.id,
     campaignId: id,
     limit: 50,
-    deliver: async (email) => {
-      if (email.to === refused) throw new Error("mailbox does not exist");
-      inbox.push(email);
-      return { id: `re_dbtest_${inbox.length}` };
-    },
+    deliver,
     from: "news@example.com",
     workspaceName: "Open Door Bakery",
     appUrl: "https://postbox.test",
@@ -129,7 +145,7 @@ function send(id: number, inbox: OutboundCampaignEmail[], refused?: string) {
     sender: {
       workspaceName: "Open Door Bakery",
       legalName: null,
-      postalAddress: "12 Mill Lane, Stroud, GL5 1AB",
+      postalAddress,
     },
     brand: { accentHex: null, signOff: null },
   });
@@ -222,6 +238,14 @@ describe("arming", () => {
 });
 
 describe("sending", () => {
+  /** Somebody added to a send already going, as nobody has been tried for them. */
+  async function subscriberQueued(id: number, label: string) {
+    const { id: subscriberId, email } = await subscriber(label);
+    await db
+      .insert(campaignRecipients)
+      .values({ campaignId: id, subscriberId, email, unsubscribeToken: generateUnsubscribeToken() });
+  }
+
   async function sending(...labels: string[]) {
     const people = [];
     for (const l of labels) people.push(await subscriber(l));
@@ -274,6 +298,285 @@ describe("sending", () => {
     expect(await recipients(id)).toEqual({
       [people[0]!.email]: "failed",
       [people[1]!.email]: "sent",
+    });
+  });
+
+  /** A provider that takes `first` emails, then fails each one after as `kind`. */
+  function failingAfter(first: number, kind: DeliveryFailureKind, inbox: OutboundCampaignEmail[]) {
+    const tried: string[] = [];
+    const deliver = async (email: OutboundCampaignEmail) => {
+      tried.push(email.to);
+      if (inbox.length >= first) throw new ResendDeliveryError({ kind, message: "not today" });
+      inbox.push(email);
+      return { id: `re_dbtest_${inbox.length}` };
+    };
+    return { tried, deliver };
+  }
+
+  it("a limit reached halfway keeps everybody left, and the next pass sends to them once", async () => {
+    // Until 28 Dec 2026 each of them was written off, and the campaign was
+    // marked sent.
+    const { id, people } = await sending("q1", "q2", "q3", "q4");
+    const inbox: OutboundCampaignEmail[] = [];
+    const provider = failingAfter(1, "paused", inbox);
+
+    expect(await sendVia(id, provider.deliver)).toMatchObject({
+      delivered: 1,
+      failed: 0,
+      putBack: 1,
+      providerDown: true,
+      more: true,
+    });
+    expect(provider.tried, "stops at the first refusal").toHaveLength(2);
+    expect(Object.values(await recipients(id)).sort()).toEqual(["queued", "queued", "queued", "sent"]);
+    expect(await settleCampaign(ws.id, id)).toEqual({ completed: false });
+    expect((await campaign(id))?.status).toBe("sending");
+
+    expect(await send(id, inbox)).toMatchObject({ delivered: 3, failed: 0, providerDown: false });
+    expect(inbox.map((m) => m.to).sort()).toEqual(people.map((p) => p.email).sort());
+    expect(await settleCampaign(ws.id, id)).toEqual({ completed: true });
+  });
+
+  it("no clear answer twice running is an outage, and nobody is written off for it", async () => {
+    const { id } = await sending("o1", "o2", "o3", "o4");
+    const provider = failingAfter(0, "transient", []);
+    expect(await sendVia(id, provider.deliver)).toMatchObject({
+      delivered: 0,
+      failed: 0,
+      putBack: 2,
+      providerDown: true,
+    });
+    expect(provider.tried).toHaveLength(2);
+    expect(new Set(Object.values(await recipients(id)))).toEqual(new Set(["queued"]));
+  });
+
+  it("tries the people nobody has tried yet before one it had no answer about", async () => {
+    const { id, people } = await sending("slow", "next", "last");
+    const inbox: OutboundCampaignEmail[] = [];
+    const slow = people[0]!.email;
+    const result = await sendVia(id, async (email) => {
+      if (email.to === slow) throw new ResendDeliveryError({ kind: "transient", message: "timed out" });
+      inbox.push(email);
+      return { id: `re_dbtest_${inbox.length}` };
+    });
+    expect(result).toMatchObject({ delivered: 2, putBack: 1, providerDown: false, more: true });
+    await subscriberQueued(id, "newcomer");
+    const order: string[] = [];
+    await sendVia(id, async (email) => {
+      order.push(email.to);
+      return { id: `re_dbtest_again_${order.length}` };
+    });
+    expect(order).toHaveLength(2);
+    expect(order[1]).toBe(slow);
+  });
+
+  it("gives up on an unclear answer once a repeat could be a second copy", async () => {
+    const { id } = await sending("one", "two");
+    const tried: string[] = [];
+    await sendVia(id, async (email) => {
+      tried.push(email.to);
+      throw new ResendDeliveryError({
+        kind: tried.length === 1 ? "transient" : "throttled",
+        message: "no",
+      });
+    });
+    const [unclear, limited] = tried as [string, string];
+    const row = (email: string) =>
+      and(eq(campaignRecipients.campaignId, id), eq(campaignRecipients.email, email));
+    const [first] = await db.select().from(campaignRecipients).where(row(unclear));
+    expect(first).toMatchObject({ status: "queued", sentAt: expect.any(Date) });
+    // Nothing went to this one, so there is no copy to worry about and no clock.
+    const [second] = await db.select().from(campaignRecipients).where(row(limited));
+    expect(second).toMatchObject({ status: "queued", sentAt: null });
+
+    const longAgo = new Date(Date.now() - (AMBIGUOUS_RETRY_HOURS * 60 + 1) * 60_000);
+    await db.update(campaignRecipients).set({ sentAt: longAgo }).where(row(unclear));
+    const inbox: OutboundCampaignEmail[] = [];
+    expect(await send(id, inbox)).toMatchObject({ delivered: 1, failed: 0 });
+    expect(inbox.map((m) => m.to)).toEqual([limited]);
+    const [after] = await db.select().from(campaignRecipients).where(row(unclear));
+    // "It may have gone": what the daily check looks for, and never `failed`.
+    expect(after).toMatchObject({
+      status: "sent",
+      providerMessageId: null,
+      error: null,
+      sentAt: longAgo,
+    });
+  });
+
+  it("repeats an unclear send under the same key, even with the settings changed since", async () => {
+    const { id } = await sending("samekey");
+    await db
+      .update(campaigns)
+      .set({ scheduledAt: new Date("2026-12-28T09:00:00Z") })
+      .where(eq(campaigns.id, id));
+    const tries: OutboundCampaignEmail[] = [];
+    const timeout = async (email: OutboundCampaignEmail) => {
+      tries.push(email);
+      throw new ResendDeliveryError({ kind: "transient", message: "timed out" });
+    };
+    await sendVia(id, timeout);
+    await sendVia(id, timeout, "14 Mill Lane, Stroud, GL5 1AB");
+    const [first, second] = tries as [OutboundCampaignEmail, OutboundCampaignEmail];
+    expect(second.html, "the change reached the second try").not.toBe(first.html);
+    expect(idempotencyKeyFor(second)).toBe(idempotencyKeyFor(first));
+
+    // Sent again on purpose is a new email.
+    await db.update(campaigns).set({ scheduledAt: new Date("2026-12-30T09:00:00Z") }).where(eq(campaigns.id, id));
+    await sendVia(id, timeout);
+    expect(idempotencyKeyFor(tries[2]!)).not.toBe(idempotencyKeyFor(first));
+  });
+
+  describe("a campaign where one person's send was never answered cannot be put back", () => {
+    async function unclearOnly(label: string) {
+      const { id } = await sending(label);
+      await sendVia(id, failingAfter(0, "transient", []).deliver);
+      return id;
+    }
+    async function expectMayHaveGone(id: number) {
+      const [row] = await db
+        .select()
+        .from(campaignRecipients)
+        .where(eq(campaignRecipients.campaignId, id));
+      expect(row).toMatchObject({ status: "sent", providerMessageId: null, error: null });
+      expect(await requeueFailedRecipients(ws.id, id)).toEqual({ error: "not_requeueable" });
+    }
+
+    it("after Stop, and the question before it says so", async () => {
+      const id = await unclearOnly("unclear-stop");
+      expect(await campaignRecipientBreakdown(ws.id, id)).toMatchObject({ queued: 1, unanswered: 1 });
+      expect(await abortCampaignSend(ws.id, id)).toEqual({ stopped: 0, alreadySent: 1 });
+      await expectMayHaveGone(id);
+    });
+
+    it("after Stop during the next try", async () => {
+      const id = await unclearOnly("unclear-stop-midflight");
+      await sendVia(id, async () => {
+        await abortCampaignSend(ws.id, id);
+        throw new ResendDeliveryError({ kind: "paused", message: "quota" });
+      });
+      await expectMayHaveGone(id);
+    });
+
+    it("after the time to repeat it ran out", async () => {
+      const id = await unclearOnly("unclear-expired");
+      await db
+        .update(campaignRecipients)
+        .set({ sentAt: new Date(Date.now() - (AMBIGUOUS_RETRY_HOURS + 1) * 3_600_000) })
+        .where(eq(campaignRecipients.campaignId, id));
+      await send(id, []);
+      expect(await settleCampaign(ws.id, id)).toEqual({ completed: true });
+      await expectMayHaveGone(id);
+    });
+
+    it("after the address was blocked", async () => {
+      const id = await unclearOnly("unclear-blocked");
+      const [email] = Object.keys(await recipients(id));
+      await db.insert(suppressions).values({ workspaceId: ws.id, email: email!, reason: "manual" });
+      await send(id, []);
+      await settleCampaign(ws.id, id);
+      await expectMayHaveGone(id);
+    });
+
+    it("after a later try was refused", async () => {
+      const id = await unclearOnly("unclear-refused");
+      await sendVia(id, failingAfter(0, "permanent", []).deliver);
+      expect(await settleCampaign(ws.id, id)).toEqual({ completed: true });
+      await expectMayHaveGone(id);
+    });
+  });
+
+  it("remembers an unclear try another pass made while this one was busy", async () => {
+    const { id } = await sending("busy-a", "busy-b");
+    const since = new Date(Date.now() - 3_600_000);
+    const tried: string[] = [];
+    await sendVia(id, async (email) => {
+      tried.push(email.to);
+      if (tried.length === 1) {
+        // The other pass tries the second person and gets no answer.
+        await db
+          .update(campaignRecipients)
+          .set({ attempts: 1, sentAt: since })
+          .where(and(eq(campaignRecipients.campaignId, id), eq(campaignRecipients.status, "queued")));
+        return { id: "re_dbtest_first" };
+      }
+      throw new ResendDeliveryError({ kind: "paused", message: "quota" });
+    });
+    const [second] = await db
+      .select()
+      .from(campaignRecipients)
+      .where(and(eq(campaignRecipients.campaignId, id), eq(campaignRecipients.email, tried[1]!)));
+    expect(second).toMatchObject({ status: "queued", sentAt: since });
+  });
+
+  describe("somebody left queued on a campaign that is over", () => {
+    async function stranded(
+      label: string,
+      status: CampaignStatus,
+      over: Partial<typeof campaignRecipients.$inferInsert> = {},
+      closedAt = new Date(),
+    ) {
+      const { id, people } = await sending(label);
+      await db
+        .update(campaignRecipients)
+        .set({ attempts: 1, ...over })
+        .where(eq(campaignRecipients.campaignId, id));
+      await db.update(campaigns).set({ status, sentAt: closedAt, updatedAt: closedAt }).where(eq(campaigns.id, id));
+      const due = (await claimDueCampaigns(5, id)).map((c) => c.id);
+      return { id, due, row: (await recipients(id))[people[0]!.email], status: (await campaign(id))?.status };
+    }
+
+    it("is picked up again when it finished, and ended when it was stopped", async () => {
+      const finished = await stranded("rescued", "sent");
+      expect(finished).toMatchObject({ due: [finished.id], row: "queued", status: "sending" });
+      expect(await stranded("stopped", "failed")).toMatchObject({ due: [], row: "failed", status: "failed" });
+      expect(await stranded("stopped-unclear", "failed", { sentAt: new Date() })).toMatchObject({ row: "sent" });
+    });
+
+    it("never wakes an old newsletter, or one nobody had started on", async () => {
+      const old = new Date(Date.now() - 2 * 86_400_000);
+      expect(await stranded("old", "sent", {}, old)).toMatchObject({ due: [], status: "sent" });
+      expect(await stranded("untried", "sent", { attempts: 0 })).toMatchObject({ due: [], status: "sent" });
+    });
+  });
+
+  it("opens the campaign again when another pass closed it over the last person", async () => {
+    const { id, people } = await sending("last-one");
+    const result = await sendVia(id, async () => {
+      // A second pass finds nobody queued, because this one is claimed.
+      expect(await settleCampaign(ws.id, id)).toEqual({ completed: true });
+      throw new ResendDeliveryError({ kind: "paused", message: "quota" });
+    });
+    expect(result).toMatchObject({ putBack: 1, failed: 0 });
+    expect(await campaign(id)).toMatchObject({ status: "sending", sentAt: null });
+    const inbox: OutboundCampaignEmail[] = [];
+    expect(await send(id, inbox)).toMatchObject({ delivered: 1 });
+    expect(inbox.map((m) => m.to)).toEqual([people[0]!.email]);
+  });
+
+  it("keeps the first unclear try's time through later tries", async () => {
+    const { id } = await sending("twice");
+    const timeout = failingAfter(0, "transient", []);
+    await sendVia(id, timeout.deliver);
+    const since = new Date(Date.now() - 5 * 3_600_000);
+    await db.update(campaignRecipients).set({ sentAt: since }).where(eq(campaignRecipients.campaignId, id));
+    await sendVia(id, timeout.deliver);
+    const [row] = await db.select().from(campaignRecipients).where(eq(campaignRecipients.campaignId, id));
+    expect(row).toMatchObject({ status: "queued", sentAt: since, attempts: 2 });
+  });
+
+  it("does not put anybody back on a campaign that was stopped while it asked", async () => {
+    const { id, people } = await sending("midflight");
+    const result = await sendVia(id, async () => {
+      await abortCampaignSend(ws.id, id);
+      throw new ResendDeliveryError({ kind: "paused", message: "quota" });
+    });
+    expect(result).toMatchObject({ putBack: 0, failed: 1 });
+    const [row] = await db.select().from(campaignRecipients).where(eq(campaignRecipients.campaignId, id));
+    expect(row).toMatchObject({
+      email: people[0]!.email,
+      status: "failed",
+      error: expect.stringContaining("the sender stopped this campaign"),
     });
   });
 

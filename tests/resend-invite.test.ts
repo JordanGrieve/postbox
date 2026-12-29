@@ -71,12 +71,12 @@ const operator = {
   clerkUserId: "user_op",
   createdAt: new Date("2026-07-08T00:00:00Z"),
 } satisfies Admin;
-const workspace = { id: 27, name: "Amoria" } satisfies Partial<Workspace> as Workspace;
+const workspace = { id: 27, name: "Willow" } satisfies Partial<Workspace> as Workspace;
 const pending = {
   id: 41,
   workspaceId: 27,
   clerkUserId: "INVITE_abc",
-  email: "owner@amoria.example",
+  email: "owner@willow.example",
   role: "owner",
   inviteExpiresAt: new Date(Date.now() - 60_000),
   // Sent before links carried a secret: migration 0035 marked it expired.
@@ -93,7 +93,7 @@ const tenantInvite = {
   id: 77,
   workspaceId: 9,
   clerkUserId: "INVITE_tenant",
-  email: "owner@amoria.example",
+  email: "owner@willow.example",
   role: "member",
   inviteExpiresAt: new Date(Date.now() + 3_600_000),
   inviteTokenHash: "d".repeat(64),
@@ -149,7 +149,7 @@ describe("Resend invite", () => {
   it("emails the NEW link's secret, as the client's invite", async () => {
     await landing(resendInviteAction(form({ workspaceId: "27" })));
     expect(h.invite).toHaveBeenCalledWith(
-      expect.objectContaining({ to: "owner@amoria.example", kind: "client", secret: SECRET }),
+      expect.objectContaining({ to: "owner@willow.example", kind: "client", secret: SECRET }),
     );
   });
 
@@ -160,7 +160,7 @@ describe("Resend invite", () => {
 
   it("asks whether anyone ELSE holds the address, leaving this row out", async () => {
     await landing(resendInviteAction(form({ workspaceId: "27" })));
-    expect(h.agentByEmail).toHaveBeenCalledWith("owner@amoria.example", { agentId: 41 });
+    expect(h.agentByEmail).toHaveBeenCalledWith("owner@willow.example", { agentId: 41 });
   });
 
   it("refuses to renew an address a signed-in member elsewhere has been given since", async () => {

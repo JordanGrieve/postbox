@@ -143,13 +143,13 @@ function show() {
   render(
     <Composer
       initialCampaigns={[campaign]}
-      workspaceName="AMORIA"
-      legalName="AMORIA Ltd"
-      postalAddress="12 High Street, Edinburgh, EH13 9LN"
+      workspaceName="WILLOW"
+      legalName="WILLOW Ltd"
+      postalAddress="12 Mill Lane, Stroud, GL5 1AB"
       brandAccentHex={null}
       brandSignOff={null}
       appUrl="https://postbox.help"
-      viewerEmail="amoria.lounge@gmail.com"
+      viewerEmail="owner@willow.example"
       recipientsPerSweep={75}
       welcomeEnabled
     />,

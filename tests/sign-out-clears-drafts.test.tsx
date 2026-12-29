@@ -91,11 +91,13 @@ describe("signing out", () => {
         .filter((f) => /\.tsx?$/.test(f))
         .map((f) => join(dir, f)),
     );
-    const imports = (f: string) =>
-      [...readFileSync(f, "utf8").matchAll(/import\s*\{([^}]*)\}\s*from\s*"@clerk\/[^"]*"/g)]
-        .map((m) => m[1]!)
-        .join(",");
-    expect(files.filter((f) => /\b(useClerk|useAuth|SignOutButton|UserButton)\b/.test(imports(f)))).toEqual([
+    const signsOut = (source: string) =>
+      [...source.matchAll(/import\s*\{([^}]*)\}\s*from\s*["']@clerk\/[^"']*["']/g)].some((m) =>
+        /\b(useClerk|useAuth|SignOutButton|UserButton)\b/.test(m[1]!),
+      );
+    expect(signsOut(`import { SignOutButton } from "@clerk/nextjs";`)).toBe(true);
+    expect(signsOut(`import { SignOutButton } from '@clerk/nextjs';`)).toBe(true);
+    expect(files.filter((f) => signsOut(readFileSync(f, "utf8")))).toEqual([
       join("components", "AuditedSignOutButton.tsx"),
     ]);
   });

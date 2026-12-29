@@ -698,6 +698,7 @@
    redefined together in all six themes.
 */
 .nl-warn {
+  max-width: 46ch;
   margin: 0 0 var(--space-12);
   padding: var(--space-10) var(--space-12);
   border: 1px solid var(--warn-fg);

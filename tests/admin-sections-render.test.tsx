@@ -326,8 +326,8 @@ const requests = [
   {
     id: 8,
     clerkUserId: "user_b",
-    email: "hello@amoria.example",
-    businessName: "AMORIA",
+    email: "hello@willow.example",
+    businessName: "WILLOW",
     message: null,
     status: "pending",
     createdAt: ago(2),
@@ -575,7 +575,7 @@ describe("the Requests pane", () => {
     const html = renderToStaticMarkup(<RequestsSection requests={requests} />);
     expect(html.match(/>Approve</g)).toHaveLength(2);
     expect(html).toContain('aria-label="Decline the request from owner@opendoorbakery.co.uk"');
-    expect(html).toContain('aria-label="Workspace name for hello@amoria.example"');
+    expect(html).toContain('aria-label="Workspace name for hello@willow.example"');
     expect(html).toContain("We get about ten emails a day");
   });
 });

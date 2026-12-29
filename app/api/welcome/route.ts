@@ -8,7 +8,13 @@ import {
   upsertWelcomeEmail,
   type WelcomeConfig,
 } from "@/lib/welcome-store";
-import { isTemplateKey, parseProducts, safeImageUrl, WELCOME_BODY_MAX } from "@/lib/newsletter";
+import {
+  HERO_ALT_REQUIRED,
+  isTemplateKey,
+  parseProducts,
+  safeImageUrl,
+  WELCOME_BODY_MAX,
+} from "@/lib/newsletter";
 import { recordOperatorAction } from "@/lib/operator-actions";
 
 /**
@@ -153,6 +159,13 @@ export async function PATCH(req: Request) {
   if (body.heroImageAlt !== undefined && next.heroImageUrl) {
     const alt = typeof body.heroImageAlt === "string" ? body.heroImageAlt.trim() : "";
     next.heroImageAlt = alt.slice(0, HERO_ALT_MAX) || null;
+  }
+
+  // As the newsletter does. Only when this request is about the picture: an
+  // email saved before this rule can still be switched off.
+  const aboutPicture = body.heroImageUrl !== undefined || body.heroImageAlt !== undefined;
+  if (aboutPicture && next.heroImageUrl && !next.heroImageAlt) {
+    return json({ error: HERO_ALT_REQUIRED }, { status: 400 });
   }
 
   if (body.products !== undefined) {

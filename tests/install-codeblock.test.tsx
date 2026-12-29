@@ -106,9 +106,9 @@ function show(requireSignupConfirmation = false) {
   render(
     <InstallView
       apiKey="cli_testkey"
-      inboundEmail="amoria-f48ea9@postbox.help"
-      replyFrom={'"AMORIA" <replies@postbox.help>'}
-      workspaceName="AMORIA"
+      inboundEmail="willow-a1b2c3@postbox.help"
+      replyFrom={'"WILLOW" <replies@postbox.help>'}
+      workspaceName="WILLOW"
       appUrl="https://postbox.help"
       subscribeEndpoint="https://postbox.help/api/subscribe/cli_testkey"
       hostedSignupUrl="https://postbox.help/s/cli_testkey"

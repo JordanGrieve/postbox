@@ -1,7 +1,7 @@
 import { CORS_HEADERS, json, isValidEmail, clientIp } from "@/lib/http";
 import { rateLimitDurable } from "@/lib/rate-limit-store";
 import { isContactHoneypotTripped } from "@/lib/subscribe";
-import { readContactSubmission } from "@/lib/submission-fields";
+import { messageWithExtras, readContactSubmission } from "@/lib/submission-fields";
 import { recordIngestionFailure, recordInvalidKey } from "@/lib/ingestion-log";
 import { previewText } from "@/lib/tickets";
 import { upsertContact, createTicket } from "@/lib/data";
@@ -162,6 +162,11 @@ export async function POST(
 
   await upsertContact(workspace.id, name, email);
 
+  // What the client reads, in the inbox and in the notification: the message,
+  // then anything else their form asked. The subject and the checks above use
+  // the message alone.
+  const body = messageWithExtras(message, raw.extras);
+
   const ticket = await createTicket({
     workspaceId: workspace.id,
     // Null when the workspace-wide key was used, which is every form installed
@@ -171,10 +176,10 @@ export async function POST(
     customerName: name,
     customerEmail: email,
     subject: subject || previewText(message, 60),
-    body: message,
+    body,
   });
 
-  await notifyWorkspace({ workspace, ticket, kind: "new", body: message });
+  await notifyWorkspace({ workspace, ticket, kind: "new", body });
   // Acknowledge the customer. Best-effort and self-guarding — see
   // lib/auto-reply.ts; a suppressed or failed auto-reply never fails the
   // submission.

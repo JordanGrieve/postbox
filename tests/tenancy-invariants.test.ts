@@ -867,9 +867,9 @@ describe("campaign_recipients writes join up to campaigns in the same statement"
   });
 
   it("the per-recipient claim re-checks suppression as it claims", () => {
-    // The one statement that marks a row 'sent'. If the NOT EXISTS goes, an
-    // address suppressed mid-send still gets mailed.
-    const claim = rawSqlStatements(src).find((s) => /SET status = 'sent'/.test(s));
+    // The one statement a send follows. If the NOT EXISTS goes, an address
+    // suppressed mid-send still gets mailed.
+    const claim = rawSqlStatements(src).find((s) => /attempts = cr\.attempts \+ 1/.test(s));
     expect(claim).toBeTruthy();
     expect(claim!).toMatch(
       /NOT EXISTS[\s\S]*?FROM suppressions sup[\s\S]*?sup\.workspace_id = c\.workspace_id/,
@@ -1172,7 +1172,7 @@ const BUILDER_EXEMPT: Exemption[] = [
   },
   {
     file: "lib/campaign-send.ts",
-    match: /providerMessageId: res\.id \?\? null/,
+    match: /providerMessageId: accepted\.id \?\? null/,
     why:
       "Stamps the provider's id on the recipient row just sent to. Keyed by " +
       "campaign_recipients.id taken from the claim statement above, which is " +

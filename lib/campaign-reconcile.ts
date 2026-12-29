@@ -125,8 +125,8 @@ export function describeUnconfirmed(group: UnconfirmedGroup): string {
   return (
     `${group.count} ${people} in "${group.campaignName}" were claimed for ` +
     `sending but no provider message id was ever recorded, so there is no ` +
-    `evidence they were delivered. This is the known cost of claiming before ` +
-    `sending: a crash loses one email rather than duplicating it to everyone. ` +
+    `evidence they were delivered. Either the send was cut off after the claim, ` +
+    `or the provider never gave a clear answer. ` +
     `They are NOT re-sent automatically, because the provider may have ` +
     `accepted them and a duplicate costs more than a miss. If these matter, ` +
     `check the provider's own logs around ${group.oldestSentAt.toISOString()}.`

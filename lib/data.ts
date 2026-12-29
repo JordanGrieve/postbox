@@ -5,8 +5,17 @@ import {
   tickets,
   ticketMessages,
   contacts,
+  contactNotes,
+  subscribers,
+  suppressions,
+  campaigns,
+  welcomeEmails,
+  autoReplies,
   agents,
   type Workspace,
+  type Campaign,
+  type WelcomeEmail,
+  type AutoReply,
   type Ticket,
   type TicketMessage,
   type Agent,
@@ -15,6 +24,7 @@ import {
   type DeliveryStatus,
   type MessageDirection,
 } from "@/db/schema";
+import type { ExportSubscriber, ExportSuppression } from "./subscriber-export";
 import { generateReplyToken } from "./tokens";
 import { isInviteExpired, isPlaceholderClerkId as isPlaceholder } from "./invite-expiry";
 
@@ -581,11 +591,54 @@ export type WorkspaceExport = {
     email: string;
     firstSeen: Date | null;
   }[];
+  notes: {
+    contactEmail: string;
+    author: string;
+    body: string;
+    createdAt: Date;
+  }[];
+  subscribers: ExportSubscriber[];
+  /** Addresses that must not be mailed, including ones with no subscriber row. */
+  blockedAddresses: (ExportSuppression & { createdAt: Date })[];
+  newsletters: Pick<
+    Campaign,
+    | "id"
+    | "name"
+    | "subject"
+    | "preheader"
+    | "body"
+    | "templateKey"
+    | "heroImageUrl"
+    | "heroImageAlt"
+    | "products"
+    | "status"
+    | "recipientCount"
+    | "createdAt"
+    | "sentAt"
+  >[];
+  /** Null when they never changed ours. */
+  welcomeEmail: Pick<
+    WelcomeEmail,
+    | "enabled"
+    | "subject"
+    | "body"
+    | "templateKey"
+    | "heroImageUrl"
+    | "heroImageAlt"
+    | "products"
+  > | null;
+  /** Null when they never set one up. */
+  autoReply: Omit<AutoReply, "id" | "workspaceId" | "updatedAt"> | null;
 };
 
 /**
  * Everything a workspace holds about its customers, for the data-portability
  * right the privacy policy promises.
+ *
+ * Settings offers this file to somebody about to close their workspace, and
+ * closing deletes notes, subscribers and newsletters too. Until 28 Dec 2026
+ * none of those were in it. A new table a client's own words or customers go
+ * into belongs here; what the file holds is listed in /privacy and /terms.
  *
  * Deliberately omits credentials and internal security material — the API key
  * and per-ticket reply tokens are not the customer's personal data, and an
@@ -599,7 +652,17 @@ export async function exportWorkspaceData(
   const workspace = await getWorkspaceById(workspaceId);
   if (!workspace) return null;
 
-  const [ticketRows, messageRows, contactRows] = await Promise.all([
+  const [
+    ticketRows,
+    messageRows,
+    contactRows,
+    noteRows,
+    subscriberRows,
+    blockedRows,
+    newsletterRows,
+    [welcomeRow],
+    [autoReplyRow],
+  ] = await Promise.all([
     db
       .select({
         id: tickets.id,
@@ -640,6 +703,91 @@ export async function exportWorkspaceData(
       .from(contacts)
       .where(eq(contacts.workspaceId, workspaceId))
       .orderBy(asc(contacts.id)),
+
+    db
+      .select({
+        contactEmail: contactNotes.contactEmail,
+        author: contactNotes.authorLabel,
+        body: contactNotes.body,
+        createdAt: contactNotes.createdAt,
+      })
+      .from(contactNotes)
+      .where(eq(contactNotes.workspaceId, workspaceId))
+      .orderBy(asc(contactNotes.id)),
+
+    db
+      .select({
+        email: subscribers.email,
+        name: subscribers.name,
+        status: subscribers.status,
+        consentMethod: subscribers.consentMethod,
+        consentAt: subscribers.consentAt,
+        consentSource: subscribers.consentSource,
+        source: subscribers.source,
+        subscribedAt: subscribers.subscribedAt,
+        unsubscribedAt: subscribers.unsubscribedAt,
+      })
+      .from(subscribers)
+      .where(eq(subscribers.workspaceId, workspaceId))
+      .orderBy(asc(subscribers.id)),
+
+    db
+      .select({
+        email: suppressions.email,
+        reason: suppressions.reason,
+        createdAt: suppressions.createdAt,
+      })
+      .from(suppressions)
+      .where(eq(suppressions.workspaceId, workspaceId))
+      .orderBy(asc(suppressions.id)),
+
+    db
+      .select({
+        id: campaigns.id,
+        name: campaigns.name,
+        subject: campaigns.subject,
+        preheader: campaigns.preheader,
+        body: campaigns.body,
+        templateKey: campaigns.templateKey,
+        heroImageUrl: campaigns.heroImageUrl,
+        heroImageAlt: campaigns.heroImageAlt,
+        products: campaigns.products,
+        status: campaigns.status,
+        recipientCount: campaigns.recipientCount,
+        createdAt: campaigns.createdAt,
+        sentAt: campaigns.sentAt,
+      })
+      .from(campaigns)
+      .where(eq(campaigns.workspaceId, workspaceId))
+      .orderBy(asc(campaigns.id)),
+
+    db
+      .select({
+        enabled: welcomeEmails.enabled,
+        subject: welcomeEmails.subject,
+        body: welcomeEmails.body,
+        templateKey: welcomeEmails.templateKey,
+        heroImageUrl: welcomeEmails.heroImageUrl,
+        heroImageAlt: welcomeEmails.heroImageAlt,
+        products: welcomeEmails.products,
+      })
+      .from(welcomeEmails)
+      .where(eq(welcomeEmails.workspaceId, workspaceId)),
+
+    db
+      .select({
+        enabled: autoReplies.enabled,
+        subject: autoReplies.subject,
+        body: autoReplies.body,
+        outOfHoursBody: autoReplies.outOfHoursBody,
+        delay: autoReplies.delay,
+        scheduleMode: autoReplies.scheduleMode,
+        businessHours: autoReplies.businessHours,
+        timezone: autoReplies.timezone,
+        skipIfTeammateReplied: autoReplies.skipIfTeammateReplied,
+      })
+      .from(autoReplies)
+      .where(eq(autoReplies.workspaceId, workspaceId)),
   ]);
 
   return {
@@ -652,6 +800,12 @@ export async function exportWorkspaceData(
     tickets: ticketRows,
     messages: messageRows,
     contacts: contactRows,
+    notes: noteRows,
+    subscribers: subscriberRows,
+    blockedAddresses: blockedRows,
+    newsletters: newsletterRows,
+    welcomeEmail: welcomeRow ?? null,
+    autoReply: autoReplyRow ?? null,
   };
 }
 

@@ -164,8 +164,8 @@ export default function InstallLoading() {
           <div className="sti-gap--lg" />
           <Words className="sti-label">Your data</Words>
           <Words className="sti-help sti-help--tight">
-            Download every conversation, message and contact in this workspace as one file. It contains your customers’
-            personal data, so keep it somewhere safe.
+            Download every message, contact, note, subscriber and newsletter in this workspace as one file. It contains
+            your customers’ personal data, so keep it somewhere safe.
           </Words>
           <span className="stg-button stg-button--secondary pbk-fill">Download my data</span>
         </section>

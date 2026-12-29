@@ -163,7 +163,7 @@ describe("unwrapHardWrappedText", () => {
   });
 
   it("leaves short-line messages, lists and unwrapped mail alone", () => {
-    const address = "Amoria\n18 Avonbank\nHamilton\nML3 7PD";
+    const address = "Willow\n12 Mill Lane\nStroud\nGL5 1AB";
     expect(unwrapHardWrappedText(address)).toBe(address);
     const list = [
       "These are the dishes we would like for the table on Saturday evening:",

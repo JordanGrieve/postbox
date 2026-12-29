@@ -74,9 +74,9 @@ describe("contact form response pages", () => {
 */
 describe("the way back to the business's site", () => {
   it("is the origin of the page the form was posted from", () => {
-    expect(formReturnUrl("https://www.amoria.co.uk/contact?x=1")).toEqual({
-      href: "https://www.amoria.co.uk/",
-      label: "amoria.co.uk",
+    expect(formReturnUrl("https://www.willow.example/contact?x=1")).toEqual({
+      href: "https://www.willow.example/",
+      label: "willow.example",
     });
     expect(formReturnUrl("http://localhost:3000/")).toEqual({
       href: "http://localhost:3000/",
@@ -93,20 +93,20 @@ describe("the way back to the business's site", () => {
   });
 
   it("is offered on both pages when known, and absent when not", () => {
-    const back = { href: "https://amoria.co.uk/", label: "amoria.co.uk" };
-    for (const html of [formSuccessPage("Amoria", back), formErrorPage("Please add your email.", back)]) {
-      expect(html).toContain('<a class="back" href="https://amoria.co.uk/">Back to amoria.co.uk</a>');
+    const back = { href: "https://willow.example/", label: "willow.example" };
+    for (const html of [formSuccessPage("Willow", back), formErrorPage("Please add your email.", back)]) {
+      expect(html).toContain('<a class="back" href="https://willow.example/">Back to willow.example</a>');
     }
-    expect(formSuccessPage("Amoria")).not.toContain('class="back"');
+    expect(formSuccessPage("Willow")).not.toContain('class="back"');
   });
 
   it("escapes the label and the address", () => {
-    const html = formSuccessPage("Amoria", { href: 'https://x.test/"><b>', label: "<b>x</b>" });
+    const html = formSuccessPage("Willow", { href: 'https://x.test/"><b>', label: "<b>x</b>" });
     expect(html).not.toContain("<b>");
   });
 
   it("is a 44px target in the named ink", () => {
-    expect(formSuccessPage("Amoria")).toMatch(/\.back\{[^}]*min-height:2\.75rem/);
+    expect(formSuccessPage("Willow")).toMatch(/\.back\{[^}]*min-height:2\.75rem/);
   });
 
   it("is passed through by the contact route", () => {

@@ -1,7 +1,16 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { contactNotes, subscribers, suppressions, tickets, type Ticket, type Workspace } from "@/db/schema";
+import {
+  autoReplies,
+  campaigns,
+  contactNotes,
+  subscribers,
+  suppressions,
+  tickets,
+  type Ticket,
+  type Workspace,
+} from "@/db/schema";
 import type { Viewer } from "@/lib/viewer";
 import {
   createTicket,
@@ -12,6 +21,7 @@ import {
   upsertContact,
 } from "@/lib/data";
 import { searchWorkspace } from "@/lib/search";
+import { DEFAULT_WELCOME, upsertWelcomeEmail } from "@/lib/welcome-store";
 import { listMailPage, mailCounts, listContactNotes } from "@/app/(dashboard)/queries";
 import { getSubscriberDetail, listSubscriberPage } from "@/app/(dashboard)/subscribers/queries";
 import { testEmail, throwawayWorkspace, type ThrowawayWorkspace } from "./throwaway-workspace";
@@ -176,5 +186,76 @@ describe("another client's subscriber", () => {
     expect((await getSubscriberDetail(theirs.id, b!.id))?.suppression).toMatchObject({
       reason: "complaint",
     });
+  });
+});
+
+describe("the file a client downloads", () => {
+  let closing: ThrowawayWorkspace;
+  let neighbour: ThrowawayWorkspace;
+
+  beforeAll(async () => {
+    closing = await throwawayWorkspace("export-mine");
+    neighbour = await throwawayWorkspace("export-other");
+  });
+  afterAll(async () => {
+    await closing?.remove();
+    await neighbour?.remove();
+  });
+
+  it("exports their own notes, subscribers and newsletters, and nobody else's", async () => {
+    // Settings offers this file to somebody about to close their workspace,
+    // which deletes all of these. Until 28 Dec 2026 none of them were in it.
+    // The neighbour's go in first: the welcome email and automatic reply are read
+    // as one row, and without the workspace filter that row has to be theirs.
+    for (const [ws, whose] of [[neighbour, "theirs"], [closing, "mine"]] as const) {
+      await db.insert(contactNotes).values({
+        workspaceId: ws.id,
+        contactEmail: customer,
+        authorLabel: whose,
+        body: `${whose} note`,
+      });
+      await db.insert(subscribers).values({
+        workspaceId: ws.id,
+        email: `${whose}.${customer}`,
+        name: "Ann",
+        status: "subscribed",
+        consentMethod: "manual",
+        consentAt: new Date("2026-03-01"),
+        consentSource: whose,
+      });
+      await db
+        .insert(suppressions)
+        .values({ workspaceId: ws.id, email: `blocked.${whose}.${customer}`, reason: "complaint" });
+      await db.insert(campaigns).values({
+        workspaceId: ws.id,
+        name: `${whose} newsletter`,
+        subject: `${whose} subject`,
+        body: `${whose} words`,
+        templateKey: "postcard",
+      });
+      await upsertWelcomeEmail(ws.id, { ...DEFAULT_WELCOME, subject: `${whose} welcome` });
+      await db
+        .insert(autoReplies)
+        .values({ workspaceId: ws.id, subject: `${whose} reply`, body: `${whose} thanks` });
+    }
+
+    const data = await exportWorkspaceData(closing.id);
+    expect(data?.notes).toMatchObject([{ contactEmail: customer, author: "mine", body: "mine note" }]);
+    expect(data?.subscribers).toMatchObject([
+      { email: `mine.${customer}`, status: "subscribed", consentMethod: "manual", consentSource: "mine" },
+    ]);
+    expect(data?.blockedAddresses).toMatchObject([
+      { email: `blocked.mine.${customer}`, reason: "complaint" },
+    ]);
+    expect(data?.newsletters).toMatchObject([
+      { name: "mine newsletter", subject: "mine subject", body: "mine words", status: "draft" },
+    ]);
+    expect(data?.welcomeEmail).toMatchObject({ subject: "mine welcome" });
+    expect(data?.autoReply).toMatchObject({ subject: "mine reply", body: "mine thanks" });
+
+    const file = JSON.stringify(data);
+    expect(file).not.toContain("theirs");
+    // Keys and reply tokens are not anybody's data, and this file is emailed about.
+    expect(file).not.toMatch(/token|apiKey|"ip"/i);
   });
 });

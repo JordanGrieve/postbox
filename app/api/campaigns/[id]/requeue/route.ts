@@ -81,7 +81,7 @@ export async function POST(
     return json(
       {
         error:
-          "These recipients can’t be put back. Re-queueing is only possible when a campaign reached nobody at all — if any message got through, retrying could send somebody a duplicate. Build a new campaign for the people who missed out.",
+          "These recipients can’t be put back. Re-queueing is only possible when a campaign reached nobody at all — if any message got through, retrying could send somebody a duplicate.",
       },
       { status: 409 },
     );

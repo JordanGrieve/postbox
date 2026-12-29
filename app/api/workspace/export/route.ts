@@ -24,7 +24,7 @@ export async function GET() {
     return json({ error: "Select a client workspace first." }, { status: 400 });
   }
 
-  // An export reads every ticket, message and contact the workspace owns.
+  // An export reads everything the workspace holds (exportWorkspaceData).
   // Cheap at pilot size, but it is the heaviest query in the app, so it gets
   // a lower ceiling than the reply endpoint.
   const limit = await rateLimitDurable(`export:${workspace.id}`, { max: 5 });
@@ -41,8 +41,8 @@ export async function GET() {
     ── WHY THIS ENDPOINT NEEDS ITS OWN RECORD ──
     Everything else an operator can see, they see one screen at a time, and
     impersonation_reads names the conversations they opened. This hands over
-    the whole workspace in a single request — every ticket, every message,
-    every contact — and until now it left no trace beyond "somebody was in
+    the whole workspace in a single request — every message, contact, note
+    and subscriber — and until now it left no trace beyond "somebody was in
     your workspace". A client reading their access log would see a visit with
     no conversations opened, which is true and gives entirely the wrong
     impression of what happened.

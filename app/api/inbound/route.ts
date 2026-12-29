@@ -106,11 +106,33 @@ export async function POST(req: Request) {
   // Resend's email.received event carries METADATA ONLY — no body, no headers.
   // When the body is missing, fetch the full email from the Received Emails
   // API and merge it in (adds text/html and the headers record).
+  let unread = false;
+  let mayStillCome = false;
   if (!extractBody(data)) {
     const emailId = asString(data.email_id);
     if (emailId) {
       const full = await fetchReceivedEmail(emailId);
-      if (full) {
+      /*
+        ── NOTHING IS FILED WITHOUT ITS WORDS (28 Dec 2026) ──
+        Until then a moment's trouble at Resend filed the enquiry as "(empty
+        message)" and answered 201, so Resend never sent it again and the
+        customer's words were gone from the inbox for good. Refused before
+        anything is written, Resend delivers it again (its retries run from
+        seconds to hours), and it arrives late but whole.
+
+        Not for ever: once Resend's retries run out nothing would be left to
+        say that anybody wrote. So one that has waited long enough is filed
+        without its words.
+      */
+      if (full === "unavailable" && !waitedLongEnough(payload, data)) {
+        return json(
+          { error: "Could not read the email yet. Try again shortly." },
+          { status: 503, headers: { "Retry-After": "60" } },
+        );
+      }
+      unread = full === null || full === "unavailable";
+      mayStillCome = full === "unavailable";
+      if (full && full !== "unavailable") {
         const nonNull = Object.fromEntries(
           Object.entries(full).filter(([, v]) => v != null),
         );
@@ -242,8 +264,9 @@ export async function POST(req: Request) {
       // read Auto-Submitted / Precedence / List-* and refuse to answer bulk or
       // automated mail — see lib/auto-reply.ts. Only NEW tickets get one:
       // replies into an existing thread never do, which is what stops two
-      // autoresponders from talking to each other.
-      await maybeSendAutoReply({ workspace, ticket, inboundPayload: data });
+      // autoresponders from talking to each other. An email we never read has
+      // no headers to check, so it is not answered either.
+      if (!unread) await maybeSendAutoReply({ workspace, ticket, inboundPayload: data });
       created.push(ticket.id);
       firstSource ??= source;
     }
@@ -293,6 +316,16 @@ export async function POST(req: Request) {
       referenced.length,
     );
     return json({ ok: true, ignored: true, reason: "unrouted-reply" });
+  }
+
+  // Unread, it may be a reply whose thread only its headers name. Nothing has
+  // been filed, so saying yes would lose it: let Resend's last tries run.
+  if (mayStillCome) {
+    console.warn("[inbound] an unread email matched no address; asked for it again");
+    return json(
+      { error: "Could not read the email yet. Try again later." },
+      { status: 503, headers: { "Retry-After": "3600" } },
+    );
   }
 
   // Nothing matched — acknowledge so Resend doesn't retry endlessly.
@@ -361,30 +394,65 @@ async function inboundLimited(
 // and two copies of a signature verifier is how one of them quietly weakens.
 
 /**
+ * True once an email has been refused for so long that Resend may not offer it
+ * again. Its last tries come about 2.5, 7.5, 17.5 and 27.5 hours after the
+ * first, so six hours files it at 7.5, with two more behind that one.
+ *
+ * With no readable time on it, false: the retries are there to be used.
+ */
+function waitedLongEnough(
+  payload: Record<string, unknown>,
+  data: Record<string, unknown>,
+): boolean {
+  const announced = Date.parse(asString(payload.created_at) || asString(data.created_at));
+  return Date.now() - announced > WAIT_FOR_WORDS_MS;
+}
+
+const WAIT_FOR_WORDS_MS = 6 * 60 * 60_000;
+
+/**
  * Fetch the full received email (text/html body + headers) from Resend —
- * the webhook event itself only carries metadata. Best-effort: returns null
- * on any failure so the ticket is still created (with an empty-body marker).
+ * the webhook event itself only carries metadata.
+ *
+ * "unavailable" means asking again later could work: no answer, a rate limit,
+ * a server error, or a key Resend refuses, which somebody will put right.
+ *
+ * Null means it never will (no key on this machine, or Resend has no such
+ * email), so the ticket is still created, with an empty-body marker: a
+ * customer wrote, and that is worth knowing even without the words.
  */
 async function fetchReceivedEmail(
   emailId: string,
-): Promise<Record<string, unknown> | null> {
+): Promise<Record<string, unknown> | "unavailable" | null> {
   const key = process.env.RESEND_API_KEY;
   if (!key || key === "re_placeholder") return null;
   try {
     const res = await fetch(
       `https://api.resend.com/emails/receiving/${encodeURIComponent(emailId)}`,
-      { headers: { Authorization: `Bearer ${key}` } },
+      {
+        headers: { Authorization: `Bearer ${key}` },
+        signal: AbortSignal.timeout(RECEIVED_EMAIL_TIMEOUT_MS),
+      },
     );
     if (!res.ok) {
       console.error("[inbound] fetch received email failed:", res.status);
+      if (RETRY_LATER.has(res.status) || res.status >= 500) return "unavailable";
+      // Resend answers 400, not 401, to a wrong key when asked for an email.
+      if (res.status === 400 && /api key/i.test(await res.text())) return "unavailable";
       return null;
     }
     return (await res.json()) as Record<string, unknown>;
   } catch (err) {
     console.error("[inbound] fetch received email error:", err);
-    return null;
+    return "unavailable";
   }
 }
+
+/** Shorter than the time Resend waits for this webhook to answer. */
+const RECEIVED_EMAIL_TIMEOUT_MS = 8_000;
+
+/** Statuses under 500 that are about us or the moment, not about the email. */
+const RETRY_LATER = new Set([401, 403, 408, 429]);
 
 // ── parsing helpers ──────────────────────────────────────────────
 

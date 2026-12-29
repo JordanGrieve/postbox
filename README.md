@@ -124,7 +124,8 @@ npm run dev
 
 Open http://localhost:3000. Sign-up is invite-only, so a new account sees a
 no-access page. To sign in to the seeded workspace, take your user ID from the
-Clerk dashboard and run:
+Clerk dashboard and run the command below. It deletes the seeded workspace and
+makes it again, so anything you added to it is lost:
 
 ```bash
 SEED_CLAIM_CLERK_USER_ID=user_xxx npm run db:seed-dev
@@ -149,7 +150,7 @@ that feature off with a clear error rather than running unprotected.
 | `INBOUND_EMAIL_DOMAIN` | For inbound email | Domain with Resend's inbound MX, used for per-ticket reply addresses |
 | `INBOUND_WEBHOOK_SECRET`, `RESEND_WEBHOOK_SIGNING_SECRET`, `RESEND_DELIVERY_WEBHOOK_SIGNING_SECRET` | For inbound email and delivery status | Verify Resend's two webhooks |
 | `CLERK_WEBHOOK_SIGNING_SECRET` | In production | Verifies Clerk's user webhook |
-| `SUBSCRIBE_TOKEN_SECRET` | For confirmed (double opt-in) signups | Signs confirmation links. Falls back to `INBOUND_WEBHOOK_SECRET`. The default single opt-in doesn't use it |
+| `SUBSCRIBE_TOKEN_SECRET` | For confirmed (double opt-in) signups and the welcome email | Signs confirmation links and the welcome email's unsubscribe link. At least 16 characters. Falls back to `INBOUND_WEBHOOK_SECRET`, if that is as long and not the example value. With neither, confirmed signups are refused with a 503 and no welcome email is sent |
 | `CAMPAIGN_DELIVERY_MODE`, `CAMPAIGN_FROM_ADDRESS` | For newsletters | Campaigns only send when the mode is exactly `resend` and a sender is set |
 | `CRON_SECRET` | For the scheduled jobs | Shared with GitHub Actions, which calls the sweep routes |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_STARTER`, `STRIPE_PRICE_GROWTH`, `STRIPE_PRICE_BUSINESS` | No | Billing. Unset, the billing page says payments aren't set up |

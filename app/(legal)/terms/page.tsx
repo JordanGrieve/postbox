@@ -17,7 +17,7 @@ export default function TermsPage() {
         Terms of Service
       </h1>
       <p style={{ color: "var(--muted)", marginTop: 0 }}>
-        Last updated: 28 November 2026
+        Last updated: 28 December 2026
       </p>
 
       <h2 style={h2}>1. The service</h2>
@@ -72,8 +72,8 @@ export default function TermsPage() {
         is no way to delete an individual subscriber, contact or ticket from the
         dashboard; removing one person is a manual operation we carry out on
         request. And the self-service exports cover tickets, messages, support
-        contacts and subscribers &mdash; not lists or campaigns. Ask us and we
-        will produce those.
+        contacts, notes, subscribers and newsletters &mdash; not the log of who
+        each campaign was sent to. Ask us and we will produce that.
       </p>
       <p>
         In data-protection terms: <strong>you are the controller</strong>{" "}

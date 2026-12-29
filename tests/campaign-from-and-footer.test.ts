@@ -6,8 +6,8 @@ import { campaignFromHeader, renderCampaign, NO_BRAND } from "../lib/newsletter"
  * it is from, and who it says sent it.
  *
  * ── BOTH WERE WRONG IN THE FIRST REAL CAMPAIGN ──
- * AMORIA's first send, 14 Sep 2026, arrived in Gmail from "newsletter" and
- * carried the footer "AMORIA, 12 High Street,, Edinburgh,, EH13 9LN".
+ * WILLOW's first send, 14 Sep 2026, arrived in Gmail from "newsletter" and
+ * carried the footer "WILLOW, 12 Mill Lane,, Stroud,, GL5 1AB".
  *
  *   • The From was `CAMPAIGN_FROM_ADDRESS` passed to the deliverer verbatim —
  *     one address for the entire platform, so every client's newsletter
@@ -25,9 +25,9 @@ import { campaignFromHeader, renderCampaign, NO_BRAND } from "../lib/newsletter"
  */
 
 const SENDER = {
-  workspaceName: "AMORIA",
-  legalName: "AMORIA Ltd",
-  postalAddress: "12 High Street,\nEdinburgh,\nEH13 9LN",
+  workspaceName: "WILLOW",
+  legalName: "WILLOW Ltd",
+  postalAddress: "12 Mill Lane,\nStroud,\nGL5 1AB",
 };
 
 function footerOf(sender: typeof SENDER): string {
@@ -50,17 +50,17 @@ function footerOf(sender: typeof SENDER): string {
 
 describe("the address a client typed comes out as an address", () => {
   it("does not double the commas the client ended their lines with", () => {
-    // Exactly what AMORIA typed, and exactly what went out.
-    expect(footerOf(SENDER)).toContain("AMORIA Ltd, 12 High Street, Edinburgh, EH13 9LN");
+    // Exactly what WILLOW typed, and exactly what went out.
+    expect(footerOf(SENDER)).toContain("WILLOW Ltd, 12 Mill Lane, Stroud, GL5 1AB");
     expect(footerOf(SENDER)).not.toContain(",,");
   });
 
   it("still joins lines that carry no punctuation at all", () => {
     const out = footerOf({
       ...SENDER,
-      postalAddress: "12 High Street\nEdinburgh\nEH13 9LN",
+      postalAddress: "12 Mill Lane\nStroud\nGL5 1AB",
     });
-    expect(out).toContain("12 High Street, Edinburgh, EH13 9LN");
+    expect(out).toContain("12 Mill Lane, Stroud, GL5 1AB");
   });
 
   it("leaves punctuation INSIDE a line alone", () => {
@@ -72,13 +72,13 @@ describe("the address a client typed comes out as an address", () => {
      */
     const out = footerOf({
       ...SENDER,
-      postalAddress: "Unit 4, The Mill,\nEdinburgh",
+      postalAddress: "Unit 4, The Mill,\nStroud",
     });
-    expect(out).toContain("Unit 4, The Mill, Edinburgh");
+    expect(out).toContain("Unit 4, The Mill, Stroud");
   });
 
   it("does not leave a stray separator when a line is only punctuation", () => {
-    const out = footerOf({ ...SENDER, postalAddress: "12 High Street\n,\nEdinburgh" });
+    const out = footerOf({ ...SENDER, postalAddress: "12 Mill Lane\n,\nStroud" });
     expect(out).not.toContain(", ,");
   });
 });
@@ -87,7 +87,7 @@ describe("the From line carries the client, not the platform", () => {
   const ADDRESS = "newsletter@news.postbox.help";
 
   it("puts the workspace name in front of the shared address", () => {
-    expect(campaignFromHeader("AMORIA", ADDRESS)).toBe(`AMORIA <${ADDRESS}>`);
+    expect(campaignFromHeader("WILLOW", ADDRESS)).toBe(`WILLOW <${ADDRESS}>`);
   });
 
   it("does not change the address itself", () => {
@@ -96,7 +96,7 @@ describe("the From line carries the client, not the platform", () => {
      * ADDRESS, and it is verified with the provider. A display name is
      * cosmetic; changing the envelope would not be.
      */
-    for (const name of ["AMORIA", "Smith, Baker & Co", "", "  "]) {
+    for (const name of ["WILLOW", "Smith, Baker & Co", "", "  "]) {
       const header = campaignFromHeader(name, ADDRESS);
       // The address it would actually be sent from: inside the brackets when
       // there is a display name, the whole string when there is not.
@@ -125,12 +125,12 @@ describe("the From line carries the client, not the platform", () => {
   it("does not wrap an address that already has a display name", () => {
     /*
      * CAMPAIGN_FROM_ADDRESS may be configured as `Postbox <news@…>`. Wrapping
-     * that again yields `AMORIA <Postbox <news@…>>`, which is not an address
+     * that again yields `WILLOW <Postbox <news@…>>`, which is not an address
      * and would be rejected — by the provider if we are lucky, by the
      * recipient's server if we are not.
      */
-    expect(campaignFromHeader("AMORIA", `Postbox <${ADDRESS}>`)).toBe(
-      `AMORIA <${ADDRESS}>`,
+    expect(campaignFromHeader("WILLOW", `Postbox <${ADDRESS}>`)).toBe(
+      `WILLOW <${ADDRESS}>`,
     );
   });
 });

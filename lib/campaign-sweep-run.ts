@@ -1,4 +1,5 @@
 import "server-only";
+import * as Sentry from "@sentry/nextjs";
 import {
   claimDueCampaigns,
   sendCampaignBatch,
@@ -148,6 +149,33 @@ export async function runCampaignSweep(options?: {
         result,
         completed: settled.completed,
       });
+      /*
+        Every tenant's newsletter leaves through the same provider account, so
+        the next campaign would meet the same refusal. The people left are
+        still queued, and the next sweep carries on from there. One Sentry
+        issue whose count rises, with no address or workspace name in it.
+      */
+      if (result.providerDown) {
+        console.warn(
+          "[sweep] the mail provider is refusing or not answering; campaign %d stopped with %d put back",
+          campaign.id,
+          result.putBack,
+        );
+        Sentry.withScope((scope) => {
+          scope.setFingerprint(["campaign-provider-down"]);
+          scope.setTag("alert_kind", "campaign_provider_down");
+          scope.setContext("campaign", {
+            campaignId: campaign.id,
+            delivered: result.delivered,
+            putBack: result.putBack,
+          });
+          Sentry.captureMessage(
+            "Newsletter sending is paused: the mail provider is refusing or not answering",
+            "error",
+          );
+        });
+        break;
+      }
     } catch (err) {
       /*
         One campaign throwing must not abandon the others: they belong to
@@ -182,7 +210,8 @@ export async function runCampaignSweep(options?: {
   console.info(
     `[sweep] ${summary.campaigns} campaign(s), ${summary.claimed} claimed, ` +
       `${summary.delivered} delivered, ${summary.failed} failed, ` +
-      `${summary.suppressed} suppressed, ${summary.completed} completed, ` +
+      `${summary.suppressed} suppressed, ${summary.putBack} put back, ` +
+      `${summary.completed} completed, ` +
       `${summary.errored} errored, more=${summary.more}, ` +
       `${Date.now() - startedAt}ms`,
   );

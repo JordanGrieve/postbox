@@ -228,9 +228,10 @@ async function appendImpersonationRow(
 /**
  * Walk the whole log and report whether it still hangs together.
  *
- * The clean entry point for the admin console: it needs no arguments, opens no
- * decisions, and returns a value that already knows how to describe itself
- * (describeChainVerification in lib/impersonation-chain.ts).
+ * Run once a day by app/api/cron/health since 28 Dec 2026; until then nothing
+ * called it, while /privacy said a check runs. A log that cannot be read comes
+ * back unverified and saying so, as verifyAdminActionLog does, so the rest of
+ * the health check still runs.
  *
  * The WHOLE table, deliberately, with no limit. A chain verified from row 500
  * onwards proves nothing about the 499 rows someone might have edited, and a
@@ -240,23 +241,36 @@ async function appendImpersonationRow(
  * to hurt, the answer is periodic checkpointing, not a smaller window.
  */
 export async function verifyImpersonationLog(): Promise<ChainVerification> {
-  const rows = await db
-    .select({
-      id: impersonationSessions.id,
-      adminId: impersonationSessions.adminId,
-      adminEmail: impersonationSessions.adminEmail,
-      adminClerkUserId: impersonationSessions.adminClerkUserId,
-      workspaceId: impersonationSessions.workspaceId,
-      workspaceName: impersonationSessions.workspaceName,
-      reason: impersonationSessions.reason,
-      startedAt: impersonationSessions.startedAt,
-      chainPrevHash: impersonationSessions.chainPrevHash,
-      chainHash: impersonationSessions.chainHash,
-    })
-    .from(impersonationSessions)
-    .orderBy(asc(impersonationSessions.id));
+  try {
+    const rows = await db
+      .select({
+        id: impersonationSessions.id,
+        adminId: impersonationSessions.adminId,
+        adminEmail: impersonationSessions.adminEmail,
+        adminClerkUserId: impersonationSessions.adminClerkUserId,
+        workspaceId: impersonationSessions.workspaceId,
+        workspaceName: impersonationSessions.workspaceName,
+        reason: impersonationSessions.reason,
+        startedAt: impersonationSessions.startedAt,
+        chainPrevHash: impersonationSessions.chainPrevHash,
+        chainHash: impersonationSessions.chainHash,
+      })
+      .from(impersonationSessions)
+      .orderBy(asc(impersonationSessions.id));
 
-  return verifyImpersonationChain(rows, chainSecret());
+    return verifyImpersonationChain(rows, chainSecret());
+  } catch (err) {
+    console.error("[impersonation] could not verify the access log:", err);
+    return {
+      ok: false,
+      keyed: chainSecret() !== null,
+      total: 0,
+      legacyUnverified: 0,
+      verified: 0,
+      firstBreak: null,
+      note: "The access log could not be read, so nothing was verified. This is a database error, not evidence of tampering.",
+    };
+  }
 }
 
 /** Close one session, if it is still open. Closing twice is a no-op. */

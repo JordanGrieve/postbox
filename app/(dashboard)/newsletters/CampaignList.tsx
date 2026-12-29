@@ -75,7 +75,7 @@ export default function CampaignList({
         schedule and no send button, because it goes to exactly one person at
         the moment they subscribe. But this is where a client comes looking
         for "the emails my newsletter sends", and it was in Settings — Jordan,
-        14 Sep 2026, on this page: "I don't see the newsletter on AMORIA's
+        14 Sep 2026, on this page: "I don't see the newsletter on WILLOW's
         page." A thing nobody can find is a thing nobody edits, and this one
         sends to real customers unedited.
 
