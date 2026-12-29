@@ -144,6 +144,8 @@ export async function sendConfirmationEmail(input: {
   name: string | null;
   consentSource: string | null;
   secret: string;
+  /** They unsubscribed before, and the email should say so. */
+  returning?: boolean;
 }): Promise<{ sent: boolean }> {
   const payload: ConfirmPayload = {
     workspaceId: input.workspaceId,
@@ -176,6 +178,7 @@ export async function sendConfirmationEmail(input: {
       text: confirmationEmailText({
         workspaceName: input.workspaceName,
         confirmUrl: url,
+        returning: input.returning,
       }),
       // A reply goes to the client, not into a black hole. Somebody who did
       // not sign up will reply to this email rather than click anything, and
@@ -199,6 +202,11 @@ export type ConfirmOutcome = {
   subscribed: boolean;
   /** Blocked by a suppression; nothing was written. */
   suppressed: boolean;
+  /**
+   * Suppressed ONLY because they unsubscribed, so a link sent to their own
+   * mailbox can undo it. False for a complaint or a hard bounce.
+   */
+  canConfirmReturn: boolean;
   /** A subscribers row already existed, so this call did not create one. */
   existed: boolean;
   /** Did this call record a FRESH consent timestamp? */
@@ -247,14 +255,27 @@ export type ConfirmOutcome = {
  * address that had unsubscribed and confirmed again DOES get a new timestamp,
  * because that is a new act of consent.
  *
- * ── SUPPRESSION WINS ──
- * A suppressed address is not resurrected — not by this path and not by any
- * other. lib/newsletter.ts `sendability()` states the rule; here it is a
- * `NOT EXISTS` inside both mutating statements rather than a check above them,
- * so a suppression written concurrently cannot be raced past. Someone who
- * reported this sender for spam and then gets signed up again (by themselves,
- * or by an attacker) stays blocked, and the endpoint tells the clicker the
- * same thing either way.
+ * ── SUPPRESSION WINS, WITH ONE WAY BACK ──
+ * lib/newsletter.ts `sendability()` states the rule; here it is a `NOT EXISTS`
+ * inside both mutating statements rather than a check above them, so a
+ * suppression written concurrently cannot be raced past. Someone who reported
+ * this sender for spam and then gets signed up again (by themselves, or by an
+ * attacker) stays blocked, and the endpoint tells the clicker the same thing
+ * either way.
+ *
+ * Somebody who UNSUBSCRIBED can undo it themselves, since 29 Dec 2026. Until
+ * then nothing could: they signed up again, were told they were subscribed,
+ * and never heard anything. The block lifts only for `linkIssuedAt`, a link we
+ * sent to that mailbox AFTER they unsubscribed and that somebody pressed:
+ *
+ *   - a form submission cannot lift it, because anybody can type an address;
+ *   - an older link cannot, or one left in a mailbox for its fourteen days
+ *     would undo an unsubscribe made since;
+ *   - only reason 'manual' lifts, which is what every unsubscribe is filed as
+ *     (lib/suppressions.ts);
+ *   - nor does it lift if the send log has this address complaining or
+ *     bouncing. Until 29 Dec 2026 a complaint made after an unsubscribe left
+ *     the 'manual' row as it was, so the log is the only place it survives.
  */
 export async function confirmSubscription(input: {
   workspaceId: number;
@@ -274,6 +295,12 @@ export async function confirmSubscription(input: {
    * caller cannot silently start writing the weaker claim.
    */
   method?: ConsentAct;
+  /**
+   * When the pressed confirmation link was sent, in ms, from its SIGNED
+   * payload. Null when no link was pressed. Required, so that every caller
+   * says which: it is what may lift an unsubscribe. See the header.
+   */
+  linkIssuedAt: number | null;
 }): Promise<ConfirmOutcome> {
   // The evidence string. Built by consentEvidence in the pure half, where it
   // can be tested against each act — see the note there for why the sentence
@@ -283,15 +310,47 @@ export async function confirmSubscription(input: {
     input.consentSource,
   );
 
+  // Null becomes -infinity in the statement: no block is older than that, so
+  // nothing lifts.
+  const linkIssuedAt =
+    input.linkIssuedAt === null ? null : new Date(input.linkIssuedAt).toISOString();
+
   const res = await db.execute(sql`
-    WITH blocked AS (
+    WITH complained AS (
+      -- campaign_recipients has no workspace_id: the join is the tenancy.
+      SELECT 1
+      FROM campaign_recipients cr
+      JOIN campaigns c ON c.id = cr.campaign_id
+      WHERE c.workspace_id = ${input.workspaceId}
+        AND lower(btrim(cr.email)) = ${input.email}
+        AND cr.status IN ('complained', 'bounced')
+      LIMIT 1
+    ),
+    blocked AS (
       -- Keyed by email and scoped to the workspace, matched case-insensitively
       -- for the same reason lib/suppressions.ts does: a block that misses on
       -- capitalisation is a send to someone who asked us not to.
-      SELECT 1
+      SELECT reason
       FROM suppressions
       WHERE workspace_id = ${input.workspaceId}
         AND lower(btrim(email)) = ${input.email}
+        AND NOT (
+          reason = 'manual'
+          AND created_at < COALESCE(${linkIssuedAt}::timestamptz, '-infinity')
+          AND NOT EXISTS (SELECT 1 FROM complained)
+        )
+    ),
+    lifted AS (
+      -- Their own unsubscribe, undone by them. The same test as above, in the
+      -- same snapshot, so a row is either blocking or lifted, never both.
+      -- Never lifted while anything else still blocks the address.
+      DELETE FROM suppressions
+      WHERE workspace_id = ${input.workspaceId}
+        AND lower(btrim(email)) = ${input.email}
+        AND reason = 'manual'
+        AND created_at < COALESCE(${linkIssuedAt}::timestamptz, '-infinity')
+        AND NOT EXISTS (SELECT 1 FROM blocked)
+      RETURNING id
     ),
     updated AS (
       UPDATE subscribers s
@@ -386,6 +445,10 @@ export async function confirmSubscription(input: {
     SELECT
       (SELECT count(*) FROM subject)::int   AS subject_count,
       (SELECT count(*) FROM blocked)::int   AS blocked_count,
+      (
+        SELECT count(*) FROM blocked
+        WHERE reason <> 'manual' OR EXISTS (SELECT 1 FROM complained)
+      )::int                                AS hard_blocked_count,
       (SELECT count(*) FROM updated)::int   AS updated_count,
       (SELECT count(*) FROM updated WHERE fresh_consent)::int AS fresh_consent_count
   `);
@@ -394,6 +457,7 @@ export async function confirmSubscription(input: {
     | {
         subject_count: number;
         blocked_count: number;
+        hard_blocked_count: number;
         updated_count: number;
         fresh_consent_count: number;
       }
@@ -402,9 +466,11 @@ export async function confirmSubscription(input: {
   const subjectCount = row?.subject_count ?? 0;
   const updatedCount = row?.updated_count ?? 0;
   const freshConsent = row?.fresh_consent_count ?? 0;
+  const suppressed = (row?.blocked_count ?? 0) > 0;
   return {
     subscribed: subjectCount > 0,
-    suppressed: (row?.blocked_count ?? 0) > 0,
+    suppressed,
+    canConfirmReturn: suppressed && (row?.hard_blocked_count ?? 0) === 0,
     existed: updatedCount > 0,
     // Either an existing row was given a new consent timestamp, or a row was
     // inserted (which always carries one). Logging only — see the endpoint.

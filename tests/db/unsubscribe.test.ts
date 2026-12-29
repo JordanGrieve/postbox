@@ -112,6 +112,21 @@ describe("the unsubscribe link", () => {
     expect(await blocksIn(ws.id)).toMatchObject([{ reason: "complaint" }]);
   });
 
+  it("pressed again, dates the block from now, so an older link back is dead", async () => {
+    const lastYear = new Date(Date.now() - 365 * 86_400_000);
+    await db.insert(suppressions).values({
+      workspaceId: ws.id,
+      email: email.toLowerCase(),
+      reason: "manual",
+      createdAt: lastYear,
+    });
+    await press();
+    const [block, ...more] = await blocksIn(ws.id);
+    expect(more).toEqual([]);
+    expect(block!.reason).toBe("manual");
+    expect(Date.now() - block!.createdAt.getTime()).toBeLessThan(5 * 60_000);
+  });
+
   it("a token we never issued changes nothing, and does not say so", async () => {
     expect((await press(generateUnsubscribeToken())).status).toBe(200);
     expect(await statusIn(ws.id)).toBe("subscribed");

@@ -257,6 +257,17 @@ is not enough: the address can be deleted and re-imported. The route is public
 only because `proxy.ts` lists `/u/(.*)`; remove that and the provider's
 one-click POST redirects to sign-in and the opt-out silently stops.
 
+**Coming back (29 Dec 2026).** Somebody who unsubscribed and signs up again is
+emailed a confirmation link, on single opt-in too, and stays blocked until
+they press it. Pressing it deletes their `manual` suppression, and only if the
+link was sent after they unsubscribed; a form post never can, because anybody
+can type an address. Unsubscribing again re-dates the row, so an older link is
+dead. Complaints and hard bounces do not lift: they replace a `manual` row, and
+one in the send log counts too, for those made before that was so. The form
+gives everybody the same answer. On single opt-in an address gets at most three
+of these emails in thirty days; on double opt-in it is the usual confirmation,
+with the form's usual limits.
+
 ## 5. Bounces and complaints
 
 `POST /api/webhooks/resend` receives transactional and campaign events on the

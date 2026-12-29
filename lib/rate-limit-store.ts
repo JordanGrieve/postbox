@@ -96,6 +96,30 @@ export async function rateLimitDurable(
 }
 
 /**
+ * Give back one use of a bucket, for a caller whose action did not happen.
+ *
+ * Only worth it on a long window: there, attempts that did nothing would shut
+ * somebody out for weeks.
+ */
+export async function refundRateLimit(key: string): Promise<void> {
+  try {
+    await db.execute(sql`
+      UPDATE rate_limits SET count = GREATEST(count - 1, 0) WHERE bucket = ${key}
+    `);
+  } catch (err) {
+    console.error("[rate-limit] refund failed:", err);
+  }
+}
+
+/**
+ * Buckets whose window outlasts the daily prune, and how long to keep them.
+ *
+ * The one user is the email asking somebody who unsubscribed to confirm that
+ * they are back (app/api/subscribe/[key]/route.ts).
+ */
+export const LONG_WINDOW = { prefix: "long:", days: 30 } as const;
+
+/**
  * Delete windows that have long expired.
  *
  * Without this the table grows one row per distinct bucket forever, and the
@@ -116,13 +140,19 @@ export async function rateLimitDurable(
  * is the real weakness here.
  *
  * 24 hours is far past anything plausible, and the table is bounded by
- * distinct buckets rather than by traffic, so the extra rows cost nothing.
+ * distinct buckets rather than by traffic, so the extra rows cost nothing. A
+ * window that really is longer takes the LONG_WINDOW prefix, and is kept for
+ * that long instead (29 Dec 2026).
  */
 export async function pruneRateLimits(): Promise<number> {
   try {
     const res = await db.execute(sql`
       DELETE FROM rate_limits
-      WHERE window_start < now() - interval '24 hours'
+      WHERE window_start < now() - CASE
+        WHEN starts_with(bucket, ${LONG_WINDOW.prefix})
+          THEN ${LONG_WINDOW.days}::int * interval '1 day'
+        ELSE interval '24 hours'
+      END
       RETURNING bucket
     `);
     return res.rows.length;

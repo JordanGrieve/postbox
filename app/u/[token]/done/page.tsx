@@ -32,7 +32,8 @@ export default function UnsubscribedPage() {
       </h1>
       <p>
         We&rsquo;ve recorded it. You won&rsquo;t receive marketing email from
-        this sender again, and re-importing your address won&rsquo;t undo it.
+        this sender again unless you sign up again and confirm it yourself.
+        Re-importing your address won&rsquo;t undo it.
       </p>
       <p>
         Anything already handed to the mail provider may still arrive &mdash;

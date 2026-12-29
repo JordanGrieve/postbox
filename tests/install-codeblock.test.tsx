@@ -392,8 +392,11 @@ describe("the prompt tells the assistant what the form may SAY", () => {
   it("tells it to say the signup is DONE when there is no confirmation", () => {
     show(false);
     const text = promptText();
-    expect(text).toContain("subscribes the address immediately");
+    expect(text).toContain("subscribes a new address immediately");
     expect(text).toContain("You're subscribed");
+    // Somebody who unsubscribed still has a link to press, and the response
+    // must not say who, so the page tells everybody.
+    expect(text).toContain("DO add this line under it, for everybody: \"Unsubscribed before?");
     // And explicitly forbids the old wording, because a form that already has
     // it — from a previous integration — has to be corrected, not left.
     expect(text).toContain("DO NOT say \"check your email to confirm\"");

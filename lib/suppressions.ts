@@ -23,9 +23,11 @@ import { normaliseEmail, statusForSuppressionReason } from "./newsletter";
  *
  * So when the two disagree, the subscriber row is the stale one BY
  * CONSTRUCTION. `suppressions` wins, everywhere, and this module is the only
- * place that writes it. The precedence itself lives in one pure function —
- * `sendability()` in lib/newsletter.ts — which the preview path calls and
- * which the SQL in lib/campaign-send.ts mirrors as a LEFT JOIN inside the
+ * place that writes it. One statement elsewhere removes a row: somebody who
+ * unsubscribed and pressed a fresh link in their own mailbox
+ * (`confirmSubscription`, lib/subscribe-store.ts). The precedence itself
+ * lives in one pure function — `sendability()` in lib/newsletter.ts — which the
+ * preview path calls and which the SQL in lib/campaign-send.ts mirrors as a LEFT JOIN inside the
  * mutating statements.
  *
  * `subscribers.status` is kept in sync as a CONVENIENCE for the UI (it is what
@@ -46,6 +48,18 @@ import { normaliseEmail, statusForSuppressionReason } from "./newsletter";
  * ── NOTHING HERE CAN SEND EMAIL ──
  *
  * This module imports no provider. It only ever writes blocks.
+ *
+ * ── A SECOND EVENT FOR A BLOCKED ADDRESS ──
+ *
+ * Both writers used to leave an existing row alone. Since 29 Dec 2026 a person
+ * can undo their own unsubscribe, so what the row says decides something:
+ *
+ *   • a complaint or hard bounce REPLACES a 'manual' row. Pressing unsubscribe
+ *     and then "report spam" on one email is common, and filed as 'manual' it
+ *     could be lifted;
+ *   • unsubscribing again moves the row's date on, so a confirmation link sent
+ *     before the latest unsubscribe cannot undo it;
+ *   • a complaint or hard bounce is never rewritten by anything.
  */
 
 /** Provider diagnostics and human notes are capped before storage. */
@@ -79,9 +93,9 @@ export type UnsubscribeOutcome = {
  * Honour an unsubscribe for one campaign-recipient token.
  *
  * ── IDEMPOTENT ──
- * Unsubscribing twice is a success. The insert is ON CONFLICT DO NOTHING and
- * the status update is filtered to rows that are still 'subscribed', so the
- * second call writes nothing and reports `matched: true` all the same. The
+ * Unsubscribing twice is a success. The second call only moves the block's
+ * date on (see the header), the status update is filtered to rows that are
+ * still 'subscribed', and it reports `matched: true` all the same. The
  * counters in the result are for logging only — the caller MUST NOT vary its
  * HTTP response on them, or the endpoint becomes a token oracle.
  *
@@ -149,11 +163,13 @@ export async function unsubscribeByToken(
         -- otherwise be of Postgres' "unknown" type and it would not resolve.
         ${provenance}::text || ' (campaign #' || t.campaign_id::text || ')'
       FROM target t
-      -- Already blocked: keep the ORIGINAL row. A prior 'complaint' or
-      -- 'hard_bounce' must not be rewritten as a softer 'manual' — the reason
-      -- is deliverability evidence, and the block is already in force.
-      ON CONFLICT (workspace_id, email) DO NOTHING
-      RETURNING id
+      -- A prior 'complaint' or 'hard_bounce' must not be rewritten as a softer
+      -- 'manual'. An earlier unsubscribe is re-dated: see the header.
+      ON CONFLICT (workspace_id, email) DO UPDATE
+        SET note = EXCLUDED.note, created_at = now()
+        WHERE suppressions.reason = 'manual'
+      -- xmax is 0 only on a row this statement inserted.
+      RETURNING (xmax = 0) AS inserted
     ),
     marked AS (
       UPDATE subscribers s
@@ -173,7 +189,7 @@ export async function unsubscribeByToken(
     )
     SELECT
       (SELECT count(*) FROM target)::int  AS matched,
-      (SELECT count(*) FROM blocked)::int AS suppressed,
+      (SELECT count(*) FROM blocked WHERE inserted)::int AS suppressed,
       (SELECT count(*) FROM marked)::int  AS marked
   `);
 
@@ -221,8 +237,11 @@ export async function suppressAddress(input: {
     WITH blocked AS (
       INSERT INTO suppressions (workspace_id, email, reason, note)
       VALUES (${input.workspaceId}, ${email}, ${input.reason}, ${note(input.note)})
-      ON CONFLICT (workspace_id, email) DO NOTHING
-      RETURNING id
+      -- Only ever over 'manual', by any reason: see the header.
+      ON CONFLICT (workspace_id, email) DO UPDATE
+        SET reason = EXCLUDED.reason, note = EXCLUDED.note, created_at = now()
+        WHERE suppressions.reason = 'manual'
+      RETURNING (xmax = 0) AS inserted
     ),
     marked AS (
       UPDATE subscribers s
@@ -238,7 +257,7 @@ export async function suppressAddress(input: {
       RETURNING s.id
     )
     SELECT
-      (SELECT count(*) FROM blocked)::int AS created,
+      (SELECT count(*) FROM blocked WHERE inserted)::int AS created,
       (SELECT count(*) FROM marked)::int  AS marked
   `);
 

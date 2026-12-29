@@ -368,7 +368,7 @@ const NEWSLETTER_POINTS = [
   },
   {
     title: "Unsubscribing takes one click",
-    body: "Every newsletter has a one-click unsubscribe that works without logging in, and the address is never emailed again.",
+    body: "Every newsletter has a one-click unsubscribe that works without logging in, and that person gets no more newsletters unless they choose to come back.",
   },
   {
     title: "Bad addresses clean themselves up",

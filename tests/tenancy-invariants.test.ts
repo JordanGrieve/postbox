@@ -907,11 +907,19 @@ describe("derived-workspace statements derive and use it in one statement", () =
 
   it("double opt-in confirms inside one workspace only", () => {
     const src = read("lib/subscribe-store.ts");
-    const stmt = rawSqlStatements(src).find((s) => /WITH blocked AS/.test(s));
+    const stmt = rawSqlStatements(src).find((s) => /DELETE FROM suppressions/.test(s));
     expect(stmt).toBeTruthy();
+    // campaign_recipients is parentless: the campaign decides whose log it is.
+    expect(stmt!).toMatch(
+      /FROM campaign_recipients cr\s+JOIN campaigns c ON c\.id = cr\.campaign_id\s+WHERE c\.workspace_id = \$\{input\.workspaceId\}/,
+    );
     // Each mutating CTE is workspace-scoped in its own right.
     expect(stmt!).toMatch(
-      /FROM suppressions\s+WHERE workspace_id = \$\{input\.workspaceId\}/,
+      /SELECT reason\s+FROM suppressions\s+WHERE workspace_id = \$\{input\.workspaceId\}/,
+    );
+    // An unsubscribe is undone for this sender only, never for the address.
+    expect(stmt!).toMatch(
+      /DELETE FROM suppressions\s+WHERE workspace_id = \$\{input\.workspaceId\}/,
     );
     expect(stmt!).toMatch(
       /UPDATE subscribers s[\s\S]*?WHERE s\.workspace_id = \$\{input\.workspaceId\}/,

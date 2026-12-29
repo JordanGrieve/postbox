@@ -1,5 +1,6 @@
+import { createHmac } from "node:crypto";
 import { CORS_HEADERS, json, clientIp } from "@/lib/http";
-import { rateLimitDurable } from "@/lib/rate-limit-store";
+import { LONG_WINDOW, rateLimitDurable, refundRateLimit } from "@/lib/rate-limit-store";
 import { getWorkspaceByApiKey } from "@/lib/data";
 import { recordIngestionFailure, recordInvalidKey } from "@/lib/ingestion-log";
 import { readSignupSubmission } from "@/lib/submission-fields";
@@ -160,7 +161,8 @@ export async function POST(
 
     Suppressions still win — the check is inside confirmSubscription's
     statement, so an address that reported this sender for spam is not put back
-    on by a stranger filling in a form.
+    on by a stranger filling in a form. Somebody who only unsubscribed is sent
+    a link to confirm it was them; see askToReturn below.
   */
   if (!workspace.requireSignupConfirmation) {
     const outcome = await confirmSubscription({
@@ -172,7 +174,13 @@ export async function POST(
       // act being consented to. Same reasoning as the click's IP under double.
       consentIp: clientIp(req),
       method: "single",
+      // Nobody pressed a link, so this cannot undo an unsubscribe.
+      linkIssuedAt: null,
     });
+
+    if (outcome.canConfirmReturn) {
+      await askToReturn(workspace, parsed.value, consentSource);
+    }
 
     /*
       Awaited, not fire-and-forget: Vercel freezes the function when the
@@ -241,10 +249,68 @@ export async function POST(
 
 // ── helpers ──────────────────────────────────────────────────────
 
+/**
+ * Single opt-in, from an address that unsubscribed: send it a link to confirm.
+ *
+ * Until 29 Dec 2026 they were told "You're subscribed" and stayed blocked for
+ * good. The form alone cannot be believed, because anybody can type somebody
+ * else's address into it, so the owner of the mailbox decides
+ * (confirmSubscription in lib/subscribe-store.ts).
+ *
+ * The response does not change: saying "you unsubscribed before" here would
+ * tell a stranger that. The email says it, to the only person who may know.
+ *
+ * Three emails per address in thirty days, on top of the endpoint's limits.
+ * This is mail to somebody who asked for none, and it may be a stranger filling
+ * in the form, so it must not be able to go on for ever; three, because one can
+ * land in spam. An email that did not go out does not count. The address is
+ * hashed with our key, so that rate_limits holds no address and nobody reading
+ * it can test a guess. The privacy page names this record and its thirty days.
+ */
+async function askToReturn(
+  workspace: NonNullable<Awaited<ReturnType<typeof getWorkspaceByApiKey>>>,
+  person: { email: string; name: string | null },
+  consentSource: string | null,
+): Promise<void> {
+  const secret = resolveSigningSecret();
+  if (!secret) {
+    console.error(
+      "[subscribe] SUBSCRIBE_TOKEN_SECRET is not set; a returning subscriber cannot confirm, workspace",
+      workspace.id,
+    );
+    return;
+  }
+
+  const who = createHmac("sha256", secret)
+    .update(`subscribe-return:${person.email}`, "utf8")
+    .digest("hex");
+  const bucket = `${LONG_WINDOW.prefix}subscribe-return:${workspace.id}:${who}`;
+  const limit = await rateLimitDurable(bucket, {
+    max: 3,
+    windowMs: LONG_WINDOW.days * 24 * 60 * 60_000,
+  });
+  if (!limit.ok) return;
+
+  const { sent } = await sendConfirmationEmail({
+    workspaceId: workspace.id,
+    workspaceName: workspace.name,
+    workspaceReplyTo: workspace.sendingEmail ?? workspace.inboundEmail,
+    email: person.email,
+    name: person.name,
+    consentSource,
+    secret,
+    returning: true,
+  });
+  if (!sent) await refundRateLimit(bucket);
+}
+
 const ACCEPTED_MESSAGE =
   "Thanks — please check your inbox and press the confirmation link.";
 
-const SUBSCRIBED_MESSAGE = "You're subscribed — thanks for joining.";
+// The second sentence goes to everybody: saying it only to somebody who
+// unsubscribed would tell a stranger that they had.
+const SUBSCRIBED_MESSAGE =
+  "You're subscribed — thanks for joining. Unsubscribed before? If we've emailed you a link, press it to start again.";
 
 /**
  * The single opt-in success response. Separate from `accepted` below because

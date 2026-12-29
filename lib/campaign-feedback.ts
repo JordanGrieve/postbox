@@ -89,8 +89,8 @@ function recipientStatusFor(event: CampaignFeedbackEvent) {
  * will cheerfully mail again next month.
  *
  * Idempotent in both halves. Webhooks are retried and redelivered: the
- * suppression conflicts on (workspace_id, email) and does nothing the second
- * time, and the status write is the same value again.
+ * suppression conflicts on (workspace_id, email) and leaves a recorded bounce or
+ * complaint as it is, and the status write is the same value again.
  */
 export async function applyCampaignFeedback(input: {
   providerMessageId: string;

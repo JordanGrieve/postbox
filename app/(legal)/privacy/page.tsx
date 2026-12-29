@@ -17,7 +17,7 @@ export default function PrivacyPage() {
         Privacy Policy
       </h1>
       <p style={{ color: "var(--muted)", marginTop: 0 }}>
-        Last updated: 28 December 2026
+        Last updated: 29 December 2026
       </p>
 
       <h2 style={h2}>Who we are</h2>
@@ -86,7 +86,7 @@ export default function PrivacyPage() {
       </p>
       <p>
         We also keep, per workspace: a suppression list of addresses that must
-        never be mailed again (the address, the reason, a note, and the date),
+        not be sent marketing (the address, the reason, a note, and the date),
         and a per-message send log for each campaign (the address the message
         went to, when, whether it was delivered, and any bounce or complaint the
         provider reported).
@@ -94,7 +94,11 @@ export default function PrivacyPage() {
       <p>
         Two short-lived technical records are worth naming. Rate-limit counters
         on our public endpoints are keyed by IP address; they are deleted 24
-        hours after they are written. Error reports are covered separately
+        hours after they are written. One lasts 30 days: when an address that
+        unsubscribed is signed up again, we count the emails asking it to
+        confirm, so that nobody can use a form to send it more than a few. That
+        count is kept under a scrambled form of the address, not the address
+        itself. Error reports are covered separately
         below.
       </p>
 
@@ -330,7 +334,9 @@ export default function PrivacyPage() {
         The first is the suppression entry: deleting it would mean a re-imported
         spreadsheet or a fresh signup could silently resurrect someone who asked
         us to stop, so it survives, holding only the address, the reason, a note
-        and the date. The second is the send log. It records that a particular
+        and the date. One thing removes it: someone who unsubscribed is signed
+        up again, and presses the link we send to that address to check it was
+        them. An address that bounced or reported spam stays blocked. The second is the send log. It records that a particular
         message went to a particular address on a particular date, and it keeps
         that address even if the subscriber record it belonged to is removed.
         That is the evidence that an opt-out was honoured or that a complaint
