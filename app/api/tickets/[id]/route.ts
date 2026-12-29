@@ -1,6 +1,6 @@
 import { CORS_HEADERS, json, isValidEmail, clientIp } from "@/lib/http";
 import { rateLimitDurable } from "@/lib/rate-limit-store";
-import { isContactHoneypotTripped } from "@/lib/subscribe";
+import { isHoneypotTripped } from "@/lib/subscribe";
 import { messageWithExtras, readContactSubmission } from "@/lib/submission-fields";
 import { recordIngestionFailure, recordInvalidKey } from "@/lib/ingestion-log";
 import { previewText } from "@/lib/tickets";
@@ -107,18 +107,15 @@ export async function POST(
   const { fields, repeats } = await readFieldsAndRepeats(req);
 
   /*
-    Honeypot, on NAMESPACED field names — not the signup's.
-
-    It used to share the signup's list, "website" and "company", on a form we
-    did not write. Those are ordinary fields on a real contact form, so a
-    customer who typed their company name was treated as a bot: discarded
-    before validation, before the database, before the mailer, and thanked for
-    getting in touch. See CONTACT_HONEYPOT_FIELDS in lib/subscribe.ts.
+    Honeypot, on PREFIXED field names. They were once "website" and "company",
+    which are ordinary questions on a real contact form, so a customer who
+    typed their company name was discarded as a bot and thanked for getting in
+    touch. See HONEYPOT_FIELDS in lib/subscribe.ts.
 
     Answered as if it had worked: a bot told it failed retries with the field
     cleared, one told it succeeded goes away.
   */
-  if (isContactHoneypotTripped(fields)) {
+  if (isHoneypotTripped(fields)) {
     await recordIngestionFailure({
       reason: "honeypot",
       key: apiKey,

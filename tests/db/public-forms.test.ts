@@ -196,7 +196,7 @@ describe("the contact form", () => {
       name: "Bot",
       email: testEmail("bot"),
       message: "Buy now",
-      pb_hp_company: "x",
+      pb_hp_link: "x",
     });
     expect(res.status).toBe(201);
     expect(await inInbox()).toEqual([]);
@@ -302,9 +302,22 @@ describe("the newsletter signup", () => {
   });
 
   it("a bot filling the hidden field is told it worked and is not added", async () => {
-    expect((await subscribe({ email: testEmail("bot"), website: "http://spam.example" })).status).toBe(202);
+    const res = await subscribe({ email: testEmail("bot"), pb_hp_website: "http://spam.example" });
+    // The answer a real signup gets here, "subscribed" included.
+    expect(res.status).toBe(202);
+    expect(await res.json()).toMatchObject({ ok: true, subscribed: true });
     expect(await onList()).toEqual([]);
     expect(h.welcome).not.toHaveBeenCalled();
+    expect(await refusals()).toEqual(["honeypot"]);
+  });
+
+  it("somebody who fills in the form's own Company and Website is added", async () => {
+    // Until 29 Dec 2026 they were thrown away as a bot and told it worked.
+    const email = testEmail("company");
+    await subscribe({ email, company: "Bell & Sons Ltd", website: "https://bell.example" });
+    expect(await onList()).toMatchObject([{ email, status: "subscribed" }]);
+    expect(h.welcome).toHaveBeenCalledTimes(1);
+    expect(await refusals()).toEqual([]);
   });
 });
 
@@ -368,6 +381,13 @@ describe("a client who asks for confirmation first", () => {
     await press(token(email));
     expect(await onList()).toMatchObject([{ email, status: "subscribed" }]);
     expect(h.welcome).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives a bot the same answer as anybody else", async () => {
+    const res = await subscribe({ email: testEmail("bot2"), pb_hp_link: "x" });
+    expect(res.status).toBe(202);
+    expect(await res.json()).toMatchObject({ ok: true, subscribed: false });
+    expect(await refusals()).toEqual(["honeypot"]);
   });
 
   it("cannot be skipped by a field in the form", async () => {

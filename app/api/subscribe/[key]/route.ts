@@ -118,14 +118,18 @@ export async function POST(
 
   // Honeypot: answer exactly as if it had worked. A bot told it failed retries
   // with the field cleared; a bot told it succeeded goes away. Checked before
-  // validation so a tripped submission never reaches the mailer.
+  // validation so a tripped submission never reaches the mailer. "As if it had
+  // worked" depends on the workspace: until 29 Dec 2026 this always gave the
+  // confirmation answer, which a single opt-in signup never gets.
   if (isHoneypotTripped(fields)) {
     await recordIngestionFailure({
       reason: "honeypot",
       key,
       workspaceId: workspace.id,
     });
-    return accepted(req, workspace.name);
+    return workspace.requireSignupConfirmation
+      ? accepted(req, workspace.name)
+      : subscribed(req, workspace.name);
   }
 
   // Same liberal read as the contact endpoint: a Shopify signup posts

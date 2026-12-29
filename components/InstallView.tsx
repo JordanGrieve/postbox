@@ -523,8 +523,9 @@ integration, however well the submission works.
  * is a lie: the subscriber does not exist until the link in the email is pressed.
  *
  * The honeypot names are INTERPOLATED, never written into this string. They come
- * from HONEYPOT_FIELDS via the page, so changing the trap names in one place
- * changes them everywhere including in prompts already pasted into a chat.
+ * from HONEYPOT_FIELDS via the page, so the prompt always names the traps the
+ * endpoint checks. A form installed from an older prompt keeps the names it was
+ * given.
  */
 /**
  * The wording rules, which depend on what the endpoint actually does.
@@ -638,7 +639,9 @@ ${traps}
 
 Do not rename them, do not remove the inline style, and do not add labels or
 placeholders to them. If the form already contains inputs named ${trapList},
-leave those alone rather than adding a second copy.
+leave those alone rather than adding a second copy. A field visitors can see,
+such as "Company" or "Website", is a real question and not one of these: leave it
+as it is and still add the hidden fields.
 
 ${wording}
 
