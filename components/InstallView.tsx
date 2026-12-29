@@ -519,8 +519,9 @@ ${DEPENDENCY_RULES}
  */
 const DEPENDENCY_RULES = `## Dependencies
 Install nothing. Postbox has no package or SDK, and none is needed: use the
-browser's built-in fetch, or a plain HTML form. Do not add a form, validation
-or HTTP library. If the site already uses one for this form, keep using it.
+browser's built-in fetch, or a plain HTML form where these instructions allow
+one. Do not add a form, validation or HTTP library. If the site already uses
+one for this form, keep using it.
 Work in the site's existing framework and language, and do not upgrade or
 change any package.`;
 
@@ -725,8 +726,8 @@ the business can skip code entirely and link to their hosted signup page:
 
 ${
     requireConfirmation
-      ? `Submit one real address you can read, check the page shows the "check your
-email" wording rather than a completed-signup message, and check that the
+      ? `Submit one real address you can read, check the page asks you to check your
+email or inbox rather than saying the signup is complete, and check that the
 confirmation email arrives. Do not press the link if you are only testing the
 form — pressing it creates a real subscriber.`
       : `Submit one real address you can read and check two things: the page says the
