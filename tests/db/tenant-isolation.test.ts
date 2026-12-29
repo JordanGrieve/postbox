@@ -205,7 +205,9 @@ describe("the file a client downloads", () => {
   it("exports their own notes, subscribers and newsletters, and nobody else's", async () => {
     // Settings offers this file to somebody about to close their workspace,
     // which deletes all of these. Until 28 Dec 2026 none of them were in it.
-    for (const [ws, whose] of [[closing, "mine"], [neighbour, "theirs"]] as const) {
+    // The neighbour's go in first: the welcome email and automatic reply are read
+    // as one row, and without the workspace filter that row has to be theirs.
+    for (const [ws, whose] of [[neighbour, "theirs"], [closing, "mine"]] as const) {
       await db.insert(contactNotes).values({
         workspaceId: ws.id,
         contactEmail: customer,
