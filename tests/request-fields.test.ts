@@ -56,6 +56,17 @@ describe("a group of tick boxes", () => {
     ).toEqual(["Gift wrap: Yes", "Qty: 0, 2, 2", "Boxes: 0, 1", "Days: Monday"]);
   });
 
+  it.each([
+    [["no", "yes"], "yes"],
+    [["true", "false"], "true"],
+    [["Off", "I agree"], "I agree"],
+    [["no", "no"], "no, no"],
+  ])("reads %j for one consent box as %s", async (given, answer) => {
+    expect(await lines(given.map((v): [string, string] => ["marketing", v]))).toEqual([
+      `Marketing: ${answer}`,
+    ]);
+  });
+
   it("hides a card number typed into four boxes", async () => {
     expect(
       await lines([["c[]", "4000"], ["c[]", "0566"], ["c[]", "5566"], ["c[]", "5556"]]),

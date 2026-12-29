@@ -34,6 +34,8 @@ export async function readFields(req: Request): Promise<Record<string, string>> 
 /** More than fit in one line of a ticket, so a longer list ends in "…". */
 const MAX_REPEATS = 250;
 
+const UNTICKED = /^\s*(?:0|no|false|off)\s*$/i;
+
 /**
  * The same, and every answer to a question that was answered more than once.
  *
@@ -49,10 +51,12 @@ export async function readFieldsAndRepeats(
   const repeats = new Map<string, string[]>();
   const fields = await parseFields(req, repeats);
   for (const [name, given] of repeats) {
-    // Many forms put a hidden "0" before a tick box, for when it is not ticked.
-    const unticked = given.length === 2 && given[0] === "0" && !name.endsWith("[]");
+    // Many forms put a hidden "0" or "no" beside a single tick box, for when it
+    // is not ticked. Beside a tick it is not an answer: "no, yes" is not consent.
+    const single = given.length === 2 && !name.endsWith("[]");
+    const ticked = single ? given.filter((v) => !UNTICKED.test(v)) : given;
     if (given.length === 1) repeats.delete(name);
-    else repeats.set(name, given.slice(unticked ? 1 : 0).filter((v) => v.trim() !== ""));
+    else repeats.set(name, (ticked.length > 0 ? ticked : given).filter((v) => v.trim() !== ""));
   }
   return { fields, repeats };
 }
