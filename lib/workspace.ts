@@ -387,11 +387,15 @@ export type ResolvedWorkspace = { workspace: Workspace; agent: Agent };
  *
  * For an INVITE_ owner it also writes the hash of a link secret and returns
  * the secret as `inviteSecret`, for the invite email; null otherwise.
+ *
+ * `plan` is the trial unless the console's New account form says beta tester
+ * (29 Dec 2026). A paid plan is never set here: that is Stripe's, or compPlan's.
  */
 export async function provisionWorkspace(input: {
   name: string;
   ownerEmail: string;
   clerkUserId: string;
+  plan?: "trial" | "beta";
 }): Promise<ResolvedWorkspace & { inviteSecret: string | null }> {
   const base = slugify(input.name);
   const inboundEmail = `${base}-${randomHex(3)}@${INBOUND_DOMAIN}`;
@@ -406,6 +410,7 @@ export async function provisionWorkspace(input: {
       inboundEmail,
       sendingEmail: email,
       accent: "terracotta",
+      plan: input.plan ?? "trial",
     })
     .returning();
 

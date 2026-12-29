@@ -378,6 +378,23 @@ describe("creating a workspace", () => {
     expect((await agentValues("user_2abc")).role).toBe("owner");
   });
 
+  it("starts on the trial, or on the beta when asked", async () => {
+    const planWritten = async (plan?: "trial" | "beta") => {
+      db.values.mockClear();
+      db.returning.mockResolvedValueOnce([workspace]).mockResolvedValueOnce([{ id: 1 }]);
+      await provisionWorkspace({
+        name: "Bakery",
+        ownerEmail: "owner@bakery.example",
+        clerkUserId: `${INVITE_PREFIX}abc`,
+        plan,
+      });
+      // insert(workspaces) is the first of the two.
+      return ((db.values.mock.calls[0] as unknown[])[0] as Record<string, unknown>).plan;
+    };
+    expect(await planWritten()).toBe("trial");
+    expect(await planWritten("beta")).toBe("beta");
+  });
+
   it("gives an invite 48 hours, and a real login no expiry", async () => {
     const before = Date.now();
     const invite = await agentValues(`${INVITE_PREFIX}abc`);

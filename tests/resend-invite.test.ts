@@ -11,6 +11,9 @@ import type { Admin, Agent, Workspace } from "@/db/schema";
  * Also from 28 Nov 2026: the renewal writes a new link secret and the email
  * carries it (the old email's link stops working), and a TENANT's teammate
  * invite to the address no longer blocks it — it is withdrawn, recorded.
+ *
+ * And the invite's first sending, from the New account form: both pass the
+ * workspace's plan, which decides the terms the email states (29 Dec 2026).
  */
 
 class Redirect extends Error {
@@ -38,6 +41,7 @@ const h = vi.hoisted(() => ({
   withdraw: vi.fn(),
   record: vi.fn(),
   invite: vi.fn(),
+  provision: vi.fn(),
 }));
 
 vi.mock("@/lib/viewer", () => ({
@@ -55,15 +59,21 @@ vi.mock("@/lib/data", () => ({
   setSignupConfirmation: vi.fn(),
 }));
 vi.mock("@/lib/workspace", () => ({
-  provisionWorkspace: vi.fn(),
+  provisionWorkspace: h.provision,
   generateApiKey: vi.fn(),
   ownerClerkId: vi.fn(),
   renewInvite: h.renew,
   withdrawTeammateInvite: h.withdraw,
 }));
 vi.mock("@/lib/email", () => ({ sendInviteEmail: h.invite, sendAccessRequestAlert: vi.fn() }));
+vi.mock("@/lib/admin", () => ({
+  addAdmin: vi.fn(),
+  findAdminByEmail: vi.fn(async () => null),
+  getAdminById: vi.fn(),
+  removeAdmin: vi.fn(),
+}));
 
-const { resendInviteAction } = await import("@/app/(admin)/admin/actions");
+const { createClientAction, resendInviteAction } = await import("@/app/(admin)/admin/actions");
 
 const operator = {
   id: 1,
@@ -71,7 +81,7 @@ const operator = {
   clerkUserId: "user_op",
   createdAt: new Date("2026-07-08T00:00:00Z"),
 } satisfies Admin;
-const workspace = { id: 27, name: "Willow" } satisfies Partial<Workspace> as Workspace;
+const workspace = { id: 27, name: "Willow", plan: "beta" } satisfies Partial<Workspace> as Workspace;
 const pending = {
   id: 41,
   workspaceId: 27,
@@ -153,6 +163,11 @@ describe("Resend invite", () => {
     );
   });
 
+  it("states the terms of the plan the workspace is on now", async () => {
+    await landing(resendInviteAction(form({ workspaceId: "27" })));
+    expect(h.invite).toHaveBeenCalledWith(expect.objectContaining({ plan: "beta" }));
+  });
+
   it("never puts the secret in the console's URL", async () => {
     const to = await landing(resendInviteAction(form({ workspaceId: "27" })));
     expect(to).not.toContain(SECRET);
@@ -212,5 +227,41 @@ describe("Resend invite", () => {
     const to = await landing(resendInviteAction(form({ workspaceId: "27" })));
     expect(to).toContain("/admin?error=");
     expect(h.invite).not.toHaveBeenCalled();
+  });
+});
+
+describe("New account", () => {
+  const fields = { name: "Willow", email: "owner@willow.example" };
+
+  beforeEach(() => {
+    h.provision.mockResolvedValue({
+      workspace,
+      agent: pending,
+      inviteSecret: SECRET,
+    } satisfies Awaited<ReturnType<typeof import("@/lib/workspace").provisionWorkspace>>);
+  });
+
+  it("with Beta tester ticked, creates it on the beta, records that, and says so in the invite", async () => {
+    const to = await landing(createClientAction(form({ ...fields, plan: "beta" })));
+    expect(h.provision).toHaveBeenCalledWith(expect.objectContaining({ plan: "beta" }));
+    expect(h.invite).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "client", plan: "beta" }),
+    );
+    expect(h.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "workspace_created",
+        detail: "owner owner@willow.example, beta tester",
+      }),
+    );
+    expect(to).toContain("emailed=1");
+  });
+
+  it.each([
+    ["left unticked", fields],
+    ["sent a paid plan the form does not offer", { ...fields, plan: "business" }],
+  ])("%s, starts on the trial", async (_, sent) => {
+    await landing(createClientAction(form(sent)));
+    expect(h.provision).toHaveBeenCalledWith(expect.objectContaining({ plan: "trial" }));
+    expect(h.invite).toHaveBeenCalledWith(expect.objectContaining({ plan: "trial" }));
   });
 });

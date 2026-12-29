@@ -322,6 +322,10 @@ export default function AccountsBrowser({
               placeholder="Client login email"
               className="pba-input pba-input-grow"
             />
+            <label className="pba-check">
+              <input type="checkbox" name="plan" value="beta" />
+              Beta tester: free, with no end date
+            </label>
             <Button type="submit">Create workspace</Button>
           </form>
         </div>
