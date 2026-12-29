@@ -162,6 +162,7 @@ describe("the answers we have no column for", () => {
     "cardcvv", "cvv_code", "pin_number", "card_pin", "Passwort", "mot_de_passe",
     "contraseña", "session_id", "auth_key", "api_key", "gift_token", "authorization",
     "pw", "user[pw]", "Kennwort", "clave", "access_key", "security_answer",
+    "current_pin", "confirm_pass", "user[pin][confirm]", "member[pin][confirm]", "new-pw",
   ])("hide what was typed into %s", (field) => {
     const { extras } = filled({ [field]: "s3cr3t-value" });
     expect(extras).toEqual([{ label: expect.any(String), value: LEFT_OUT }]);
@@ -211,6 +212,9 @@ describe("the answers we have no column for", () => {
   it.each([
     "2027-01-15 4242-4242-4242-4242", "4242-4242-4242-4242-12-27", "4242 4242 4242 4242-12-27",
     "4242.4242.4242.4242.12.27", "12-27-4242-4242-4242-4242", "2223 0031 2200 3222",
+    // Test cards that end like a year, beside an expiry; then the other lengths.
+    "4242-4242-4242-1909-12-27", "4242 4242 4242 1909-12-27", "4242.4242.4242.1909.12.27",
+    "30569309025904", "3056 9309 0259 04", "6205500000000000004", "6205 5000 0000 0000 004",
   ])("still hide the card in %s", (typed) => {
     expect(filled({ notes: typed }).extras[0]?.value).toBe(LEFT_OUT);
   });
@@ -234,6 +238,8 @@ describe("the answers we have no column for", () => {
         check_out: "12 January",
         card_notes: "Happy birthday Sam",
         "PIN code": "560001",
+        day_pass: "Two adults",
+        access_key_location: "With the neighbour",
         shipping_method: "Collect",
         "shipping[method]": "Courier",
         "order[id]": "10492",
@@ -249,6 +255,8 @@ describe("the answers we have no column for", () => {
       "Check out: 12 January",
       "Card notes: Happy birthday Sam",
       "Pin code: 560001",
+      "Day pass: Two adults",
+      "Access key location: With the neighbour",
       "Shipping method: Collect",
       "Method: Courier",
       "Id: 10492",

@@ -31,7 +31,8 @@ export async function readFields(req: Request): Promise<Record<string, string>> 
   return (await readFieldsAndRepeats(req)).fields;
 }
 
-const MAX_REPEATS = 50;
+/** More than fit in one line of a ticket, so a longer list ends in "…". */
+const MAX_REPEATS = 250;
 
 /**
  * The same, and every answer to a question that was answered more than once.

@@ -202,28 +202,39 @@ const PRIVATE_WORDS = new Set([
   "cardpin", "pinnumber", "expirydate", "expirymonth", "expiryyear",
   "expirationdate", "expmonth", "expyear", "expdate", "iban", "sortcode",
   "routingnumber", "ssn", "socialsecurity", "nationalinsurance", "secret",
-  "otp", "token", "apikey", "authkey", "accesskey", "sessionid",
+  "otp", "token", "apikey", "authkey", "sessionid",
   "securityanswer",
+  // `current_pin` and `user[pass][confirm]`, but not "PIN code" or "Day pass".
+  ...["pin", "pass", "pw"].flatMap((word) => [
+    ...["current", "old", "new", "confirm", "repeat", "retype", "user", "login", "account"].map(
+      (before) => before + word,
+    ),
+    ...["confirm", "confirmation", "repeat", "again"].map((after) => word + after),
+  ]),
 ]);
 
 /** Only as the whole name: "PIN code" is a postcode, and a pass can be a day's. */
 const PRIVATE_NAMES = new Set([
   "pass", "pass1", "pass2", "userpass", "pw", "pw1", "pw2", "userpw", "clave",
-  "pin", "authorization",
+  "pin", "authorization", "accesskey",
 ]);
 
 /**
- * Card numbers by their first digits and length. The ones that start with a 2
- * start at 22, so "2019 2020 2021 2022" is a list of years.
+ * Card numbers by their first digits and length: sixteen for most, fifteen for
+ * American Express, fourteen for Diners Club, nineteen for some UnionPay. The
+ * ones that start with a 2 start at 22, so "2019 2020 2021 2022" is years.
  */
-const CARD_SHAPE = /^(?:2[2-7]\d{14}|[3-6]\d{15}|3[47]\d{13})$/;
+const CARD_SHAPE =
+  /^(?:2[2-7]\d{14}|[3-6]\d{15}|3[47]\d{13}|3(?:0[0-5]|[68]\d)\d{11}|62\d{17})$/;
+const LONGEST_CARD = 19;
 
 /**
  * 2027-01-15 and 15.01.2027. Two in a row have a card's sixteen digits. The
- * year has to look like one, or the last four digits of a card would.
+ * year has to look like one and no digits may lead up to it, or the end of a
+ * card number beside its expiry date would be taken for a date.
  */
 const DATE =
-  /(?<!\d)(?:(?:19|20)\d\d([.-])\d{1,2}\1\d{1,2}|\d{1,2}([.-])\d{1,2}\2(?:19|20)\d\d)(?!\d)/g;
+  /(?<!\d|\d[ .-])(?:(?:19|20)\d\d([.-])\d{1,2}\1\d{1,2}|\d{1,2}([.-])\d{1,2}\2(?:19|20)\d\d)(?!\d)/g;
 
 function isCardNumber(digits: string): boolean {
   if (!CARD_SHAPE.test(digits)) return false;
@@ -251,7 +262,7 @@ function holdsCardNumber(value: string): boolean {
     const groups = run.match(/\d+/g) ?? [];
     for (let from = 0; from < groups.length; from += 1) {
       let digits = "";
-      for (let i = from; i < groups.length && digits.length < 16; i += 1) {
+      for (let i = from; i < groups.length && digits.length < LONGEST_CARD; i += 1) {
         digits += groups[i];
         if (isCardNumber(digits)) return true;
       }
@@ -374,9 +385,11 @@ function extraFields(
     const key = normaliseFieldName(raw);
     const words = wordsOf(raw);
     if (isPlumbing(raw, words, value)) continue;
-    // With spaces, so a card number typed into four boxes is read as one.
-    const secret = looksPrivate(words, key, oneLine(ticked.join(" ")));
-    if (ALIASES.has(key) && shown.has(value)) continue;
+    // A card number typed into four boxes is read as one. Sizes and quantities
+    // are shorter, and enough of them would look like a card.
+    const inBoxes = ticked.length > 1 && ticked.every((v) => /^\s*\d{3,6}\s*$/.test(v));
+    const secret = looksPrivate(words, key, inBoxes ? oneLine(ticked.join(" ")) : value);
+    if (ALIASES.has(key) && ticked.every((v) => shown.has(oneLine(v)))) continue;
     // Never half an emoji, which is not valid text.
     const cut =
       value.length > MAX_VALUE

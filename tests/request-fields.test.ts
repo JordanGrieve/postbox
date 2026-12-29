@@ -65,7 +65,20 @@ describe("a group of tick boxes", () => {
   it("stops at a limit, however many are posted", async () => {
     const many = Array.from({ length: 5_000 }, (_, i): [string, string] => ["q[]", `a${i}`]);
     const { repeats } = await readFieldsAndRepeats(posted(many));
-    expect(repeats.get("q[]")).toHaveLength(50);
+    expect(repeats.get("q[]")).toHaveLength(250);
+    // The shortest answers there are, and the client can still see it was cut.
+    const [line] = await lines(many.map(([name]): [string, string] => [name, "a"]));
+    expect(line).toMatch(/a, a…$|a,…$/);
+  });
+
+  it("shows sizes and quantities, however many there are", async () => {
+    const hidden: string[] = [];
+    for (let first = 20; first <= 60; first += 1) {
+      const sizes = Array.from({ length: 24 }, (_, i) => String(first + i * 2));
+      const [line] = await lines(sizes.map((size): [string, string] => ["sizes[]", size]));
+      if (line !== `Sizes: ${sizes.join(", ")}`) hidden.push(line);
+    }
+    expect(hidden).toEqual([]);
   });
 });
 
@@ -80,6 +93,10 @@ describe("a name or email given twice", () => {
   ] as [string, string][][])("leaves the customer who they were", async (...more) => {
     const read = await enquiry(more);
     expect([read.name, read.email]).toEqual(["Priya", "priya@example.com"]);
+  });
+
+  it("is not said again when both are the same", async () => {
+    expect(await lines([["email", "priya@example.com"], ["name", "Priya"]])).toEqual([]);
   });
 
   it("is still the last one given, and the spam trap reads the same", async () => {
