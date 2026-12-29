@@ -555,6 +555,7 @@ export default function WelcomeEmailForm({
                       value={heroAlt}
                       maxLength={200}
                       disabled={saving}
+                      aria-required="true"
                       aria-invalid={heroAltMissing || undefined}
                       aria-describedby={heroAltMissing ? "nw-hero-alt-error" : undefined}
                       onChange={(e) => patchMedia({ heroImageAlt: e.target.value })}

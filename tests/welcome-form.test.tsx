@@ -256,6 +256,7 @@ describe("the welcome email screen", () => {
     show();
     fireEvent.change(screen.getByLabelText(/^Picture/), { target: { value: "https://shop.example/loaf.jpg" } });
     const alt = screen.getByLabelText("Describe the photo") as HTMLInputElement;
+    expect(alt.getAttribute("aria-required"), "said before Save is tried").toBe("true");
     expect(alt.getAttribute("aria-invalid"), "not while it is still being filled in").toBeNull();
     await act(async () => {
       fireEvent.click(saveButton());
