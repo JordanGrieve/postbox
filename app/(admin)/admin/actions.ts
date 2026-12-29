@@ -349,6 +349,9 @@ export async function stopImpersonatingAction(): Promise<void> {
  * Onboard a new client: create their workspace now with a pending INVITE_
  * agent. When someone signs up with the matching email, resolveWorkspace
  * connects them to this workspace (instead of provisioning a blank one).
+ *
+ * Ticking "Beta tester" creates it on the beta plan (29 Dec 2026), so the
+ * invite sent below states the beta's terms and not the trial's.
  */
 export async function createClientAction(formData: FormData): Promise<void> {
   // The row, not just the email: an audit entry has to name a specific
@@ -358,6 +361,7 @@ export async function createClientAction(formData: FormData): Promise<void> {
 
   const name = String(formData.get("name") ?? "").trim().slice(0, 80);
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  const plan = formData.get("plan") === "beta" ? "beta" : "trial";
 
   if (!name) redirect("/admin?error=Client name is required.");
   if (!isValidEmail(email)) redirect("/admin?error=A valid client email is required.");
@@ -385,13 +389,14 @@ export async function createClientAction(formData: FormData): Promise<void> {
     actorAdminId: actor.id,
     actorEmail: actor.email,
     targetLabel: name,
-    detail: `owner ${email}`,
+    detail: plan === "beta" ? `owner ${email}, beta tester` : `owner ${email}`,
   });
 
   const { inviteSecret } = await provisionWorkspace({
     name,
     ownerEmail: email,
     clerkUserId: ownerClerkId(ownerAdmin),
+    plan,
   });
 
   // An operator who owns the workspace is already in the console; an
@@ -415,6 +420,7 @@ export async function createClientAction(formData: FormData): Promise<void> {
     inviterEmail: adminEmail,
     kind: "client",
     secret: inviteSecret,
+    plan,
   });
 
   revalidatePath("/admin");
@@ -509,6 +515,7 @@ export async function resendInviteAction(formData: FormData): Promise<void> {
     inviterEmail: actor.email,
     kind: "client",
     secret: renewed.secret,
+    plan: workspace.plan,
   });
 
   redirect(

@@ -203,6 +203,10 @@ the console. It is free, has no end date, and is never sold: it is not on the
 pricing page, in checkout or in Stripe. The limits are `BETA_LIMITS` in
 `lib/pricing.ts`.
 
+Tick **Beta tester** on the console's New account form to create one: the
+invite then states the beta's terms. For a workspace that already exists, use
+**Give free access** in its details, which sends no email.
+
 | | Trial | Beta tester |
 | --- | --- | --- |
 | Ends | after 30 days, or at 100 conversations | never |

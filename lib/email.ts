@@ -7,7 +7,8 @@ import { recordTransactionalSend } from "./email-quota-store";
 import { EMAIL_LANG, escapeHtml } from "./newsletter";
 // The trial terms and the invite's lifetime are said in the invite itself,
 // from the constants, never as typed numbers (28 Nov 2026).
-import { TRIAL_DAYS, TRIAL_LIMITS } from "./pricing";
+import { BETA_LIMITS, TRIAL_DAYS, TRIAL_LIMITS } from "./pricing";
+import type { PlanState } from "@/db/schema";
 import { INVITE_TTL_HOURS } from "./invite-expiry";
 // An invite's button carries its secret (28 Nov 2026); the link is built here
 // from the secret, so no caller can send a bare /sign-up link by mistake.
@@ -450,18 +451,27 @@ function clientEmailHtml(input: {
 export type InviteKind = "client" | "approved" | "teammate";
 
 /**
- * Who an invite goes to, and the one thing that differs by kind: a "client"
- * or "teammate" invite carries the SECRET of its link (lib/invite-link.ts),
- * and the claim needs it, so the type will not let one be sent without it.
+ * Who an invite goes to, and what differs by kind: a "client" or "teammate"
+ * invite carries the SECRET of its link (lib/invite-link.ts), and the claim
+ * needs it, so the type will not let one be sent without it.
  * An "approved" request has no invite to claim — the workspace is already on
  * the requester's own login — so its button is simply the inbox.
+ *
+ * A "client" invite also names the workspace's `plan`, because it states the
+ * terms (29 Dec 2026). Until then every one promised the free trial, and the
+ * first beta tester was told theirs would end. An approved request
+ * always starts on the trial.
  */
 export type InviteEmail = {
   to: string;
   businessName: string;
   from: string;
   inviterEmail: string;
-} & ({ kind: "client" | "teammate"; secret: string } | { kind: "approved" });
+} & (
+  | { kind: "client"; secret: string; plan: PlanState }
+  | { kind: "teammate"; secret: string }
+  | { kind: "approved" }
+);
 
 /** Where the invite's button goes. */
 function inviteHref(input: InviteEmail): string {
@@ -481,6 +491,28 @@ export function trialTermsLine(startsAt: "first_sign_in" | "today"): string {
   );
 }
 
+/** A beta tester's terms in one sentence, from BETA_LIMITS in lib/pricing.ts. */
+function betaTermsLine(): string {
+  const n = (value: number) => value.toLocaleString("en-GB");
+  return (
+    "You're a beta tester, so Postbox is free, with no end date. You have room for " +
+    `${n(BETA_LIMITS.seats)} people and ${n(BETA_LIMITS.subscribers)} subscribers, and can send ` +
+    `${n(BETA_LIMITS.emails)} emails a month, including ${n(BETA_LIMITS.newslettersPerMonth)} ` +
+    "newsletters. No card needed."
+  );
+}
+
+/**
+ * What a client's invite says about paying. Nothing for a workspace given a
+ * paid plan before its first sign-in (a resent invite can find one): there is
+ * no trial to describe, and Settings → Billing shows what they have.
+ */
+function clientTerms(plan: PlanState): string[] {
+  if (plan === "trial") return [trialTermsLine("first_sign_in")];
+  if (plan === "beta") return [betaTermsLine()];
+  return [];
+}
+
 /** The three things to do once in, as plain text. Shared by both parts. */
 const OWNER_STEPS = [
   "Connect your website's contact form: Settings, then Website & email, has the steps for Wix, Squarespace, Shopify, WordPress and more.",
@@ -489,12 +521,7 @@ const OWNER_STEPS = [
 ];
 
 /** What each kind of invite says, in plain text. The HTML escapes it. */
-function inviteContent(input: {
-  kind: InviteKind;
-  businessName: string;
-  to: string;
-  inviterEmail: string;
-}): {
+function inviteContent(input: InviteEmail): {
   subject: string;
   title: string;
   preheader: string;
@@ -502,7 +529,7 @@ function inviteContent(input: {
   signIn: string;
   cta: string;
   steps: string[] | null;
-  /** Trial terms, then (for an invite that expires) how long it works. */
+  /** The plan's terms, then (for an invite that expires) how long it works. */
   after: string[];
 } {
   const b = input.businessName;
@@ -546,7 +573,7 @@ function inviteContent(input: {
     signIn: "Sign up using this email address — that's how your account connects to your inbox:",
     cta: "Set up your inbox",
     steps: OWNER_STEPS,
-    after: [trialTermsLine("first_sign_in"), expiry],
+    after: [...clientTerms(input.plan), expiry],
   };
 }
 

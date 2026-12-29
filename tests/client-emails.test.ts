@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { TRIAL_DAYS, TRIAL_LIMITS } from "@/lib/pricing";
+import { BETA_LIMITS, TRIAL_DAYS, TRIAL_LIMITS } from "@/lib/pricing";
 import { INVITE_TTL_HOURS } from "@/lib/invite-expiry";
 
 /**
@@ -56,7 +56,7 @@ beforeEach(() => {
 
 describe("a client created by an operator", () => {
   it("gets three next steps, the trial terms and how long the invite works, in both parts", async () => {
-    await sendInviteEmail({ ...base, kind: "client", secret });
+    await sendInviteEmail({ ...base, kind: "client", secret, plan: "trial" });
     const { subject, html, text } = lastSent();
     expect(subject).toBe("Your Open Door Bakery support inbox is ready");
     for (const part of [html, text]) {
@@ -70,6 +70,31 @@ describe("a client created by an operator", () => {
     }
     expect(html).toContain("Set up your inbox");
     expect(html).toMatch(/<ol [^>]*>[\s\S]*<li[\s\S]*<li[\s\S]*<li[\s\S]*<\/ol>/);
+  });
+
+  it("as a beta tester, is told the beta's terms and nothing about a trial", async () => {
+    await sendInviteEmail({ ...base, kind: "client", secret, plan: "beta" });
+    const { html, text } = lastSent();
+    for (const part of [html, text]) {
+      expect(part).toContain("a beta tester, so Postbox is free, with no end date");
+      expect(part).toContain(`${BETA_LIMITS.seats} people`);
+      expect(part).toContain(`${BETA_LIMITS.subscribers} subscribers`);
+      expect(part).toContain(`${BETA_LIMITS.emails.toLocaleString("en-GB")} emails a month`);
+      expect(part).toContain(`${BETA_LIMITS.newslettersPerMonth} newsletters`);
+      expect(part).toContain("Send yourself a test");
+      expect(part).toContain(expiry);
+      expect(part).not.toMatch(/trial/i);
+      expect(part).not.toContain(trialTerms);
+    }
+  });
+
+  it("on a plan given to them, is promised neither a trial nor the beta", async () => {
+    await sendInviteEmail({ ...base, kind: "client", secret, plan: "growth" });
+    const { html, text } = lastSent();
+    for (const part of [html, text]) {
+      expect(part).not.toMatch(/trial|beta/i);
+      expect(part).toContain(expiry);
+    }
   });
 });
 
@@ -114,7 +139,11 @@ describe("the button (28 Nov 2026)", () => {
     request has no invite to claim: its button is the inbox, with no secret.
   */
   it.each(["client", "teammate"] as const)("of a %s invite is the invite link with its secret", async (kind) => {
-    await sendInviteEmail({ ...base, kind, secret });
+    await sendInviteEmail(
+      kind === "client"
+        ? { ...base, kind, secret, plan: "trial" }
+        : { ...base, kind, secret },
+    );
     const { html, text } = lastSent();
     const link = `/invite/${secret}`;
     expect(html).toMatch(new RegExp(`href="[^"]*${link}"`));
@@ -139,7 +168,7 @@ describe("the button (28 Nov 2026)", () => {
 
 describe("every invite", () => {
   it("keeps its language and title, and escapes the business name", async () => {
-    await sendInviteEmail({ ...base, businessName: 'Tea & <b>"Cake"</b>', kind: "client", secret });
+    await sendInviteEmail({ ...base, businessName: 'Tea & <b>"Cake"</b>', kind: "client", secret, plan: "trial" });
     const { html } = lastSent();
     expect(html).toMatch(/<html lang="[a-z-]+">/i);
     expect(html).toMatch(/<title>[^<]+<\/title>/);
