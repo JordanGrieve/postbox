@@ -79,8 +79,8 @@ describe("a client created by an operator", () => {
       expect(part).toContain("a beta tester, so Postbox is free, with no end date");
       expect(part).toContain(`${BETA_LIMITS.seats} people`);
       expect(part).toContain(`${BETA_LIMITS.subscribers} subscribers`);
-      expect(part).toContain(`${BETA_LIMITS.emails.toLocaleString("en-GB")} emails a month`);
-      expect(part).toContain(`${BETA_LIMITS.newslettersPerMonth} newsletters`);
+      expect(part).toContain(`up to ${BETA_LIMITS.newslettersPerMonth} newsletters`);
+      expect(part).toContain(`${BETA_LIMITS.emails.toLocaleString("en-GB")} emails in all`);
       expect(part).toContain("Send yourself a test");
       expect(part).toContain(expiry);
       expect(part).not.toMatch(/trial/i);

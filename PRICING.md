@@ -205,7 +205,10 @@ pricing page, in checkout or in Stripe. The limits are `BETA_LIMITS` in
 
 Tick **Beta tester** on the console's New account form to create one: the
 invite then states the beta's terms. For a workspace that already exists, use
-**Give free access** in its details, which sends no email.
+**Give free access** in its details, which sends no email. If they have not
+signed in yet, press **Resend invite** after it, or the invite they hold still
+promises the trial. An approved access request always starts on the trial, and
+its email says so.
 
 | | Trial | Beta tester |
 | --- | --- | --- |

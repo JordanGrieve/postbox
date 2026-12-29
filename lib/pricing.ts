@@ -187,7 +187,8 @@ export const TRIAL_SEATS = 3;
  *
  * NOT in PLANS, on purpose. Beta is never sold: it must not reach the pricing
  * page, checkout or the Stripe price map, all of which read PLANS. Only an
- * operator puts a workspace on it (compPlan in lib/trial-controls.ts).
+ * operator puts a workspace on it: at creation, from the console's New account
+ * form, or later (compPlan in lib/trial-controls.ts).
  *
  * No ticket ceiling: the trial's exists to end a trial, and this has no end.
  */

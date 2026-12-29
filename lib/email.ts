@@ -496,9 +496,9 @@ function betaTermsLine(): string {
   const n = (value: number) => value.toLocaleString("en-GB");
   return (
     "You're a beta tester, so Postbox is free, with no end date. You have room for " +
-    `${n(BETA_LIMITS.seats)} people and ${n(BETA_LIMITS.subscribers)} subscribers, and can send ` +
-    `${n(BETA_LIMITS.emails)} emails a month, including ${n(BETA_LIMITS.newslettersPerMonth)} ` +
-    "newsletters. No card needed."
+    `${n(BETA_LIMITS.seats)} people and ${n(BETA_LIMITS.subscribers)} subscribers. Each month you can ` +
+    `send up to ${n(BETA_LIMITS.newslettersPerMonth)} newsletters, and ` +
+    `${n(BETA_LIMITS.emails)} emails in all. No card needed.`
   );
 }
 
