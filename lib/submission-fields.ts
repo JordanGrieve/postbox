@@ -66,11 +66,12 @@ function innerName(raw: string): string {
   // Cut before the search: a name that is nothing but opening brackets makes it
   // take time by the square of its length, and anyone can post one.
   const name = raw.slice(0, MAX_NAME);
-  const brackets = name.match(/\[([^\]]*)\]/g);
-  const inner = brackets ? brackets[brackets.length - 1].slice(1, -1) : name;
-  // An empty final segment means an array field like `tags[]`; fall back to
-  // the part before the brackets so `contact[]` does not normalise to "".
-  return inner.trim() === "" ? name.split("[")[0] : inner;
+  const segments = (name.match(/\[([^\]]*)\]/g) ?? [])
+    .map((segment) => segment.slice(1, -1))
+    .filter((segment) => segment.trim() !== "");
+  // An empty final segment means an array field. `contact[services][]` is named
+  // by the segment before it, and `tags[]` by the part before the brackets.
+  return segments.at(-1) ?? name.split("[")[0];
 }
 
 const MAX_NAME = 200;
@@ -109,6 +110,11 @@ const ALIASES = new Set([
   ...EMAIL_ALIASES, ...NAME_ALIASES, ...MESSAGE_ALIASES, ...SUBJECT_ALIASES,
   ...FIRST_ALIASES, ...LAST_ALIASES,
 ]);
+
+/** A name, email, message or subject, under any of its spellings. */
+export function isTicketField(raw: string): boolean {
+  return ALIASES.has(normaliseFieldName(raw));
+}
 
 /**
  * Platform machinery that must never be mistaken for a person's words.
@@ -185,7 +191,7 @@ const LEFT_OUT = "left out, as it looked private";
 const PRIVATE_ANYWHERE = [
   "password", "passwd", "passcode", "passphrase", "pwd", "creditcard",
   "debitcard", "cardnumber", "securitycode", "accountnumber", "passwort",
-  "motdepasse", "contraseña", "wachtwoord",
+  "kennwort", "motdepasse", "contraseña", "wachtwoord",
 ];
 
 /**
@@ -199,16 +205,21 @@ const PRIVATE_WORDS = new Set([
   "cardpin", "pinnumber", "expirydate", "expirymonth", "expiryyear",
   "expirationdate", "expmonth", "expyear", "expdate", "iban", "sortcode",
   "routingnumber", "ssn", "socialsecurity", "nationalinsurance", "secret",
-  "otp", "token", "apikey", "authkey", "sessionid",
+  "otp", "token", "apikey", "authkey", "accesskey", "sessionid",
+  "securityanswer",
 ]);
 
 /** Only as the whole name: "PIN code" is a postcode, and a pass can be a day's. */
 const PRIVATE_NAMES = new Set([
-  "pass", "pass1", "pass2", "userpass", "pin", "authorization",
+  "pass", "pass1", "pass2", "userpass", "pw", "pw1", "pw2", "userpw", "clave",
+  "confirm", "pin", "authorization",
 ]);
 
 /** Card numbers by their first digits and length. */
 const CARD_SHAPE = /^(?:[2-6]\d{15}|3[47]\d{13})$/;
+
+/** 2027-01-15 and 15.01.2027. Two in a row have a card's sixteen digits. */
+const DATE = /(?<!\d)(?:\d{4}([.-])\d{1,2}\1\d{1,2}|\d{1,2}([.-])\d{1,2}\2\d{4})(?!\d)/g;
 
 function isCardNumber(digits: string): boolean {
   if (!CARD_SHAPE.test(digits)) return false;
@@ -226,9 +237,13 @@ function isCardNumber(digits: string): boolean {
  *
  * Groups of digits are joined one at a time from each starting group, so an
  * expiry date or security code after the number does not hide it.
+ *
+ * Only what will be shown is read, and enough past it to finish a number the
+ * cut would fall inside: a field can be megabytes long.
  */
 function holdsCardNumber(value: string): boolean {
-  for (const run of value.match(/\d+(?:[ .-]{1,3}\d+)*/g) ?? []) {
+  const text = value.slice(0, MAX_VALUE + 100).replace(DATE, "/");
+  for (const run of text.match(/\d+(?:[ .-]{1,3}\d+)*/g) ?? []) {
     const groups = run.match(/\d+/g) ?? [];
     for (let from = 0; from < groups.length; from += 1) {
       let digits = "";
@@ -351,7 +366,11 @@ function extraFields(
     if (isPlumbing(raw, words, value)) continue;
     const secret = looksPrivate(words, key, value);
     if (ALIASES.has(key) && shown.has(value)) continue;
-    const cut = value.length > MAX_VALUE ? `${value.slice(0, MAX_VALUE - 1)}…` : value;
+    // Never half an emoji, which is not valid text.
+    const cut =
+      value.length > MAX_VALUE
+        ? `${value.slice(0, MAX_VALUE - 1).replace(/[\uD800-\uDBFF]$/, "")}…`
+        : value;
     const answer = secret ? LEFT_OUT : cut;
     const line = `${label}: ${answer}`;
     if (seen.has(line)) continue;

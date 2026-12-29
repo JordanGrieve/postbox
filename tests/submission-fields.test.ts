@@ -161,6 +161,7 @@ describe("the answers we have no column for", () => {
     "national_insurance_number", "routing_number", "client_secret", "ccv",
     "cardcvv", "cvv_code", "pin_number", "card_pin", "Passwort", "mot_de_passe",
     "contraseña", "session_id", "auth_key", "api_key", "gift_token", "authorization",
+    "pw", "user[pw]", "Kennwort", "clave", "confirm", "access_key", "security_answer",
   ])("hide what was typed into %s", (field) => {
     const { extras } = filled({ [field]: "s3cr3t-value" });
     expect(extras).toEqual([{ label: expect.any(String), value: LEFT_OUT }]);
@@ -188,6 +189,30 @@ describe("the answers we have no column for", () => {
     for (const typed of ["4242424242424241", "490154203237518"]) {
       expect(filled({ imei: typed }).extras, typed).toEqual([{ label: "Imei", value: typed }]);
     }
+  });
+
+  it("show every pair of dates in a year, which has a card's sixteen digits", () => {
+    const day = (n: number) => new Date(Date.UTC(2027, 0, n)).toISOString().slice(0, 10);
+    const british = (iso: string) => iso.split("-").reverse().join(".");
+    const hidden: string[] = [];
+    for (let n = 1; n <= 365; n += 1) {
+      const [from, to] = [day(n), day(n + 7)];
+      for (const typed of [`${from} - ${to}`, `${from} ${to}`, `${british(from)} - ${british(to)}`]) {
+        if (filled({ dates: typed }).extras[0]?.value !== typed) hidden.push(typed);
+      }
+    }
+    expect(hidden).toEqual([]);
+    expect(filled({ notes: "2027-01-15 4242-4242-4242-4242" }).extras[0]?.value).toBe(LEFT_OUT);
+  });
+
+  it("hide a card number the length limit would cut in two", () => {
+    const typed = `${"x".repeat(488)} 4242 4242 4242 4242`;
+    expect(filled({ notes: typed }).extras).toEqual([{ label: "Notes", value: LEFT_OUT }]);
+  });
+
+  it("never end on half an emoji", () => {
+    const [extra] = filled({ story: `${"x".repeat(498)}🎂${"y".repeat(50)}` }).extras;
+    expect(extra.value).toBe(`${"x".repeat(498)}…`);
   });
 
   it("keep a leaving date, card notes, a PIN code and names in any alphabet", () => {
@@ -234,6 +259,13 @@ describe("the answers we have no column for", () => {
   it("are read in good time whatever the field is called", () => {
     const started = performance.now();
     filled({ ["[".repeat(200_000)]: "x" });
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it("are read in good time however long the answer is", () => {
+    const answer = "4 ".repeat(2_200_000);
+    const started = performance.now();
+    filled({ anything: answer });
     expect(performance.now() - started).toBeLessThan(500);
   });
 

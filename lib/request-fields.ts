@@ -9,6 +9,7 @@
  * app/api/subscribe-confirm keeps a form-only reader of its own on purpose:
  * only Postbox's own confirm page posts to it, as a plain HTML form.
  */
+import { isTicketField } from "./submission-fields";
 
 export function isJsonRequest(req: Request): boolean {
   return (req.headers.get("content-type") ?? "").includes("application/json");
@@ -47,12 +48,35 @@ export async function readFields(req: Request): Promise<Record<string, string>> 
   // produce the honest 400.
   try {
     const form = await req.formData();
-    const out: Record<string, string> = {};
+    const answers = new Map<string, string[]>();
     for (const [k, v] of form.entries()) {
-      if (typeof v === "string") out[k] = v;
+      if (typeof v !== "string") continue;
+      const given = answers.get(k);
+      if (!given || !mayRepeat(k)) answers.set(k, [v]);
+      else if (given.length < MAX_TICKS && !given.includes(v)) given.push(v);
     }
+    const out: Record<string, string> = {};
+    for (const [k, given] of answers) out[k] = joinTicks(given);
     return out;
   } catch {
     return {};
   }
+}
+
+const MAX_TICKS = 50;
+
+/**
+ * A group of tick boxes posts one entry for each box ticked, all under one
+ * name. Until 29 Dec 2026 only the last was kept, so somebody who ticked three
+ * services was read as wanting one. A repeated name or email is not a group:
+ * two addresses joined together are not an address, so the last still wins.
+ */
+function mayRepeat(name: string): boolean {
+  return name.endsWith("[]") || !isTicketField(name);
+}
+
+/** Many forms put a hidden "0" before a tick box, for when it is not ticked. */
+function joinTicks(given: string[]): string {
+  if (given.length === 1) return given[0];
+  return given.filter((v) => v.trim() !== "" && v !== "0").join(", ");
 }
