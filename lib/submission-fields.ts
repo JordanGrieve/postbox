@@ -166,6 +166,9 @@ function pick(
 /** One answer from the client's form that is not the name, email or message. */
 export type ExtraField = { label: string; value: string };
 
+/** Every answer posted under one name, for the names posted more than once. */
+export type RepeatedFields = ReadonlyMap<string, readonly string[]>;
+
 /** Caps, because the form's address is public and anyone can post to it. */
 const MAX_EXTRAS = 20;
 const MAX_LABEL = 60;
@@ -185,7 +188,7 @@ const LEFT_OUT = "left out, as it looked private";
 const PRIVATE_ANYWHERE = [
   "password", "passwd", "passcode", "passphrase", "pwd", "creditcard",
   "debitcard", "cardnumber", "securitycode", "accountnumber", "passwort",
-  "motdepasse", "contraseña", "wachtwoord",
+  "kennwort", "motdepasse", "contraseña", "wachtwoord",
 ];
 
 /**
@@ -200,15 +203,38 @@ const PRIVATE_WORDS = new Set([
   "expirationdate", "expmonth", "expyear", "expdate", "iban", "sortcode",
   "routingnumber", "ssn", "socialsecurity", "nationalinsurance", "secret",
   "otp", "token", "apikey", "authkey", "sessionid",
+  "securityanswer",
+  // `current_pin` and `user[pass][confirm]`, but not "PIN code" or "Day pass".
+  ...["pin", "pass", "pw"].flatMap((word) => [
+    ...["current", "old", "new", "confirm", "repeat", "retype", "user", "login", "account"].map(
+      (before) => before + word,
+    ),
+    ...["confirm", "confirmation", "repeat", "again"].map((after) => word + after),
+  ]),
 ]);
 
 /** Only as the whole name: "PIN code" is a postcode, and a pass can be a day's. */
 const PRIVATE_NAMES = new Set([
-  "pass", "pass1", "pass2", "userpass", "pin", "authorization",
+  "pass", "pass1", "pass2", "userpass", "pw", "pw1", "pw2", "userpw", "clave",
+  "pin", "authorization", "accesskey",
 ]);
 
-/** Card numbers by their first digits and length. */
-const CARD_SHAPE = /^(?:[2-6]\d{15}|3[47]\d{13})$/;
+/**
+ * Card numbers by their first digits and length: sixteen for most, fifteen for
+ * American Express, fourteen for Diners Club, nineteen for some UnionPay. The
+ * ones that start with a 2 start at 22, so "2019 2020 2021 2022" is years.
+ */
+const CARD_SHAPE =
+  /^(?:2[2-7]\d{14}|[3-6]\d{15}|3[47]\d{13}|3(?:0[0-5]|[68]\d)\d{11}|62\d{17})$/;
+const LONGEST_CARD = 19;
+
+/**
+ * 2027-01-15 and 15.01.2027. Two in a row have a card's sixteen digits. The
+ * year has to look like one and no digits may lead up to it, or the end of a
+ * card number beside its expiry date would be taken for a date.
+ */
+const DATE =
+  /(?<!\d|\d[ .-])(?:(?:19|20)\d\d([.-])\d{1,2}\1\d{1,2}|\d{1,2}([.-])\d{1,2}\2(?:19|20)\d\d)(?!\d)/g;
 
 function isCardNumber(digits: string): boolean {
   if (!CARD_SHAPE.test(digits)) return false;
@@ -226,13 +252,17 @@ function isCardNumber(digits: string): boolean {
  *
  * Groups of digits are joined one at a time from each starting group, so an
  * expiry date or security code after the number does not hide it.
+ *
+ * Only what will be shown is read, and enough past it to finish a number the
+ * cut would fall inside: a field can be megabytes long.
  */
 function holdsCardNumber(value: string): boolean {
-  for (const run of value.match(/\d+(?:[ .-]{1,3}\d+)*/g) ?? []) {
+  const text = value.slice(0, MAX_VALUE + 100).replace(DATE, "/");
+  for (const run of text.match(/\d+(?:[ .-]{1,3}\d+)*/g) ?? []) {
     const groups = run.match(/\d+/g) ?? [];
     for (let from = 0; from < groups.length; from += 1) {
       let digits = "";
-      for (let i = from; i < groups.length && digits.length < 16; i += 1) {
+      for (let i = from; i < groups.length && digits.length < LONGEST_CARD; i += 1) {
         digits += groups[i];
         if (isCardNumber(digits)) return true;
       }
@@ -311,11 +341,15 @@ function isPlumbing(raw: string, words: readonly string[], value: string): boole
   );
 }
 
-const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+/** Cut first: a field can be megabytes long, and no message kept is longer. */
+const oneLine = (text: string) => text.slice(0, 20_000).replace(/\s+/g, " ").trim();
 
-/** `order_number` and `contact[Order Number]` → "Order number". */
+/**
+ * `order_number` and `contact[Order Number]` → "Order number", and
+ * `contact[services][]` → "Services".
+ */
 function labelFor(raw: string): string {
-  const words = innerName(raw)
+  const words = innerName(raw.slice(0, MAX_NAME).replace(/\[\]$/, ""))
     .replace(/([a-z])([A-Z])/g, "$1 $2")
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
     .trim()
@@ -335,6 +369,7 @@ function labelFor(raw: string): string {
  */
 function extraFields(
   fields: Record<string, string>,
+  repeats: RepeatedFields,
   shown: ReadonlySet<string>,
 ): ExtraField[] {
   const out: ExtraField[] = [];
@@ -342,16 +377,24 @@ function extraFields(
   let over = 0;
   for (const [raw, given] of Object.entries(fields)) {
     if (typeof given !== "string") continue;
+    const ticked = repeats.get(raw) ?? [given];
     // One line each, so a value cannot pass itself off as another field.
-    const value = oneLine(given);
+    const value = oneLine(ticked.join(", "));
     const label = labelFor(raw);
     if (!value || !label) continue;
     const key = normaliseFieldName(raw);
     const words = wordsOf(raw);
     if (isPlumbing(raw, words, value)) continue;
-    const secret = looksPrivate(words, key, value);
-    if (ALIASES.has(key) && shown.has(value)) continue;
-    const cut = value.length > MAX_VALUE ? `${value.slice(0, MAX_VALUE - 1)}…` : value;
+    // A card number typed into four boxes is read as one. Sizes and quantities
+    // are shorter, and enough of them would look like a card.
+    const inBoxes = ticked.length > 1 && ticked.every((v) => /^\s*\d{3,6}\s*$/.test(v));
+    const secret = looksPrivate(words, key, inBoxes ? oneLine(ticked.join(" ")) : value);
+    if (ALIASES.has(key) && ticked.every((v) => shown.has(oneLine(v)))) continue;
+    // Never half an emoji, which is not valid text.
+    const cut =
+      value.length > MAX_VALUE
+        ? `${value.slice(0, MAX_VALUE - 1).replace(/[\uD800-\uDBFF]$/, "")}…`
+        : value;
     const answer = secret ? LEFT_OUT : cut;
     const line = `${label}: ${answer}`;
     if (seen.has(line)) continue;
@@ -380,9 +423,13 @@ export function messageWithExtras(
  *
  * Returns raw strings — trimming, length caps and validation stay with the
  * caller, which already does all three and is where the honest 400 comes from.
+ *
+ * `repeats` is every answer to a question that was answered more than once. Only
+ * the extra lines read it: two email addresses joined are not an address.
  */
 export function readContactSubmission(
   fields: Record<string, string>,
+  repeats: RepeatedFields = new Map(),
 ): ContactSubmission {
   const map = index(fields);
   const used = new Set<string>();
@@ -398,7 +445,7 @@ export function readContactSubmission(
   const message = pick(map, MESSAGE_ALIASES, used);
   const subject = pick(map, SUBJECT_ALIASES, used);
 
-  return { name, email, message, subject, extras: extraFields(fields, used) };
+  return { name, email, message, subject, extras: extraFields(fields, repeats, used) };
 }
 
 /** The newsletter signup asks for less, and reads it the same way. */

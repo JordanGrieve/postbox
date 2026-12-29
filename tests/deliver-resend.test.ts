@@ -134,6 +134,13 @@ describe("classifyResendError", () => {
       classifyResendError({ statusCode: 403, name: "validation_error", message: "The acme.com domain is not verified." }),
     ).toBe("paused");
     expect(classifyResendError({ statusCode: 401, name: "missing_api_key" })).toBe("paused");
+    // The answer Resend really gives for a key that has been replaced.
+    expect(
+      classifyResendError({ statusCode: 400, name: "validation_error", message: "API key is invalid" }),
+    ).toBe("paused");
+    expect(
+      classifyResendError({ statusCode: 400, name: "validation_error", message: "Invalid `to` field." }),
+    ).toBe("permanent");
     expect(isRetryableFailure("paused"), "not worth hammering").toBe(false);
   });
 

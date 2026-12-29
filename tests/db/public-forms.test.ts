@@ -156,6 +156,26 @@ describe("the contact form", () => {
     expect(await inInbox()).toHaveLength(1);
   });
 
+  it("tells the client every box the customer ticked", async () => {
+    const form = new URLSearchParams({
+      name: "Ann Reed",
+      email: testEmail("ticks"),
+      message: "Can you quote?",
+    });
+    for (const service of ["Cleaning", "Gardening", "Painting"]) form.append("services[]", service);
+    const res = await contact.POST(
+      new Request(`https://postbox.test/api/tickets/${key}`, { method: "POST", body: form }),
+      { params: Promise.resolve({ id: key }) },
+    );
+    expect(res.status).toBe(201);
+    const [ticket] = await inInbox();
+    const [message] = await db
+      .select()
+      .from(ticketMessages)
+      .where(eq(ticketMessages.ticketId, ticket!.id));
+    expect(message!.body).toBe("Can you quote?\n\nServices: Cleaning, Gardening, Painting");
+  });
+
   it("refuses an unknown key and writes nothing", async () => {
     // Not key-shaped, so the refusal itself is not logged either.
     const res = await enquire({ name: "A", email: "a@example.com", message: "Hi" }, "nope");
