@@ -303,7 +303,7 @@ allowance, one daily cap and one sending reputation. The controls are the
 suppression on bounce and complaint, the welcome email's unsubscribe link,
 the operator's double opt-in switch, the operator's per-workspace sending
 pause, and the plan email allowances. Per-tenant verified sending domains remain the better
-answer and are an open decision in `HUMAN_ACTIONS.md`. Gmail counts its
+answer and are an open decision. Gmail counts its
 5,000-a-day bulk-sender threshold across subdomains of a primary domain, and
 bulk-sender status never expires, so a marketing subdomain gives observability
 rather than a firewall.

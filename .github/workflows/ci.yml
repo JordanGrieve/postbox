@@ -111,7 +111,7 @@ jobs:
   # (@neondatabase/serverless + drizzle-orm/neon-http), so only a Neon
   # endpoint exercises the driver the product actually uses.
   #
-  # Needs, set once by a human (HUMAN_ACTIONS.md):
+  # Needs, set once by a human:
   #   secret   POSTBOX_NEON_DB   a Neon API key for the project (Jordan's
   #                              name for it; read into NEON_API_KEY below)
   #   variable NEON_PROJECT_ID   Neon → project → Settings
@@ -145,7 +145,7 @@ jobs:
         run: |
           missing=0
           if [ -z "${NEON_API_KEY}" ]; then
-            echo "::error::Repository secret POSTBOX_NEON_DB (the Neon API key) is not set. The database tests need a Neon API key to create their branch (Settings → Secrets and variables → Actions → New repository secret). See HUMAN_ACTIONS.md."
+            echo "::error::Repository secret POSTBOX_NEON_DB (the Neon API key) is not set. The database tests need a Neon API key to create their branch (Settings → Secrets and variables → Actions → New repository secret)."
             missing=1
           fi
           if [ -z "${NEON_PROJECT_ID}" ]; then
