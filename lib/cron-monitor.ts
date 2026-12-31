@@ -18,7 +18,7 @@ import { SWEEPS_PER_DAY } from "./campaign-schedule";
  * Every check-in carries its monitor's config (schedule, margin, runtime,
  * timezone), so the first production run creates the monitor and every run
  * after keeps it in step with this file. Nothing is set up by hand in Sentry
- * except who receives the alert (HUMAN_ACTIONS.md).
+ * except who receives the alert.
  *
  * ── THE SCHEDULES COME FROM THE WORKFLOWS' OWN SOURCE ──
  * Both sweeps' crontabs are derived from SWEEPS_PER_DAY, the constant

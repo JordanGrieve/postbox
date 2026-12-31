@@ -163,11 +163,8 @@ closed on 11 November; see above.
 
 ## Things only Jordan can do
 
-`HUMAN_ACTIONS.md` is the list. The two that matter most, both open since
-August: rotate the three secrets that passed through chat transcripts (Clerk
-live key, Neon password, Resend key), and turn on 2FA for the Google account
-and the Clerk dashboard. Nothing in the repo can tell whether either has
-happened, which is why every review keeps raising them.
+Jordan keeps that list outside the repo, because the repo is public
+(31 December 2026).
 
 New on 11 November: **sign in once as a brand-new user.** A first-time
 sign-in now needs a verified primary address in Clerk. Clerk documents Google

@@ -113,5 +113,5 @@ Give the PR a **Deploy notes** section with:
 - any order it must ship in;
 - any env var to set first.
 
-If something must be applied by hand, say so in DEPLOYMENT.md or
-HUMAN_ACTIONS.md as well.
+If something must be applied by hand, say so in DEPLOYMENT.md as well, and
+tell Jordan.

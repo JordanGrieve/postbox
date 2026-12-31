@@ -130,7 +130,7 @@ export const OPEN_SIGNUP = process.env.OPEN_SIGNUP === "true";
  * No orDefault and no fallback: a wrong key here would post real enquiries
  * into the wrong workspace, which is worse than not accepting them. Unset
  * means /contact says it is not configured yet rather than silently posting
- * nowhere. Set it once the workspace exists — see HUMAN_ACTIONS.md.
+ * nowhere. Set it once the workspace exists.
  */
 export const POSTBOX_CONTACT_KEY =
   process.env.POSTBOX_CONTACT_KEY?.trim() || null;
