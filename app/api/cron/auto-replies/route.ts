@@ -37,7 +37,7 @@ import { withCronMonitor } from "@/lib/cron-monitor";
  *
  * The claim UPDATE latches each row `pending → sending`, so overlapping ticks
  * cannot both send the same one; a tick that arrives before the window opens
- * finds the schedule still closed and re-plans the row instead of sending; and
+ * finds the schedule still closed and re-plans a row not yet tried; and
  * a row whose due time is more than twelve hours stale is dropped rather than
  * delivered, so a sweep that was dead for two days does not mail out a pile of
  * obsolete acknowledgements when it comes back.

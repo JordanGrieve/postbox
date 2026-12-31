@@ -287,10 +287,11 @@ export async function deliverDecidedAutoReply(
     },
     // One acknowledgement per ticket, so one key per ticket. A connection that
     // drops before the answer comes back here as an error, though the email
-    // may have gone, and the sweep tries it again. With the same key Resend
-    // sends nothing the second time and repeats its first answer, for 24
-    // hours. The reply address and not the ticket id: ids repeat from one
-    // database to the next, and the address carries the ticket's own token.
+    // may have gone, and the sweep tries it again. For 24 hours Resend sends
+    // nothing for a key it has seen: it repeats its first answer, or refuses
+    // if the message was edited in between. The reply address and not the
+    // ticket id: ids repeat from one database to the next, and the address
+    // carries the ticket's own token.
     { idempotencyKey: `auto-reply/${replyTo}` },
   );
 
@@ -884,7 +885,7 @@ export async function workThroughPass<
         // Not tried again: if it did go through and another tick has claimed
         // them since, a second go would release rows being sent.
         console.error(
-          `[cron/auto-replies] queue rows ${left.map((r) => r.id).join(", ")} were not started and could not be put back, so they will not be sent:`,
+          `[cron/auto-replies] queue rows ${left.map((r) => r.id).join(", ")} were not started, and putting them back failed. Any still marked as sending will not be sent:`,
           err,
         );
         summary.errored += left.length;
