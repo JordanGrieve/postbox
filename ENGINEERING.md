@@ -90,10 +90,11 @@ before pushing it.
   - `test-and-build` runs `npm run check`. It is the **required** check;
     never rename it, because branch protection names it.
   - `db-tests` runs the real-SQL suite on a throwaway Neon branch.
-- **Scheduled jobs** curl the cron routes: `campaign-sweep.yml` (hourly),
-  `auto-reply-sweep.yml` (every fifteen minutes), `health-check.yml` (daily).
-  `tests/cron-monitor.test.ts` pins each to a Sentry monitor. **Never write a
-  cron expression inside a block comment** (AGENTS.md).
+- **Scheduled jobs** curl the cron routes: `campaign-sweep.yml` and
+  `auto-reply-sweep.yml` (hourly, on the same tick so one database wake serves
+  both), `health-check.yml` (daily). `tests/cron-monitor.test.ts` pins each to
+  a Sentry monitor. **Never write a cron expression inside a block comment**
+  (AGENTS.md).
 
 ## 2. Workflow for every change
 

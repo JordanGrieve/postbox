@@ -736,6 +736,28 @@
   flex: 2 1 220px;
 }
 
+/* A tick box with its words, on a line of its own in a form. The label is the
+   target, so it is what has to be 44px. */
+.pba-check {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  min-height: var(--tap-min, 44px);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.pba-check input {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
 .pba-banner {
   border-radius: var(--radius-16);
   border: 1px solid var(--border);

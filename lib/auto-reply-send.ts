@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { Resend } from "resend";
 import { db } from "@/db";
 import {
@@ -22,16 +22,19 @@ import { isValidTimeZone } from "./business-hours";
 import {
   DEFERRAL_STALE_AFTER_MS,
   extractHeaders,
+  heldReplyMoment,
   planDeferral,
   type AutoReplyConfig,
 } from "./auto-reply";
 import { rateLimitDurable } from "./rate-limit-store";
 import { checkOutbound } from "./outbound-gate-store";
+import { sweepDeadlineReached } from "./campaign-cron";
 import {
   checkAutoReplyRateLimits,
   decideAutoReply,
   type AutoReplyDecision,
   type AutoReplyLimiter,
+  type DecisionInput,
   type SuppressReason,
 } from "./auto-reply-guards";
 
@@ -106,18 +109,24 @@ export async function saveAutoReplyConfig(
   return toConfig(row);
 }
 
+type OutboundKinds = Pick<
+  DecisionInput,
+  "hasAutomatedReply" | "hasHumanReply" | "hasSentReply"
+>;
+
 /**
  * Who has already spoken on this ticket, split the way the guard needs it:
- * our own acknowledgement (the idempotency check) and a human's reply (the
- * `skipIfTeammateReplied` check). One scan, two booleans — asking twice would
- * read the same rows twice and could disagree with itself under a concurrent
- * insert.
+ * our own acknowledgement (the idempotency check), a human's reply (the
+ * `skipIfTeammateReplied` check), and whether one of those replies left (the
+ * closed check). One scan — asking twice would read the same rows twice and
+ * could disagree with itself under a concurrent insert.
  */
-export async function ticketOutboundKinds(
-  ticketId: number,
-): Promise<{ hasAutomatedReply: boolean; hasHumanReply: boolean }> {
+export async function ticketOutboundKinds(ticketId: number): Promise<OutboundKinds> {
   const rows = await db
-    .select({ automated: ticketMessages.automated })
+    .select({
+      automated: ticketMessages.automated,
+      deliveryStatus: ticketMessages.deliveryStatus,
+    })
     .from(ticketMessages)
     .where(
       and(
@@ -130,6 +139,8 @@ export async function ticketOutboundKinds(
     // Rows written before ticket_messages.automated existed default to false
     // and so count as human here. See the column's note in db/schema.ts.
     hasHumanReply: rows.some((r) => !r.automated),
+    // A reply that could not be sent is saved too, as `failed`.
+    hasSentReply: rows.some((r) => !r.automated && r.deliveryStatus !== "failed"),
   };
 }
 
@@ -254,24 +265,35 @@ export async function deliverDecidedAutoReply(
   }
 
   const resend = new Resend(process.env.RESEND_API_KEY);
-  const { data, error } = await resend.emails.send({
-    // Always our verified domain; the workspace name is the display name.
-    from: `${workspace.name} <${EMAIL_FROM_ADDRESS}>`,
-    to: [ticket.customerEmail],
-    subject: decision.subject,
-    text: decision.body,
-    // Per-ticket Reply-To. If the far end IS a robot, its reply threads into
-    // this existing ticket rather than opening a new one — and we only ever
-    // acknowledge ticket CREATION, so the exchange dies there.
-    replyTo: buildReplyTo(ticket.id, ticket.replyToken),
-    headers: {
-      // RFC 3834 — tells other well-behaved responders not to reply to this.
-      "Auto-Submitted": "auto-replied",
-      Precedence: "auto_reply",
-      // Exchange/Outlook's equivalent.
-      "X-Auto-Response-Suppress": "All",
+  // Per-ticket Reply-To. If the far end IS a robot, its reply threads into
+  // this existing ticket rather than opening a new one — and we only ever
+  // acknowledge ticket CREATION, so the exchange dies there.
+  const replyTo = buildReplyTo(ticket.id, ticket.replyToken);
+  const { data, error } = await resend.emails.send(
+    {
+      // Always our verified domain; the workspace name is the display name.
+      from: `${workspace.name} <${EMAIL_FROM_ADDRESS}>`,
+      to: [ticket.customerEmail],
+      subject: decision.subject,
+      text: decision.body,
+      replyTo,
+      headers: {
+        // RFC 3834 — tells other well-behaved responders not to reply to this.
+        "Auto-Submitted": "auto-replied",
+        Precedence: "auto_reply",
+        // Exchange/Outlook's equivalent.
+        "X-Auto-Response-Suppress": "All",
+      },
     },
-  });
+    // One acknowledgement per ticket, so one key per ticket. A connection that
+    // drops before the answer comes back here as an error, though the email
+    // may have gone, and the sweep tries it again. For 24 hours Resend sends
+    // nothing for a key it has seen: it repeats its first answer, or refuses
+    // if the message was edited in between. The reply address and not the
+    // ticket id: ids repeat from one database to the next, and the address
+    // carries the ticket's own token.
+    { idempotencyKey: `auto-reply/${replyTo}` },
+  );
 
   if (error) {
     // Named separately for the same reason as in lib/email.ts: a cap being
@@ -376,7 +398,7 @@ export type AutoReplyDeps = {
   ) => Promise<string | null>;
   loadOutboundKinds: (
     ticketId: number,
-  ) => Promise<{ hasAutomatedReply: boolean; hasHumanReply: boolean }>;
+  ) => Promise<OutboundKinds>;
   enqueueDeferred: (input: {
     workspaceId: number;
     ticketId: number;
@@ -444,6 +466,8 @@ export async function maybeSendAutoReply(input: {
       headers,
       hasAutomatedReply: outbound.hasAutomatedReply,
       hasHumanReply: outbound.hasHumanReply,
+      hasSentReply: outbound.hasSentReply,
+      closed: ticket.status === "closed",
       now,
     });
 
@@ -491,21 +515,40 @@ export async function maybeSendAutoReply(input: {
 // ── The deferred sweep ───────────────────────────────────────────
 
 /**
- * Rows claimed per tick. Small on purpose. The sweep has no deadline pressure —
- * 25 rows every fifteen minutes drains 100 an hour, far above any plausible
- * overnight backlog for a support desk, while keeping one tick's blast radius
- * small if a workspace's config turns out to be pathological.
+ * Rows claimed per pass. Small on purpose: if the function dies half-way, the
+ * rows it had claimed and not reached are replies nobody gets. Running out of
+ * time is not that: workThroughPass puts those rows back.
  *
- * The cadence moved from five minutes to fifteen on 23 August 2026 (commit
- * 42539ef) to stay inside the Neon free compute allowance, which is why the
- * arithmetic here is 100/hour rather than the 300 it used to say. Still ample:
- * the backlog this drains is one night of out-of-hours enquiries for a small
- * business, and held replies are dropped as stale after twelve hours anyway.
+ * A tick runs as many passes as fit (drainAutoReplyQueue). It was one pass of
+ * 25 while the sweep ran every fifteen minutes, 100 rows an hour. The sweep
+ * went hourly on 31 December 2026 to stay inside the Neon free compute
+ * allowance, and one pass of 25 an hour would have left the 26th customer of
+ * a Monday morning waiting until ten o'clock, the 51st until eleven.
  */
-export const AUTO_REPLY_SWEEP_LIMIT = 25;
+export const AUTO_REPLY_SWEEP_LIMIT = 5;
+
+/**
+ * No pass and no reply starts once a tick has run this long. A row took 0.8
+ * seconds against the Docker database (31 December 2026, with no provider
+ * call), which makes a tick good for about fifty.
+ */
+export const AUTO_REPLY_START_DEADLINE_MS = 45_000;
+
+/**
+ * When a tick stops waiting for the reply in hand, so a send that hangs does
+ * not take the rest of its pass down with it. Ten seconds after the last one
+ * may start, and five before the route's sixty are up, to put the rest back.
+ */
+export const AUTO_REPLY_GIVE_UP_MS = 55_000;
 
 /** Provider failures we will re-attempt before giving up on a held reply. */
 const MAX_SEND_ATTEMPTS = 3;
+/**
+ * The least a retry waits. With an hourly sweep it is the next tick in
+ * practice; what this does is keep a failed row out of the same tick's later
+ * passes. A retry that falls due after closing is given up on: see
+ * processDeferredAutoReply.
+ */
 const RETRY_BACKOFF_MS = 15 * 60 * 1000;
 
 type ClaimedQueueRow = {
@@ -524,6 +567,8 @@ export type SweepAutoReplySummary = {
   requeued: number;
   failed: number;
   errored: number;
+  /** Claimed and not started, for want of time. The next tick has them. */
+  putBack: number;
 };
 
 async function settleQueueRow(
@@ -556,6 +601,22 @@ async function requeueQueueRow(
     .where(eq(autoReplyQueue.id, id));
 }
 
+/** Undo a claim on rows nothing was done with: due when they were, no attempt used. */
+async function putBackQueueRows(rows: ClaimedQueueRow[]): Promise<void> {
+  await db
+    .update(autoReplyQueue)
+    .set({ status: "pending", claimedAt: null, updatedAt: sql`now()` })
+    .where(
+      and(
+        inArray(
+          autoReplyQueue.id,
+          rows.map((r) => r.id),
+        ),
+        eq(autoReplyQueue.status, "sending"),
+      ),
+    );
+}
+
 /**
  * Claim a bounded batch of due rows, latching `pending → sending` inside the
  * UPDATE itself.
@@ -566,8 +627,16 @@ async function requeueQueueRow(
  * behind them. Same claim-before-send discipline as lib/campaign-send.ts, for
  * the same reason: the safe direction of failure is "not sent", never "sent
  * twice".
+ *
+ * The cron claims for every workspace. `workspaceId` narrows it to one, for
+ * tests/db, which shares its database with the dev server.
  */
-async function claimDueAutoReplies(limit: number): Promise<ClaimedQueueRow[]> {
+async function claimDueAutoReplies(
+  limit: number,
+  workspaceId?: number,
+): Promise<ClaimedQueueRow[]> {
+  const only =
+    workspaceId === undefined ? sql`` : sql`AND workspace_id = ${workspaceId}`;
   const res = await db.execute(sql`
     UPDATE auto_reply_queue SET
       status = 'sending',
@@ -575,7 +644,7 @@ async function claimDueAutoReplies(limit: number): Promise<ClaimedQueueRow[]> {
       updated_at = now()
     WHERE id IN (
       SELECT id FROM auto_reply_queue
-      WHERE status = 'pending' AND due_at <= now()
+      WHERE status = 'pending' AND due_at <= now() ${only}
       ORDER BY due_at
       LIMIT ${limit}
       FOR UPDATE SKIP LOCKED
@@ -615,7 +684,7 @@ async function claimDueAutoReplies(limit: number): Promise<ClaimedQueueRow[]> {
  *    last night, all honoured, and the body is rendered from today's template;
  *  • `decideAutoReply` runs in full: self and role addresses, the stored
  *    inbound headers, "have we already acknowledged this ticket", "did a human
- *    reply overnight", and the schedule itself;
+ *    reply overnight", "was it closed meanwhile", and the schedule itself;
  *  • the DURABLE rate limiters are consumed here, inside
  *    `deliverDecidedAutoReply` — one per address per ten minutes, three an
  *    hour, sixty per workspace an hour. They therefore do their counting in the
@@ -672,10 +741,21 @@ async function processDeferredAutoReply(
     headers: row.headers,
     hasAutomatedReply: outbound.hasAutomatedReply,
     hasHumanReply: outbound.hasHumanReply,
-    now,
+    hasSentReply: outbound.hasSentReply,
+    closed: ticket.status === "closed",
+    // Only the schedule reads this. A window can open and close between two
+    // ticks, and such a row was due while they were open.
+    now: config ? heldReplyMoment(config, row.dueAt, now) : now,
   });
 
   if (!decision.send) {
+    // Still closed, for a row already tried. Its first try may have gone, and
+    // Resend knows a repeat for 24 hours only. The next opening can be a
+    // weekend away, so this one stops here.
+    if (decision.reason === "schedule" && row.attempts > 0) {
+      await settleQueueRow(row.id, "failed", "send_failed");
+      return "failed";
+    }
     // Still closed. Either the sweep arrived a minute early, or the workspace
     // changed its hours overnight; re-plan against the CURRENT window rather
     // than dropping something we promised to hold.
@@ -738,43 +818,150 @@ export function settlementAfterDelivery(
 }
 
 /**
- * One tick of the deferred-acknowledgement worker. Driven by
- * GET /api/cron/auto-replies.
- *
- * Bounded and resumable: it claims at most `limit` rows and returns. There is
- * no loop that drains the queue, because the next tick continues and a function
- * that runs until it is killed loses whatever it was half-way through.
+ * One pass of the deferred-acknowledgement worker. Bounded and resumable: it
+ * claims at most `limit` rows, deals with every one it has time for, puts the
+ * others back, and returns.
  */
 export async function sweepAutoReplyQueue({
   limit = AUTO_REPLY_SWEEP_LIMIT,
   now = new Date(),
-}: { limit?: number; now?: Date } = {}): Promise<SweepAutoReplySummary> {
-  const claimed = await claimDueAutoReplies(limit);
+  tickStartedAt,
+  workspaceId,
+}: {
+  limit?: number;
+  now?: Date;
+  /** Required: a pass timed from its own start would never run out of time. */
+  tickStartedAt: number;
+  workspaceId?: number;
+}): Promise<SweepAutoReplySummary> {
+  const claimed = await claimDueAutoReplies(limit, workspaceId);
+  return workThroughPass(claimed, tickStartedAt, {
+    handle: (row) => processDeferredAutoReply(row, now),
+    putBack: putBackQueueRows,
+    nowMs: () => Date.now(),
+  });
+}
+
+/** The IO `workThroughPass` needs, injectable so the clock can be tested. */
+export type PassDeps<Row> = {
+  handle: (row: Row) => Promise<"sent" | "suppressed" | "requeued" | "failed">;
+  putBack: (rows: Row[]) => Promise<void>;
+  nowMs: () => number;
+};
+
+/**
+ * Deal with a pass's rows in turn, for as long as the tick has time.
+ *
+ * A claimed row is `sending`, and nothing ever claims it again. So the rows
+ * not started go back to `pending`. The one in hand when time runs out does
+ * not: it cannot be cancelled, and may still settle itself. If it fails and
+ * queues itself again, the key in deliverDecidedAutoReply is what stops the
+ * customer hearing twice.
+ */
+export async function workThroughPass<
+  Row extends Pick<ClaimedQueueRow, "id" | "workspaceId">,
+>(
+  rows: Row[],
+  tickStartedAt: number,
+  { handle, putBack, nowMs }: PassDeps<Row>,
+): Promise<SweepAutoReplySummary> {
   const summary: SweepAutoReplySummary = {
-    claimed: claimed.length,
+    claimed: rows.length,
     sent: 0,
     suppressed: 0,
     requeued: 0,
     failed: 0,
     errored: 0,
+    putBack: 0,
   };
 
-  for (const row of claimed) {
-    try {
-      const result = await processDeferredAutoReply(row, now);
-      summary[result] += 1;
-    } catch (err) {
-      // One bad row must not abandon the rest: they belong to different
-      // tenants. The row is left in `sending` deliberately — it will not be
-      // re-claimed, so a row that reliably throws cannot become a poison pill
-      // that mails the same person on every tick.
-      console.error(
-        `[cron/auto-replies] queue row ${row.id} (workspace ${row.workspaceId}) failed:`,
-        err,
-      );
-      summary.errored += 1;
+  for (const [i, row] of rows.entries()) {
+    if (sweepDeadlineReached(tickStartedAt, nowMs(), AUTO_REPLY_START_DEADLINE_MS)) {
+      const left = rows.slice(i);
+      try {
+        await putBack(left);
+        summary.putBack = left.length;
+      } catch (err) {
+        // Not tried again: if it did go through and another tick has claimed
+        // them since, a second go would release rows being sent.
+        console.error(
+          `[cron/auto-replies] queue rows ${left.map((r) => r.id).join(", ")} were not started, and putting them back failed. Any still marked as sending will not be sent:`,
+          err,
+        );
+        summary.errored += left.length;
+      }
+      break;
     }
+
+    const which = `queue row ${row.id} (workspace ${row.workspaceId})`;
+    // One bad row must not abandon the rest: they belong to different
+    // tenants. The row is left in `sending` deliberately — it will not be
+    // re-claimed, so a row that reliably throws cannot become a poison pill
+    // that mails the same person on every tick.
+    const work = handle(row).catch((err: unknown) => {
+      console.error(`[cron/auto-replies] ${which} failed:`, err);
+      return "errored" as const;
+    });
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<"late">((resolve) => {
+      const left = tickStartedAt + AUTO_REPLY_GIVE_UP_MS - nowMs();
+      timer = setTimeout(() => resolve("late"), left);
+    });
+    const result = await Promise.race([work, late]);
+    clearTimeout(timer);
+
+    if (result === "late") {
+      console.error(
+        `[cron/auto-replies] ${which} was still sending when the tick ran out of time. It may or may not have gone.`,
+      );
+    }
+    summary[result === "late" ? "errored" : result] += 1;
   }
 
   return summary;
+}
+
+/** The IO `drainAutoReplyQueue` needs, injectable so the loop can be tested. */
+export type DrainDeps = {
+  sweep: (tickStartedAt: number) => Promise<SweepAutoReplySummary>;
+  nowMs: () => number;
+};
+
+/**
+ * One tick: passes of the sweep until the queue is empty or time is short.
+ * Driven by GET /api/cron/auto-replies.
+ *
+ * Whatever a tick has no time for is still `pending`, or put back to it, for
+ * the next one.
+ *
+ * A pass that claims fewer than the limit has emptied the queue. Rows it queued
+ * again are due in the future, so they cannot come round again in this tick,
+ * and one that put rows back had already reached the deadline checked here.
+ */
+export async function drainAutoReplyQueue({
+  workspaceId,
+  sweep = (tickStartedAt) => sweepAutoReplyQueue({ workspaceId, tickStartedAt }),
+  nowMs = () => Date.now(),
+}: Partial<DrainDeps> & { workspaceId?: number } = {}): Promise<SweepAutoReplySummary> {
+  const startedAt = nowMs();
+  const total = await sweep(startedAt);
+  let last = total.claimed;
+
+  while (
+    last >= AUTO_REPLY_SWEEP_LIMIT &&
+    !sweepDeadlineReached(startedAt, nowMs(), AUTO_REPLY_START_DEADLINE_MS)
+  ) {
+    const pass = await sweep(startedAt);
+    total.claimed += pass.claimed;
+    total.sent += pass.sent;
+    total.suppressed += pass.suppressed;
+    total.requeued += pass.requeued;
+    total.failed += pass.failed;
+    total.errored += pass.errored;
+    total.putBack += pass.putBack;
+    last = pass.claimed;
+  }
+
+  return total;
 }

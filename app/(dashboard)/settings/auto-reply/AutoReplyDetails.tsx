@@ -52,7 +52,7 @@ const SEND_TO: { value: AutoReplySchedule; label: string; hint: string }[] = [
   {
     value: "business_hours",
     label: "Only while you’re open",
-    hint: "Messages that arrive while you’re closed get theirs shortly after you open.",
+    hint: "Messages that arrive while you’re closed get theirs soon after you open, usually within the hour.",
   },
   {
     value: "out_of_hours",
@@ -209,7 +209,7 @@ export default function AutoReplyDetails({
                 <span suppressHydrationWarning>
                   Right now it’s {clock}, so you’re {openNow ? "open" : "closed"}
                   {heldUntil
-                    ? ` — a reply would go out shortly after ${describeMoment(heldUntil, config.timezone)}`
+                    ? ` — a reply would go out soon after ${describeMoment(heldUntil, config.timezone)}, usually within the hour`
                     : ""}
                   .
                 </span>
@@ -254,7 +254,7 @@ export default function AutoReplyDetails({
             read={
               !closedMessageUsed ? (
                 <span className="stg-biz-value stg-biz-value--empty">
-                  Not used — nothing goes out while you’re closed
+                  {dropped ? "Not used" : "Not used — replies wait until you open"}
                 </span>
               ) : config.outOfHoursBody?.trim() ? (
                 <span className="stg-biz-value">
@@ -726,6 +726,7 @@ function NeverSentTo({ done }: { done: Done }) {
           <code>List-</code> header).
         </li>
         <li>A conversation you’ve already replied to.</li>
+        <li>A conversation you marked as done without replying.</li>
         <li>The same address more than once in ten minutes, or three times an hour.</li>
       </ul>
       <div className="stg-biz-actions">

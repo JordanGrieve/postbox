@@ -87,7 +87,7 @@ function spyDeps(over: Partial<AutoReplyDeps> = {}) {
     },
     loadOutboundKinds: async () => {
       calls.loadOutboundKinds += 1;
-      return { hasAutomatedReply: false, hasHumanReply: false };
+      return { hasAutomatedReply: false, hasHumanReply: false, hasSentReply: false };
     },
     enqueueDeferred: async (input) => {
       calls.enqueueDeferred.push(input);
@@ -135,6 +135,7 @@ describe("a reply that has already happened stops another", () => {
       loadOutboundKinds: async () => ({
         hasAutomatedReply: true,
         hasHumanReply: false,
+        hasSentReply: false,
       }),
     });
     const out = await maybeSendAutoReply({ workspace, ticket }, deps);
@@ -148,6 +149,7 @@ describe("a reply that has already happened stops another", () => {
       loadOutboundKinds: async () => ({
         hasAutomatedReply: false,
         hasHumanReply: true,
+        hasSentReply: true,
       }),
     });
     const out = await maybeSendAutoReply({ workspace, ticket }, deps);

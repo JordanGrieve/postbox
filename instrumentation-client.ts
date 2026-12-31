@@ -7,7 +7,7 @@ import { SENTRY_DATA_COLLECTION } from "./lib/sentry-data-collection";
  *
  * Errors + tracing only for now — Session Replay and Logs are deliberately
  * deferred: replay would record agents reading real customer support threads,
- * which needs a privacy-policy decision first (see HUMAN_ACTIONS.md).
+ * which needs a privacy-policy decision first.
  */
 Sentry.init({
   dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,

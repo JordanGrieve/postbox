@@ -108,6 +108,17 @@ function show(list: WorkspaceSummary[] = accounts) {
   return screen.getByRole("dialog", { hidden: true }) as HTMLDialogElement;
 }
 
+describe("the New account form", () => {
+  it("sends plan=beta only when Beta tester is ticked, as createClientAction reads it", () => {
+    show();
+    const box = screen.getByRole("checkbox", { name: /^Beta tester/ }) as HTMLInputElement;
+    const planSent = () => new FormData(box.form!).get("plan");
+    expect(planSent()).toBeNull();
+    fireEvent.click(box);
+    expect(planSent()).toBe("beta");
+  });
+});
+
 describe("account details modal", () => {
   it("is closed and empty until a row's Details button is pressed", () => {
     const dialog = show();

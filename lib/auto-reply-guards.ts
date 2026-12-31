@@ -107,6 +107,8 @@ export type SuppressReason =
   | "already_answered"
   // A human got there first, and skipIfTeammateReplied says stay out of it.
   | "teammate_replied"
+  // Marked Done with no email sent: dealt with some other way.
+  | "closed"
   | "schedule";
 
 export type AutoReplyDecision =
@@ -139,6 +141,10 @@ export type DecisionInput = {
    * skipIfTeammateReplied a setting that did nothing.
    */
   hasHumanReply: boolean;
+  /** Did one of those leave? False when every attempt failed to send. */
+  hasSentReply: boolean;
+  /** Is the conversation in Done? Only a held reply can find it there. */
+  closed: boolean;
   now: Date;
 };
 
@@ -190,12 +196,21 @@ export function decideAutoReply(input: DecisionInput): AutoReplyDecision {
     return { send: false, reason: "teammate_replied" };
   }
 
-  // 7. The delay must be one we can actually honour.
+  // 7. Closed with no reply sent: somebody phoned them, or it needed no
+  //    answer, and "we got your message" would arrive after the matter was
+  //    over. Not when a reply WAS sent, because replying moves a conversation
+  //    to Done by itself: refusing every closed one would turn "Send one
+  //    anyway" (6) into a setting that does nothing.
+  if (input.closed && !input.hasSentReply) {
+    return { send: false, reason: "closed" };
+  }
+
+  // 8. The delay must be one we can actually honour.
   if (!isDelaySupported(config.delay)) {
     return { send: false, reason: "delay_unsupported" };
   }
 
-  // 8. Schedule, evaluated in the workspace's own timezone.
+  // 9. Schedule, evaluated in the workspace's own timezone.
   const schedule = evaluateSchedule(
     config.scheduleMode,
     input.now,

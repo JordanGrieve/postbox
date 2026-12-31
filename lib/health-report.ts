@@ -83,10 +83,9 @@ export type HealthReport = {
  * How long a campaign may sit in `sending` with queued rows before it counts
  * as stalled rather than merely slow.
  *
- * The sweep is best-effort and GitHub delays it — observed cadence is nearer
- * twenty minutes than the five the cron expression asks for — and a large
- * audience legitimately takes days to drain. A day of no progress is well past
- * anything the schedule explains.
+ * The sweep is hourly and best-effort, GitHub delays it, and a large audience
+ * legitimately takes days to drain. A day of no progress is well past anything
+ * the schedule explains.
  */
 export const CAMPAIGN_STALL_DAYS = 1;
 
