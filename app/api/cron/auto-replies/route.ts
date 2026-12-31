@@ -37,7 +37,7 @@ import { withCronMonitor } from "@/lib/cron-monitor";
  *
  * The claim UPDATE latches each row `pending → sending`, so overlapping ticks
  * cannot both send the same one; a tick that arrives before the window opens
- * finds the schedule still closed and re-plans the row instead of sending; and
+ * finds the schedule still closed and re-plans a row not yet tried; and
  * a row whose due time is more than twelve hours stale is dropped rather than
  * delivered, so a sweep that was dead for two days does not mail out a pile of
  * obsolete acknowledgements when it comes back.
@@ -49,7 +49,7 @@ export const runtime = "nodejs";
 // Reads headers, and a cached send trigger is not a thing worth leaving to
 // inference.
 export const dynamic = "force-dynamic";
-// AUTO_REPLY_PASS_DEADLINE_MS in lib/auto-reply-send.ts is sized from this.
+// AUTO_REPLY_GIVE_UP_MS in lib/auto-reply-send.ts is sized from this.
 export const maxDuration = 60;
 
 export async function GET(req: Request) {
@@ -72,6 +72,7 @@ export async function GET(req: Request) {
       `[cron/auto-replies] ${summary.claimed} claimed, ${summary.sent} sent, ` +
         `${summary.suppressed} suppressed, ${summary.requeued} requeued, ` +
         `${summary.failed} failed, ${summary.errored} errored, ` +
+        `${summary.putBack} put back, ` +
         `${Date.now() - startedAt}ms`,
     );
 

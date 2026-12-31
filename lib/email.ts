@@ -8,6 +8,7 @@ import { EMAIL_LANG, escapeHtml } from "./newsletter";
 // The trial terms and the invite's lifetime are said in the invite itself,
 // from the constants, never as typed numbers (28 Nov 2026).
 import { BETA_LIMITS, TRIAL_DAYS, TRIAL_LIMITS } from "./pricing";
+import { TRIAL_DAILY_OUTBOUND_CAP } from "./outbound-gate";
 import type { PlanState } from "@/db/schema";
 import { INVITE_TTL_HOURS } from "./invite-expiry";
 // An invite's button carries its secret (28 Nov 2026); the link is built here
@@ -491,14 +492,20 @@ export function trialTermsLine(startsAt: "first_sign_in" | "today"): string {
   );
 }
 
-/** A beta tester's terms in one sentence, from BETA_LIMITS in lib/pricing.ts. */
+/**
+ * A beta tester's terms, from BETA_LIMITS in lib/pricing.ts and the daily cap
+ * in lib/outbound-gate.ts. The daily cap was missing until 31 Dec 2026, and
+ * it is the one a busy day meets first: 1,500 a month sounds like plenty.
+ */
 function betaTermsLine(): string {
   const n = (value: number) => value.toLocaleString("en-GB");
   return (
     "You're a beta tester, so Postbox is free, with no end date. You have room for " +
     `${n(BETA_LIMITS.seats)} people and ${n(BETA_LIMITS.subscribers)} subscribers. Each month you can ` +
     `send up to ${n(BETA_LIMITS.newslettersPerMonth)} newsletters, and ` +
-    `${n(BETA_LIMITS.emails)} emails in all. No card needed.`
+    `${n(BETA_LIMITS.emails)} emails in all. Each day that can include up to ` +
+    `${n(TRIAL_DAILY_OUTBOUND_CAP)} replies and ${n(TRIAL_DAILY_OUTBOUND_CAP)} automatic emails, ` +
+    "such as auto-replies. No card needed."
   );
 }
 

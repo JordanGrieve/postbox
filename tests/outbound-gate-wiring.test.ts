@@ -231,6 +231,32 @@ describe("the auto-reply", () => {
     expect(h.resendSend).toHaveBeenCalledTimes(1);
   });
 
+  it("carries one key per ticket, so a retry cannot send it twice", async () => {
+    // What the SDK gives back when the connection drops before the answer: an
+    // error, though the email may have gone. The sweep tries that one again.
+    h.checkOutbound.mockResolvedValue(allowed);
+    h.resendSend.mockResolvedValueOnce({
+      data: null,
+      error: { name: "application_error", message: "Unable to fetch data.", statusCode: null },
+      headers: null,
+    } satisfies ResendSendResult);
+    const outcome = await deliverDecidedAutoReply(ws, ticket, decision);
+    expect(outcome).toEqual({ sent: false, reason: "send_failed" });
+    expect(h.addMessage).not.toHaveBeenCalled();
+
+    // The template was edited in between. It is still the same acknowledgement.
+    await deliverDecidedAutoReply(ws, ticket, { ...decision, body: "Thank you." });
+    // Another database's ticket 41 is not.
+    await deliverDecidedAutoReply(ws, { ...ticket, replyToken: "other" }, decision);
+
+    const [first, retry, elsewhere] = h.resendSend.mock.calls.map(
+      (call) => (call[1] as { idempotencyKey: string }).idempotencyKey,
+    );
+    expect(first).toMatch(/^auto-reply\/.*-tok@/);
+    expect(retry).toBe(first);
+    expect(elsewhere).not.toBe(first);
+  });
+
   it("a held acknowledgement the gate refused is settled for good, not retried", () => {
     // A retry would fire the whole backlog the moment a pause is lifted, or
     // send past a trial's cap the next morning.

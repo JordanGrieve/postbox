@@ -280,6 +280,8 @@ function decide(overrides: Partial<DecisionInput> = {}) {
     headers: {},
     hasAutomatedReply: false,
     hasHumanReply: false,
+    hasSentReply: false,
+    closed: false,
     now: new Date("2025-07-15T12:00:00Z"), // Tue midday
     ...overrides,
   });
@@ -398,6 +400,29 @@ describe("decideAutoReply", () => {
         config: { ...ENABLED, skipIfTeammateReplied: false },
       }),
     ).toMatchObject({ send: true });
+  });
+
+  it("stays quiet when a conversation was closed without a reply", () => {
+    // Held overnight, and at 09:40 somebody phoned the customer and pressed
+    // Done. Nobody asked for "we got your message" at 10:04.
+    for (const skipIfTeammateReplied of [true, false]) {
+      expect(
+        decide({ closed: true, config: { ...ENABLED, skipIfTeammateReplied } }),
+      ).toEqual({ send: false, reason: "closed" });
+    }
+  });
+
+  it("still sends one anyway when the reply is what closed it", () => {
+    // Replying moves a conversation to Done, so refusing every closed one
+    // would leave "Send one anyway" doing nothing.
+    const anyway = { ...ENABLED, skipIfTeammateReplied: false };
+    expect(
+      decide({ closed: true, hasHumanReply: true, hasSentReply: true, config: anyway }),
+    ).toMatchObject({ send: true });
+    // The reply failed to send, so they phoned and pressed Done themselves.
+    expect(
+      decide({ closed: true, hasHumanReply: true, hasSentReply: false, config: anyway }),
+    ).toEqual({ send: false, reason: "closed" });
   });
 
   it("refuses a delay it cannot honour instead of silently dropping it", () => {

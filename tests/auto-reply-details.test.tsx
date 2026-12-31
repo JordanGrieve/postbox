@@ -61,9 +61,20 @@ describe("AutoReplyDetails — reading", () => {
     expect(screen.getByText("Don’t send one — they’ve already been answered")).toBeTruthy();
   });
 
-  it("says the closed-hours message is unused when nothing goes out while closed", () => {
+  it("says the closed-hours message is unused when replies wait for opening", () => {
+    // Not "nothing goes out while you're closed": a held reply can leave a
+    // little after a short window shuts (heldReplyMoment, lib/auto-reply.ts).
     show({ scheduleMode: "business_hours" });
-    expect(screen.getByText("Not used — nothing goes out while you’re closed")).toBeTruthy();
+    expect(screen.getByText("Not used — replies wait until you open")).toBeTruthy();
+  });
+
+  it("promises no wait for opening when no day is an open one", () => {
+    show({
+      scheduleMode: "business_hours",
+      businessHours: { days: [], start: "09:00", end: "17:00" },
+    });
+    expect(screen.getByText(/^No open days are set/)).toBeTruthy();
+    expect(screen.getByText("Not used")).toBeTruthy();
   });
 });
 
@@ -159,6 +170,7 @@ describe("AutoReplyDetails — reveals", () => {
     show();
     fireEvent.click(screen.getByRole("button", { name: "See the list of who never gets an auto-reply" }));
     expect(screen.getByText(/role or bounce addresses/)).toBeTruthy();
+    expect(screen.getByText("A conversation you marked as done without replying.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Hide the list" }));
     expect(screen.queryByText(/role or bounce addresses/)).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();

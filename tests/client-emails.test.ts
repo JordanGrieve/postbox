@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { BETA_LIMITS, TRIAL_DAYS, TRIAL_LIMITS } from "@/lib/pricing";
 import { INVITE_TTL_HOURS } from "@/lib/invite-expiry";
+import { TRIAL_DAILY_OUTBOUND_CAP } from "@/lib/outbound-gate";
 
 /**
  * The emails Postbox sends its own clients (28 Nov 2026).
@@ -81,6 +82,9 @@ describe("a client created by an operator", () => {
       expect(part).toContain(`${BETA_LIMITS.subscribers} subscribers`);
       expect(part).toContain(`up to ${BETA_LIMITS.newslettersPerMonth} newsletters`);
       expect(part).toContain(`${BETA_LIMITS.emails.toLocaleString("en-GB")} emails in all`);
+      expect(part).toContain(
+        `Each day that can include up to ${TRIAL_DAILY_OUTBOUND_CAP} replies and ${TRIAL_DAILY_OUTBOUND_CAP} automatic emails`,
+      );
       expect(part).toContain("Send yourself a test");
       expect(part).toContain(expiry);
       expect(part).not.toMatch(/trial/i);
