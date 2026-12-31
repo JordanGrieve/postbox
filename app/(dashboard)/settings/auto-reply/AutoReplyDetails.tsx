@@ -254,7 +254,7 @@ export default function AutoReplyDetails({
             read={
               !closedMessageUsed ? (
                 <span className="stg-biz-value stg-biz-value--empty">
-                  Not used — nothing goes out while you’re closed
+                  Not used — replies wait until you open
                 </span>
               ) : config.outOfHoursBody?.trim() ? (
                 <span className="stg-biz-value">
@@ -726,6 +726,7 @@ function NeverSentTo({ done }: { done: Done }) {
           <code>List-</code> header).
         </li>
         <li>A conversation you’ve already replied to.</li>
+        <li>A conversation you marked as done without replying.</li>
         <li>The same address more than once in ten minutes, or three times an hour.</li>
       </ul>
       <div className="stg-biz-actions">

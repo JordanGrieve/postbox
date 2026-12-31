@@ -2,13 +2,13 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { eq, like, or } from "drizzle-orm";
 import { db } from "@/db";
 import { autoReplyQueue, rateLimits, tickets } from "@/db/schema";
-import { DEFAULT_CONFIG } from "@/lib/auto-reply";
+import { DEFAULT_CONFIG, type AutoReplyConfig } from "@/lib/auto-reply";
 import {
   AUTO_REPLY_SWEEP_LIMIT,
   drainAutoReplyQueue,
   saveAutoReplyConfig,
 } from "@/lib/auto-reply-send";
-import { createTicket } from "@/lib/data";
+import { addMessage, createTicket } from "@/lib/data";
 import { testEmail, throwawayWorkspace, type ThrowawayWorkspace } from "./throwaway-workspace";
 
 /**
@@ -60,10 +60,15 @@ afterEach(async () => {
 const minutesFromNow = (minutes: number) => new Date(Date.now() + minutes * MINUTE);
 
 /** Open every day between two moments, given in minutes from now. */
-async function openBetween(from: number, to: number) {
+async function openBetween(
+  from: number,
+  to: number,
+  over: Partial<Pick<AutoReplyConfig, "skipIfTeammateReplied">> = {},
+) {
   const clock = (minutes: number) => minutesFromNow(minutes).toISOString().slice(11, 16);
   await saveAutoReplyConfig(ws.id, {
     ...DEFAULT_CONFIG,
+    ...over,
     enabled: true,
     scheduleMode: "business_hours",
     timezone: "UTC",
@@ -128,6 +133,41 @@ describe("one tick of the held-reply queue", () => {
     await drainAutoReplyQueue({ workspaceId: ws.id });
 
     expect(await queue()).toEqual([PUT_OFF]);
+  }, 60_000);
+
+  it("drops a reply whose conversation was closed while it waited", async () => {
+    await openBetween(-60, 120);
+    await hold(1, minutesFromNow(-30));
+    await db.update(tickets).set({ status: "closed" }).where(eq(tickets.workspaceId, ws.id));
+
+    await drainAutoReplyQueue({ workspaceId: ws.id });
+
+    expect(await queue()).toEqual([{ status: "suppressed", reason: "closed", attempts: 0 }]);
+  }, 60_000);
+
+  it("tells a reply that left from one that failed, once it is closed", async () => {
+    await openBetween(-60, 120, { skipIfTeammateReplied: false });
+    await hold(2, minutesFromNow(-30));
+    const [answered, phoned] = await db
+      .select({ id: tickets.id })
+      .from(tickets)
+      .where(eq(tickets.workspaceId, ws.id))
+      .orderBy(tickets.id);
+    const reply = { direction: "outbound", body: "On its way.", status: "closed" } as const;
+    await addMessage({ ...reply, ticketId: answered.id, deliveryStatus: "sent" });
+    await addMessage({ ...reply, ticketId: phoned.id, deliveryStatus: "failed" });
+
+    await drainAutoReplyQueue({ workspaceId: ws.id });
+
+    const reasons = await db
+      .select({ ticketId: autoReplyQueue.ticketId, reason: autoReplyQueue.reason })
+      .from(autoReplyQueue)
+      .where(eq(autoReplyQueue.workspaceId, ws.id))
+      .orderBy(autoReplyQueue.ticketId);
+    expect(reasons).toEqual([
+      { ticketId: answered.id, reason: "send_failed" },
+      { ticketId: phoned.id, reason: "closed" },
+    ]);
   }, 60_000);
 
   it("leaves a reply that is not due yet", async () => {

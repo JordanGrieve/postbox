@@ -34,6 +34,7 @@ import {
   decideAutoReply,
   type AutoReplyDecision,
   type AutoReplyLimiter,
+  type DecisionInput,
   type SuppressReason,
 } from "./auto-reply-guards";
 
@@ -108,18 +109,24 @@ export async function saveAutoReplyConfig(
   return toConfig(row);
 }
 
+type OutboundKinds = Pick<
+  DecisionInput,
+  "hasAutomatedReply" | "hasHumanReply" | "hasSentReply"
+>;
+
 /**
  * Who has already spoken on this ticket, split the way the guard needs it:
- * our own acknowledgement (the idempotency check) and a human's reply (the
- * `skipIfTeammateReplied` check). One scan, two booleans — asking twice would
- * read the same rows twice and could disagree with itself under a concurrent
- * insert.
+ * our own acknowledgement (the idempotency check), a human's reply (the
+ * `skipIfTeammateReplied` check), and whether one of those replies left (the
+ * closed check). One scan — asking twice would read the same rows twice and
+ * could disagree with itself under a concurrent insert.
  */
-export async function ticketOutboundKinds(
-  ticketId: number,
-): Promise<{ hasAutomatedReply: boolean; hasHumanReply: boolean }> {
+export async function ticketOutboundKinds(ticketId: number): Promise<OutboundKinds> {
   const rows = await db
-    .select({ automated: ticketMessages.automated })
+    .select({
+      automated: ticketMessages.automated,
+      deliveryStatus: ticketMessages.deliveryStatus,
+    })
     .from(ticketMessages)
     .where(
       and(
@@ -132,6 +139,8 @@ export async function ticketOutboundKinds(
     // Rows written before ticket_messages.automated existed default to false
     // and so count as human here. See the column's note in db/schema.ts.
     hasHumanReply: rows.some((r) => !r.automated),
+    // A reply that could not be sent is saved too, as `failed`.
+    hasSentReply: rows.some((r) => !r.automated && r.deliveryStatus !== "failed"),
   };
 }
 
@@ -378,7 +387,7 @@ export type AutoReplyDeps = {
   ) => Promise<string | null>;
   loadOutboundKinds: (
     ticketId: number,
-  ) => Promise<{ hasAutomatedReply: boolean; hasHumanReply: boolean }>;
+  ) => Promise<OutboundKinds>;
   enqueueDeferred: (input: {
     workspaceId: number;
     ticketId: number;
@@ -446,6 +455,8 @@ export async function maybeSendAutoReply(input: {
       headers,
       hasAutomatedReply: outbound.hasAutomatedReply,
       hasHumanReply: outbound.hasHumanReply,
+      hasSentReply: outbound.hasSentReply,
+      closed: ticket.status === "closed",
       now,
     });
 
@@ -637,7 +648,7 @@ async function claimDueAutoReplies(
  *    last night, all honoured, and the body is rendered from today's template;
  *  • `decideAutoReply` runs in full: self and role addresses, the stored
  *    inbound headers, "have we already acknowledged this ticket", "did a human
- *    reply overnight", and the schedule itself;
+ *    reply overnight", "was it closed meanwhile", and the schedule itself;
  *  • the DURABLE rate limiters are consumed here, inside
  *    `deliverDecidedAutoReply` — one per address per ten minutes, three an
  *    hour, sixty per workspace an hour. They therefore do their counting in the
@@ -694,6 +705,8 @@ async function processDeferredAutoReply(
     headers: row.headers,
     hasAutomatedReply: outbound.hasAutomatedReply,
     hasHumanReply: outbound.hasHumanReply,
+    hasSentReply: outbound.hasSentReply,
+    closed: ticket.status === "closed",
     // Only the schedule reads this. A window can open and close between two
     // ticks, and such a row was due while they were open.
     now: config ? heldReplyMoment(config, row.dueAt, now) : now,
