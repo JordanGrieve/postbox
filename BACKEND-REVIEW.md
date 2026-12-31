@@ -382,12 +382,6 @@ Do this first regardless of everything else. All five are small.
 5. S5 — add the consent predicate to the materialising INSERT and the claim
    UPDATE, so it has the same three backstops suppression has.
 
-**Also, off-code:** the secret rotation in `HUMAN_ACTIONS.md` is still open and
-is the oldest unresolved item in the project. Clerk `sk_live`, the Neon
-password and the Resend key all passed through chat transcripts. Nothing in the
-repo can tell whether it has been done, which is why every audit keeps
-re-reporting it. Do it, then tick it there.
-
 ### Phase 1 — Limits (two to three days)
 
 The thing you asked for. Order matters: the counter has to exist before
