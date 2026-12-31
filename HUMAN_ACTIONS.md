@@ -110,11 +110,16 @@ up, confirm or reply to on the AWS side any more.
   that everything merges into, released to `main` in one reviewed PR.
   `DEPLOYMENT.md`, "Staging", has the details. Until that day Preview shared
   production's `DATABASE_URL`, so every pushed branch migrated production.
-- [ ] **Read your Neon CU-hours for last month** — the one number
-  `PRICING.md` could not compute. Three scheduled jobs wake the compute on a
-  fixed cadence (auto-reply sweep every 15 minutes, campaign sweep hourly,
-  health check daily). If usage is near the 100-hour free allowance, the
-  sweep cadence is the cheapest saving available. Neon → Billing.
+- [x] **Read your Neon CU-hours for last month** — done 31 Dec 2026
+  (`PRICING.md` §4 says where they go): most of it was the auto-reply sweep
+  waking the database every fifteen minutes. It goes hourly with the first
+  release after that date, because GitHub runs schedules from `main`.
+- [ ] **Move Neon to the Launch plan** — decided 31 Dec 2026. Launch has no
+  minimum fee: $0.106 a CU-hour and $0.35 a GB-month. Do it at once if Neon
+  emails a usage warning. **How:** Neon Console → Billing → Change plan →
+  Launch. Then Spending limit → Set spending limit, and under "When limit is
+  reached" choose **Only send email alerts**; the default suspends the
+  database. **5 min.**
 - [ ] **Decide on backups** — Neon Free has limited point-in-time recovery.
   Options: Neon paid; a nightly `pg_dump` from GitHub Actions to private
   storage (needs a bucket and keys from you, in secrets, not chat); accept

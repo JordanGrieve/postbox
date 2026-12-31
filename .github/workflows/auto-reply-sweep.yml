@@ -1,9 +1,9 @@
 name: Auto-reply sweep
 
 # Drives GET /api/cron/auto-replies — the deferred acknowledgement worker
-# (lib/auto-reply-send.ts, sweepAutoReplyQueue). One invocation claims at most
-# AUTO_REPLY_SWEEP_LIMIT (25) held acknowledgements that are now due and sends
-# them; the next run continues.
+# (lib/auto-reply-send.ts, drainAutoReplyQueue). One invocation sends the held
+# acknowledgements that are now due, AUTO_REPLY_SWEEP_LIMIT (5) at a time,
+# until none are left or time is short; the next run continues.
 #
 # ── WHY IT EXISTS ──
 #
@@ -29,10 +29,10 @@ name: Auto-reply sweep
 #
 # GitHub scheduled workflows are delayed under runner load, dropped entirely
 # under sustained load with no retry or backfill, and DISABLED AUTOMATICALLY
-# after 60 days without a commit. Observed cadence on the five-minute campaign
-# sweep in this repo is nearer twenty minutes. So a held acknowledgement is
-# "shortly after opening", never "at 09:00:00" — which is why the settings
-# screen says "shortly after" and not a precise time.
+# after 60 days without a commit. In December 2026 the hourly campaign sweep
+# ran every hour, four minutes late at the median and twenty-six at worst. So
+# a held acknowledgement is "soon after opening", never "at 09:00:00" — which
+# is why the settings screen says "usually within the hour" and not a time.
 #
 # If this job stops entirely, held acknowledgements go stale after twelve hours
 # and are then dropped by the sweep rather than delivered days late. The
@@ -40,16 +40,27 @@ name: Auto-reply sweep
 
 on:
   schedule:
-    # Every fifteen minutes, not every five -- see the Neon compute note in
-    # campaign-sweep.yml. This job still matters while sending is blocked,
-    # because it is what releases acknowledgements held overnight, so it is
-    # slowed rather than stopped. The price is that an enquiry held out of
-    # hours is acknowledged up to fifteen minutes after opening instead of
-    # five, which nobody will notice -- and GitHub already delivers this
-    # workflow nearer twenty minutes late anyway, as noted above.
+    # HOURLY, on the same tick as campaign-sweep.yml, since 31 December 2026.
+    #
+    # Each tick wakes the Neon compute, which then stays up for five minutes
+    # (fixed on Free, and no shorter on Launch). At every fifteen minutes this
+    # job alone woke it 96 times a day, nearly always to find nothing due, and
+    # those wakes were most of what the database was up for.
+    #
+    # Sharing the campaign sweep's tick is the point: GitHub usually starts
+    # the two within a minute or so of each other, so one wake serves both.
+    # Moving either one off the hour doubles the wakes. lib/cron-monitor.ts
+    # gives both the same schedule, and tests/cron-monitor.test.ts fails if
+    # this line leaves it.
+    #
+    # The price: a business opening on the hour gets its held replies a few
+    # minutes later, as before; one opening at half past waits for the next
+    # hour. One that is open for less than an hour can be shut again by then,
+    # so heldReplyMoment (lib/auto-reply.ts) sends what fell due while it was
+    # open.
     #
     # See the caveats above: a request, not a guarantee.
-    - cron: '*/15 * * * *'
+    - cron: '0 * * * *'
   # So a human can force a drain from the Actions tab.
   workflow_dispatch:
 
@@ -122,7 +133,7 @@ jobs:
             # Loud and failing, on purpose. A cron that quietly 401s for weeks
             # is how this project lost five weeks on another endpoint; a red
             # run in the Actions tab is the cheapest possible alarm.
-            echo "::error::Auto-reply sweep failed (curl exit ${CURL_EXIT}, HTTP ${STATUS:-unknown}). No held acknowledgements were sent this tick."
+            echo "::error::Auto-reply sweep failed (curl exit ${CURL_EXIT}, HTTP ${STATUS:-unknown}). Some held acknowledgements may still be waiting."
             exit 1
           fi
 

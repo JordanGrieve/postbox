@@ -30,8 +30,8 @@ import { sendTrialReminders, type TrialReminderRun } from "@/lib/trial-reminder-
  *
  * ── WHY THIS IS A SEPARATE JOB ──
  * It would have been cheaper to bolt onto the campaign sweep, which already
- * runs every few minutes and already authenticates. Two reasons not to:
- * a health check running 72 times a day either spams Sentry or needs a
+ * runs hourly and already authenticates. Two reasons not to:
+ * a health check running 24 times a day either spams Sentry or needs a
  * throttle built out of clock arithmetic, and coupling the two means an
  * outage in sending takes the monitoring down with it. The thing that tells
  * you the pipeline is broken should not share a failure mode with the

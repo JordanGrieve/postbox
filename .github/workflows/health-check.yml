@@ -13,7 +13,7 @@ name: Health check
 # This is the part that pushes.
 #
 # ── WHY IT IS NOT PART OF campaign-sweep.yml ──
-# That job runs every few minutes; a health check on the same cadence either
+# That job runs hourly; a health check on the same cadence either
 # spams Sentry or needs a throttle built from clock arithmetic. More
 # importantly, monitoring that shares a schedule with the thing it monitors
 # goes down with it. Separate job, separate failure mode.
@@ -21,8 +21,7 @@ name: Health check
 # ── SAME CAVEATS AS THE SWEEP ──
 # GitHub scheduled workflows are best effort: delayed or dropped under runner
 # load, with no retry and no backfill, and disabled entirely after 60 days with
-# no commits to the default branch. Observed cadence on the five-minute sweep in
-# this repo is nearer twenty minutes. For a daily digest that is harmless — a
+# no commits to the default branch. For a daily digest that is harmless — a
 # missed day is a day late, not a lost alert, because the conditions it reports
 # are all persistent states rather than moments.
 

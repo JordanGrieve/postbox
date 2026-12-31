@@ -1,5 +1,5 @@
 import { json } from "@/lib/http";
-import { sweepAutoReplyQueue } from "@/lib/auto-reply-send";
+import { drainAutoReplyQueue } from "@/lib/auto-reply-send";
 import { authorizeCronRequest, CRON_SECRET_ENV } from "@/lib/campaign-cron";
 import { withCronMonitor } from "@/lib/cron-monitor";
 
@@ -49,6 +49,7 @@ export const runtime = "nodejs";
 // Reads headers, and a cached send trigger is not a thing worth leaving to
 // inference.
 export const dynamic = "force-dynamic";
+// AUTO_REPLY_PASS_DEADLINE_MS in lib/auto-reply-send.ts is sized from this.
 export const maxDuration = 60;
 
 export async function GET(req: Request) {
@@ -65,7 +66,7 @@ export async function GET(req: Request) {
   // a stranger's request must not count as a run. lib/cron-monitor.ts.
   return withCronMonitor("auto-replies", async () => {
     const startedAt = Date.now();
-    const summary = await sweepAutoReplyQueue();
+    const summary = await drainAutoReplyQueue();
 
     console.info(
       `[cron/auto-replies] ${summary.claimed} claimed, ${summary.sent} sent, ` +

@@ -274,6 +274,42 @@ export function planDeferral(
   return nextBusinessHoursOpening(now, config.businessHours, config.timezone);
 }
 
+/**
+ * How long after its due time a held reply may still go out although the
+ * workspace has closed again. Three hours covers an hourly sweep that GitHub
+ * dropped once: two hours between ticks, plus the 26 minutes it was late at
+ * worst in December 2026.
+ */
+export const MISSED_WINDOW_GRACE_MS = 3 * 60 * 60 * 1000;
+
+/**
+ * The moment a held reply's schedule is judged at: now, or its due time when
+ * the sweep arrived after a short window had already closed.
+ *
+ * Without this, a workspace open 12:15 to 13:00 never sends a held reply: the
+ * hourly sweep comes a few minutes past one, finds it closed, and re-plans for
+ * tomorrow, every day. The reply was due while they were open, so a sweep that
+ * is a little late sends it.
+ *
+ * Judged against TODAY'S hours, so a due time that stopped being an open
+ * minute overnight is re-planned as before.
+ */
+export function heldReplyMoment(
+  config: Pick<
+    AutoReplyConfig,
+    "scheduleMode" | "businessHours" | "timezone"
+  >,
+  dueAt: Date,
+  now: Date,
+): Date {
+  if (config.scheduleMode !== "business_hours" || !config.businessHours) return now;
+  const { businessHours, timezone } = config;
+  if (isWithinBusinessHours(now, businessHours, timezone)) return now;
+  const late = now.getTime() - dueAt.getTime();
+  if (late < 0 || late > MISSED_WINDOW_GRACE_MS) return now;
+  return isWithinBusinessHours(dueAt, businessHours, timezone) ? dueAt : now;
+}
+
 export const SCHEDULE_LABELS: Record<AutoReplySchedule, string> = {
   always: "Always",
   business_hours: "During business hours only",

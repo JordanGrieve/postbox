@@ -88,7 +88,7 @@ each with `workflow_dispatch` for a manual run:
 | Workflow | Calls | Cadence | Why that cadence |
 | --- | --- | --- | --- |
 | `campaign-sweep.yml` | `GET /api/cron/campaigns` | hourly | Each tick wakes the Neon compute. Five-minute sweeps ran at roughly 180 CU-hours against a 100-hour free allowance, and Neon answers an overage by suspending the compute. "Send now" sends inside the request, so the hour only governs scheduled campaigns and the safety-net pass. |
-| `auto-reply-sweep.yml` | `GET /api/cron/auto-replies` | every 15 minutes | Drains enquiries held outside business hours once the workspace opens. |
+| `auto-reply-sweep.yml` | `GET /api/cron/auto-replies` | hourly, same tick as the campaign sweep | Sends the replies held outside business hours once the workspace opens. It ran every fifteen minutes in December 2026 and used most of that month's Neon compute (`PRICING.md` §4); sharing the campaign sweep's tick means one wake serves both. |
 | `health-check.yml` | `GET /api/cron/health` | daily, 09:00 UTC | Quiet workspaces, stalled campaigns, rejected ingestion, the daily email quota, all pushed to Sentry. |
 
 `SWEEPS_PER_DAY` in `lib/campaign-schedule.ts` is 24 and every on-screen

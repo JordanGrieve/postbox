@@ -21,9 +21,9 @@ import { SWEEPS_PER_DAY } from "./campaign-schedule";
  * except who receives the alert (HUMAN_ACTIONS.md).
  *
  * ── THE SCHEDULES COME FROM THE WORKFLOWS' OWN SOURCE ──
- * The campaign sweep's crontab is derived from SWEEPS_PER_DAY, the constant
+ * Both sweeps' crontabs are derived from SWEEPS_PER_DAY, the constant
  * tests/campaign-schedule.test.ts already pins to campaign-sweep.yml. The
- * other two have no constant; their crontabs are written here once.
+ * health check has no constant; its crontab is written here once.
  * tests/cron-monitor.test.ts fails if any monitor's crontab differs from its
  * workflow's, and if a scheduled workflow has no monitor at all.
  *
@@ -75,8 +75,8 @@ export function sweepSchedule(runsPerDay: number): MonitorSchedule {
 
   checkinMargin: minutes late a check-in may be before the slot counts as
   missed. GitHub delays scheduled runs, worst at the top of the hour, so the
-  hourly sweep gets half an hour. Sentry advises keeping it no wider than the
-  interval, which is why the quarter-hour job gets fifteen.
+  hourly sweeps get half an hour. Sentry advises keeping it no wider than the
+  interval.
 
   maxRuntime: minutes a run may stay in progress before it counts as failed.
   Each route's maxDuration is sixty seconds and each workflow gives up after
@@ -84,8 +84,8 @@ export function sweepSchedule(runsPerDay: number): MonitorSchedule {
 
   failureIssueThreshold: consecutive missed or failed runs before an issue.
   GitHub drops single ticks as a matter of course, so the frequent jobs alert
-  on a pattern rather than on one lost tick: two hours with no campaign sweep,
-  an hour with no auto-reply sweep. The daily check alerts on its first miss.
+  on a pattern rather than on one lost tick: two hours with no campaign sweep
+  or no auto-reply sweep. The daily check alerts on its first miss.
 */
 export const CRON_MONITORS = {
   campaigns: {
@@ -102,12 +102,13 @@ export const CRON_MONITORS = {
   "auto-replies": {
     slug: "postbox-auto-reply-sweep",
     config: {
-      // Every fifteen minutes, as .github/workflows/auto-reply-sweep.yml says.
-      schedule: { type: "crontab", value: "*/15 * * * *" },
-      checkinMargin: 15,
+      // The campaign sweep's schedule, on purpose: one database wake serves
+      // both jobs (.github/workflows/auto-reply-sweep.yml has the numbers).
+      schedule: sweepSchedule(SWEEPS_PER_DAY),
+      checkinMargin: 30,
       maxRuntime: 5,
       timezone: "UTC",
-      failureIssueThreshold: 4,
+      failureIssueThreshold: 2,
       recoveryThreshold: 1,
     },
   },

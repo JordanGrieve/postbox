@@ -18,7 +18,7 @@ ones to trust.
 > Resend allowance rather than at $0.10 per thousand (the "move transactional
 > to SES" saving in §4 is off the table), and the hero image and products in
 > §7 exist, from URLs on the client's own site rather than uploads. The Neon
-> CU-hours question in §4 is still open and is in `HUMAN_ACTIONS.md`.
+> CU-hours question in §4 was answered on 31 December 2026.
 
 ---
 
@@ -70,7 +70,9 @@ have $19/month for Neon in any spreadsheet, it is stale.
 
 ## 3. What a client actually costs
 
-Email is the only cost that scales with a client. Everything else is fixed.
+Email is the only cost that scales with a client. Everything else is fixed, or
+close to it: Neon follows the hours the inbox is in use, not the number of
+clients using it (§4).
 
 ### Emails per client per month
 
@@ -115,11 +117,11 @@ inbox noise by much more.
 | --- | ---: | ---: | --- |
 | Vercel Pro | $20 | £15.80 | Mandatory. **Per member** — a second seat doubles it |
 | Resend Pro | $20 | £15.80 | Needed the moment one active client exists |
-| Neon | $0–25 | £0–19.75 | Free under 100 CU-hours. **Confirm in the dashboard** |
+| Neon | $0–20 | £0–15.80 | Free under 100 CU-hours. On Launch, about $2 with nobody using it and $19 if the database never sleeps |
 | Clerk | $0 | £0 | 50,000 retained users free |
 | Sentry | $0 | £0 | 5,000 errors free |
 | Domain | — | ~£1 | |
-| **Total** | | **£32.60–£52.35** | |
+| **Total** | | **£32.60–£48.40** | |
 
 **Break-even, at £32.60 of fixed cost:**
 
@@ -146,27 +148,28 @@ combined. That is a real saving worth doing after the SES case is settled, and
 not before, because it would put every ticket reply behind the same unverified
 domain the campaigns are stuck behind.
 
-### The Neon number I could not compute for you
+### What Neon costs (measured 31 December 2026)
 
 Neon bills by CU-hour, and the compute wakes whenever anything touches the
-database. Three scheduled jobs do that on a fixed cadence, whatever the client
-count:
+database, then stays up for five minutes. Three scheduled jobs wake it on a
+fixed cadence, whatever the client count:
 
 | Job | Cadence | Wake-ups a day |
 | --- | --- | ---: |
-| Auto-reply sweep | every 15 minutes | 96 |
-| Campaign sweep | hourly | 24 |
+| Auto-reply sweep | hourly, same tick as the campaign sweep | 24, shared |
+| Campaign sweep | hourly | 24, shared |
 | Health check | daily | 1 |
 
-With a five-minute idle timeout, a wake every fifteen minutes keeps the
-database up roughly a third of the time — about 240 wall-clock hours a month.
-Whether that costs nothing or $25 depends entirely on the compute size, which
-I cannot see from here.
+**In December 2026 nearly all of it went on the sweeps, not on clients.** The
+auto-reply sweep ran every fifteen minutes then, 96 wakes a day. Hourly, the
+scheduled jobs should come to about 20 CU-hours a month, or $2 on Launch.
 
-**Open the Neon dashboard and read the actual CU-hours for last month.** It is
-the single number in this document I had to leave open, and if it is near 100
-then the fifteen-minute sweep — not your clients — is your biggest variable
-cost, and slowing it is the cheapest saving available.
+The rest is people using it. An open inbox somebody is working in keeps the
+database awake, so eight working hours each weekday is about 45 CU-hours a
+month. That is once per hour of the day, not once per client: two clients
+working the same hours cost the same as one. All of these are at 0.25 CU, the
+smallest size, where the database spends nearly all its time; awake all month
+at that size is about 182 CU-hours, or $19 on Launch.
 
 ---
 
@@ -176,8 +179,9 @@ You asked for 30 days or a usage cap, costing about £6.
 
 **A capped trial costs about 6 pence** (£0.063). At today's limits — 100 conversations
 and 100 subscribers — a trial that used every bit of its allowance generates
-roughly 800 emails, which is **$0.08**. The database and hosting costs do not
-move, because the scheduled jobs run whether a trial exists or not.
+roughly 800 emails, which is **$0.08**. The database and hosting costs barely
+move: the scheduled jobs run whether a trial exists or not, and a trial's own
+hours in the inbox mostly overlap everybody else's.
 
 Your £6 budget would buy roughly **76,000 emails** — about 95 trials' worth. No honest trial is
 anywhere near that.
@@ -301,13 +305,11 @@ not.
 
 ## 8. What I could not confirm
 
-1. **Your actual Neon CU-hours.** The one number that could change the fixed
-   costs materially. It is in the Neon dashboard.
-2. **Vercel's European regional rates.** The published CPU, memory and
+1. **Vercel's European regional rates.** The published CPU, memory and
    transfer prices are US "starting at" figures; Europe has a multiplier on a
    separate page.
-3. **SES pricing in eu-west-1.** No regional table is published. Uniform
+2. **SES pricing in eu-west-1.** No regional table is published. Uniform
    pricing is an inference from its absence, not a stated fact.
-4. **Resend's per-email overage rate.** The page says one exists without
+3. **Resend's per-email overage rate.** The page says one exists without
    publishing it. It does not matter if transactional moves to SES.
-5. **The exchange rate.** £0.79 to the dollar is my assumption throughout.
+4. **The exchange rate.** £0.79 to the dollar is my assumption throughout.
