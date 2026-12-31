@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { Resend } from "resend";
 import { db } from "@/db";
 import {
@@ -504,9 +504,9 @@ export async function maybeSendAutoReply(input: {
 // ── The deferred sweep ───────────────────────────────────────────
 
 /**
- * Rows claimed per pass. Small on purpose: a claimed row that is never reached
- * (the function killed half-way) is a reply that is never sent, and only the
- * rows of the pass in hand are at risk.
+ * Rows claimed per pass. Small on purpose: if the function dies half-way, the
+ * rows it had claimed and not reached are replies nobody gets. Running out of
+ * time is not that: workThroughPass puts those rows back.
  *
  * A tick runs as many passes as fit (drainAutoReplyQueue). It was one pass of
  * 25 while the sweep ran every fifteen minutes, 100 rows an hour. The sweep
@@ -517,12 +517,18 @@ export async function maybeSendAutoReply(input: {
 export const AUTO_REPLY_SWEEP_LIMIT = 5;
 
 /**
- * No new pass starts once a tick has run this long. The route may run for
- * sixty seconds, so the last pass has fifteen for its five rows: three seconds
- * each. A row took 0.8 against the Docker database (31 December 2026, with no
- * provider call), which makes a tick good for about fifty.
+ * No pass and no reply starts once a tick has run this long. A row took 0.8
+ * seconds against the Docker database (31 December 2026, with no provider
+ * call), which makes a tick good for about fifty.
  */
-export const AUTO_REPLY_PASS_DEADLINE_MS = 45_000;
+export const AUTO_REPLY_START_DEADLINE_MS = 45_000;
+
+/**
+ * When a tick stops waiting for the reply in hand, so a send that hangs does
+ * not take the rest of its pass down with it. Ten seconds after the last one
+ * may start, and five before the route's sixty are up, to put the rest back.
+ */
+export const AUTO_REPLY_GIVE_UP_MS = 55_000;
 
 /** Provider failures we will re-attempt before giving up on a held reply. */
 const MAX_SEND_ATTEMPTS = 3;
@@ -579,6 +585,22 @@ async function requeueQueueRow(
       updatedAt: sql`now()`,
     })
     .where(eq(autoReplyQueue.id, id));
+}
+
+/** Undo a claim on rows nothing was done with: due when they were, no attempt used. */
+async function putBackQueueRows(rows: ClaimedQueueRow[]): Promise<void> {
+  await db
+    .update(autoReplyQueue)
+    .set({ status: "pending", claimedAt: null, updatedAt: sql`now()` })
+    .where(
+      and(
+        inArray(
+          autoReplyQueue.id,
+          rows.map((r) => r.id),
+        ),
+        eq(autoReplyQueue.status, "sending"),
+      ),
+    );
 }
 
 /**
@@ -776,20 +798,52 @@ export function settlementAfterDelivery(
 
 /**
  * One pass of the deferred-acknowledgement worker. Bounded and resumable: it
- * claims at most `limit` rows, deals with every one of them, and returns.
+ * claims at most `limit` rows, deals with every one it has time for, puts the
+ * others back, and returns.
  */
 export async function sweepAutoReplyQueue({
   limit = AUTO_REPLY_SWEEP_LIMIT,
   now = new Date(),
+  tickStartedAt = Date.now(),
   workspaceId,
 }: {
   limit?: number;
   now?: Date;
+  tickStartedAt?: number;
   workspaceId?: number;
 } = {}): Promise<SweepAutoReplySummary> {
   const claimed = await claimDueAutoReplies(limit, workspaceId);
+  return workThroughPass(claimed, tickStartedAt, {
+    handle: (row) => processDeferredAutoReply(row, now),
+    putBack: putBackQueueRows,
+    nowMs: () => Date.now(),
+  });
+}
+
+/** The IO `workThroughPass` needs, injectable so the clock can be tested. */
+export type PassDeps<Row> = {
+  handle: (row: Row) => Promise<"sent" | "suppressed" | "requeued" | "failed">;
+  putBack: (rows: Row[]) => Promise<void>;
+  nowMs: () => number;
+};
+
+/**
+ * Deal with a pass's rows in turn, for as long as the tick has time.
+ *
+ * A claimed row is `sending`, and nothing ever claims it again. So a row that
+ * was not started goes back to `pending`, and one that was started never
+ * does: the provider may have taken it, and "not sent" is the safe way to be
+ * wrong, never "sent twice".
+ */
+export async function workThroughPass<
+  Row extends Pick<ClaimedQueueRow, "id" | "workspaceId">,
+>(
+  rows: Row[],
+  tickStartedAt: number,
+  { handle, putBack, nowMs }: PassDeps<Row>,
+): Promise<SweepAutoReplySummary> {
   const summary: SweepAutoReplySummary = {
-    claimed: claimed.length,
+    claimed: rows.length,
     sent: 0,
     suppressed: 0,
     requeued: 0,
@@ -797,21 +851,37 @@ export async function sweepAutoReplyQueue({
     errored: 0,
   };
 
-  for (const row of claimed) {
-    try {
-      const result = await processDeferredAutoReply(row, now);
-      summary[result] += 1;
-    } catch (err) {
-      // One bad row must not abandon the rest: they belong to different
-      // tenants. The row is left in `sending` deliberately — it will not be
-      // re-claimed, so a row that reliably throws cannot become a poison pill
-      // that mails the same person on every tick.
-      console.error(
-        `[cron/auto-replies] queue row ${row.id} (workspace ${row.workspaceId}) failed:`,
-        err,
-      );
-      summary.errored += 1;
+  for (const [i, row] of rows.entries()) {
+    if (sweepDeadlineReached(tickStartedAt, nowMs(), AUTO_REPLY_START_DEADLINE_MS)) {
+      await putBack(rows.slice(i));
+      summary.claimed = i;
+      break;
     }
+
+    const which = `queue row ${row.id} (workspace ${row.workspaceId})`;
+    // One bad row must not abandon the rest: they belong to different
+    // tenants. The row is left in `sending` deliberately — it will not be
+    // re-claimed, so a row that reliably throws cannot become a poison pill
+    // that mails the same person on every tick.
+    const work = handle(row).catch((err: unknown) => {
+      console.error(`[cron/auto-replies] ${which} failed:`, err);
+      return "errored" as const;
+    });
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<"late">((resolve) => {
+      const left = tickStartedAt + AUTO_REPLY_GIVE_UP_MS - nowMs();
+      timer = setTimeout(() => resolve("late"), left);
+    });
+    const result = await Promise.race([work, late]);
+    clearTimeout(timer);
+
+    if (result === "late") {
+      console.error(
+        `[cron/auto-replies] ${which} was still sending when the tick ran out of time. It will not be tried again, because it may have gone.`,
+      );
+    }
+    summary[result === "late" ? "errored" : result] += 1;
   }
 
   return summary;
@@ -819,7 +889,7 @@ export async function sweepAutoReplyQueue({
 
 /** The IO `drainAutoReplyQueue` needs, injectable so the loop can be tested. */
 export type DrainDeps = {
-  sweep: () => Promise<SweepAutoReplySummary>;
+  sweep: (tickStartedAt: number) => Promise<SweepAutoReplySummary>;
   nowMs: () => number;
 };
 
@@ -827,28 +897,27 @@ export type DrainDeps = {
  * One tick: passes of the sweep until the queue is empty or time is short.
  * Driven by GET /api/cron/auto-replies.
  *
- * The deadline is checked BETWEEN passes, never inside one. A pass has already
- * latched its rows to `sending`, so a function killed half-way through loses
- * them; stopping between passes loses nothing, because the rest are still
- * `pending` for the next tick. Same rule as lib/campaign-sweep-run.ts.
+ * Whatever a tick has no time for is still `pending`, or put back to it, for
+ * the next one.
  *
- * A pass that claims fewer than the limit has emptied the queue: rows it put
- * back are due in the future, so they cannot come round again in this tick.
+ * A pass that dealt with fewer than the limit has emptied the queue or run out
+ * of time. Rows it queued again are due in the future, so they cannot come
+ * round again in this tick.
  */
 export async function drainAutoReplyQueue({
   workspaceId,
-  sweep = () => sweepAutoReplyQueue({ workspaceId }),
+  sweep = (tickStartedAt) => sweepAutoReplyQueue({ workspaceId, tickStartedAt }),
   nowMs = () => Date.now(),
 }: Partial<DrainDeps> & { workspaceId?: number } = {}): Promise<SweepAutoReplySummary> {
   const startedAt = nowMs();
-  const total = await sweep();
+  const total = await sweep(startedAt);
   let last = total.claimed;
 
   while (
     last >= AUTO_REPLY_SWEEP_LIMIT &&
-    !sweepDeadlineReached(startedAt, nowMs(), AUTO_REPLY_PASS_DEADLINE_MS)
+    !sweepDeadlineReached(startedAt, nowMs(), AUTO_REPLY_START_DEADLINE_MS)
   ) {
-    const pass = await sweep();
+    const pass = await sweep(startedAt);
     total.claimed += pass.claimed;
     total.sent += pass.sent;
     total.suppressed += pass.suppressed;

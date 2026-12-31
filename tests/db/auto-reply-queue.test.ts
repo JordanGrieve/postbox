@@ -4,9 +4,11 @@ import { db } from "@/db";
 import { autoReplyQueue, rateLimits, tickets } from "@/db/schema";
 import { DEFAULT_CONFIG, type AutoReplyConfig } from "@/lib/auto-reply";
 import {
+  AUTO_REPLY_START_DEADLINE_MS,
   AUTO_REPLY_SWEEP_LIMIT,
   drainAutoReplyQueue,
   saveAutoReplyConfig,
+  sweepAutoReplyQueue,
 } from "@/lib/auto-reply-send";
 import { addMessage, createTicket } from "@/lib/data";
 import { testEmail, throwawayWorkspace, type ThrowawayWorkspace } from "./throwaway-workspace";
@@ -168,6 +170,36 @@ describe("one tick of the held-reply queue", () => {
       { ticketId: answered.id, reason: "send_failed" },
       { ticketId: phoned.id, reason: "closed" },
     ]);
+  }, 60_000);
+
+  it("puts back what it had no time for, and the next tick deals with it", async () => {
+    await openBetween(-60, 120);
+    const dueAt = minutesFromNow(-30);
+    await hold(2, dueAt);
+
+    const late = await sweepAutoReplyQueue({
+      workspaceId: ws.id,
+      tickStartedAt: Date.now() - AUTO_REPLY_START_DEADLINE_MS,
+    });
+
+    expect(late.claimed).toBe(0);
+    const rows = await db
+      .select()
+      .from(autoReplyQueue)
+      .where(eq(autoReplyQueue.workspaceId, ws.id));
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row).toMatchObject({
+        status: "pending",
+        reason: null,
+        attempts: 0,
+        claimedAt: null,
+        dueAt,
+      });
+    }
+
+    await drainAutoReplyQueue({ workspaceId: ws.id });
+    expect(await queue()).toEqual([TRIED, TRIED]);
   }, 60_000);
 
   it("leaves a reply that is not due yet", async () => {

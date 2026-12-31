@@ -1,11 +1,14 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  AUTO_REPLY_PASS_DEADLINE_MS,
+  AUTO_REPLY_GIVE_UP_MS,
+  AUTO_REPLY_START_DEADLINE_MS,
   AUTO_REPLY_SWEEP_LIMIT,
   drainAutoReplyQueue,
+  workThroughPass,
   type DrainDeps,
+  type PassDeps,
   type SweepAutoReplySummary,
 } from "@/lib/auto-reply-send";
 import { maxDuration } from "@/app/api/cron/auto-replies/route";
@@ -71,17 +74,19 @@ describe("one tick of the held-reply sweep", () => {
     expect(q.left()).toBe(500 - total.sent);
   });
 
-  it.each([200, 1000, 2000, 3000])("finishes inside the route's limit at %ims a row", async (rowMs) => {
-    // A row claimed and never reached is a reply nobody gets.
-    const q = fakeQueue(1000, rowMs);
-    await drainAutoReplyQueue(q.deps);
-    expect(q.tookMs()).toBeLessThanOrEqual(maxDuration * 1000);
-  });
-
-  it("leaves the last pass three seconds a row, whatever came before it", () => {
-    // The case above cannot see: quick rows, then the provider slows down.
-    const left = maxDuration * 1000 - AUTO_REPLY_PASS_DEADLINE_MS;
-    expect(left / AUTO_REPLY_SWEEP_LIMIT).toBeGreaterThanOrEqual(3000);
+  it("tells every pass when the tick started, not when the pass did", async () => {
+    // Each pass counting from its own start would never run out of time.
+    const starts: number[] = [];
+    let clock = 1_000_000;
+    await drainAutoReplyQueue({
+      nowMs: () => clock,
+      sweep: async (tickStartedAt) => {
+        starts.push(tickStartedAt);
+        clock += 20_000;
+        return { claimed: FULL, sent: FULL, suppressed: 0, requeued: 0, failed: 0, errored: 0 };
+      },
+    });
+    expect(starts).toEqual([1_000_000, 1_000_000, 1_000_000]);
   });
 
   it("adds up every count, not only the ones that sent", async () => {
@@ -106,6 +111,99 @@ describe("one tick of the held-reply sweep", () => {
       failed: 2,
       errored: 2,
     });
+  });
+});
+
+/**
+ * A claimed row nobody reaches is a reply nobody gets, because nothing claims
+ * a `sending` row twice. So a pass that is short of time puts back what it has
+ * not started, and never what it has: that one may have been sent.
+ */
+describe("a pass that runs out of time", () => {
+  type Row = { id: number; workspaceId: number };
+  const ROWS: Row[] = [1, 2, 3, 4, 5].map((id) => ({ id, workspaceId: 7 }));
+  const after = (ms: number) =>
+    new Promise<"sent">((resolve) => setTimeout(() => resolve("sent"), ms));
+
+  let started: number[];
+  let returned: number[];
+  let errors: string[];
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    started = [];
+    returned = [];
+    errors = [];
+    vi.spyOn(console, "error").mockImplementation((line: unknown) => {
+      errors.push(String(line));
+    });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  /** Run a pass that began `into` ms after its tick, and say how long the tick took. */
+  async function pass(into: number, handle: PassDeps<Row>["handle"]) {
+    const tickStartedAt = Date.now() - into;
+    let endedAt = 0;
+    const work = workThroughPass(ROWS, tickStartedAt, {
+      nowMs: () => Date.now(),
+      handle: (row) => {
+        started.push(row.id);
+        return handle(row);
+      },
+      putBack: async (rows) => {
+        returned.push(...rows.map((r) => r.id));
+      },
+    }).then((summary) => {
+      endedAt = Date.now();
+      return summary;
+    });
+    await vi.advanceTimersByTimeAsync(300_000);
+    return { summary: await work, tookMs: endedAt - tickStartedAt };
+  }
+
+  it("puts back the replies it has not started", async () => {
+    // CodeRabbit's case on #109: starts at 42 seconds, four seconds a reply.
+    const { summary, tookMs } = await pass(42_000, () => after(4_000));
+    expect(started).toEqual([1]);
+    expect(returned).toEqual([2, 3, 4, 5]);
+    expect(summary).toMatchObject({ claimed: 1, sent: 1, errored: 0 });
+    expect(tookMs).toBeLessThan(AUTO_REPLY_GIVE_UP_MS);
+  });
+
+  it("gives up on a send that hangs, keeps that one, and puts back the rest", async () => {
+    const { summary, tookMs } = await pass(5_000, (row) =>
+      row.id === 2 ? new Promise<never>(() => {}) : after(500),
+    );
+    expect(started).toEqual([1, 2]);
+    expect(returned).toEqual([3, 4, 5]);
+    expect(summary).toMatchObject({ claimed: 2, sent: 1, errored: 1 });
+    expect(errors.join()).toContain("queue row 2");
+    expect(tookMs).toBe(AUTO_REPLY_GIVE_UP_MS);
+  });
+
+  it("carries on past a reply that throws", async () => {
+    const { summary } = await pass(0, async (row) => {
+      if (row.id === 1) throw new Error("connection reset");
+      return "sent";
+    });
+    expect(started).toEqual([1, 2, 3, 4, 5]);
+    expect(returned).toEqual([]);
+    expect(summary).toMatchObject({ claimed: 5, sent: 4, errored: 1 });
+  });
+
+  it("leaves no timer behind when there was time for everything", async () => {
+    // A pending one keeps the function alive, which is billed time.
+    const clear = vi.spyOn(globalThis, "clearTimeout");
+    await pass(0, async () => "sent");
+    expect(clear).toHaveBeenCalledTimes(ROWS.length);
+  });
+
+  it("has ten seconds for the last send, and five to put the rest back", () => {
+    expect(AUTO_REPLY_GIVE_UP_MS - AUTO_REPLY_START_DEADLINE_MS).toBeGreaterThanOrEqual(10_000);
+    expect(maxDuration * 1000 - AUTO_REPLY_GIVE_UP_MS).toBeGreaterThanOrEqual(5_000);
   });
 });
 

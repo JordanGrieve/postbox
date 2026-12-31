@@ -49,7 +49,7 @@ export const runtime = "nodejs";
 // Reads headers, and a cached send trigger is not a thing worth leaving to
 // inference.
 export const dynamic = "force-dynamic";
-// AUTO_REPLY_PASS_DEADLINE_MS in lib/auto-reply-send.ts is sized from this.
+// AUTO_REPLY_GIVE_UP_MS in lib/auto-reply-send.ts is sized from this.
 export const maxDuration = 60;
 
 export async function GET(req: Request) {
