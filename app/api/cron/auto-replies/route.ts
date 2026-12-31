@@ -72,6 +72,7 @@ export async function GET(req: Request) {
       `[cron/auto-replies] ${summary.claimed} claimed, ${summary.sent} sent, ` +
         `${summary.suppressed} suppressed, ${summary.requeued} requeued, ` +
         `${summary.failed} failed, ${summary.errored} errored, ` +
+        `${summary.putBack} put back, ` +
         `${Date.now() - startedAt}ms`,
     );
 

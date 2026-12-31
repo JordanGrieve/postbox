@@ -67,6 +67,15 @@ describe("AutoReplyDetails — reading", () => {
     show({ scheduleMode: "business_hours" });
     expect(screen.getByText("Not used — replies wait until you open")).toBeTruthy();
   });
+
+  it("promises no wait for opening when no day is an open one", () => {
+    show({
+      scheduleMode: "business_hours",
+      businessHours: { days: [], start: "09:00", end: "17:00" },
+    });
+    expect(screen.getByText(/^No open days are set/)).toBeTruthy();
+    expect(screen.getByText("Not used")).toBeTruthy();
+  });
 });
 
 describe("AutoReplyDetails — each line saves only itself", () => {

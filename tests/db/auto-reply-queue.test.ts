@@ -78,7 +78,7 @@ async function openBetween(
   });
 }
 
-async function hold(count: number, dueAt: Date) {
+async function hold(count: number, dueAt: Date, attempts = 0) {
   for (let i = 0; i < count; i += 1) {
     const ticket = await createTicket({
       workspaceId: ws.id,
@@ -90,7 +90,7 @@ async function hold(count: number, dueAt: Date) {
     });
     await db
       .insert(autoReplyQueue)
-      .values({ workspaceId: ws.id, ticketId: ticket.id, dueAt });
+      .values({ workspaceId: ws.id, ticketId: ticket.id, dueAt, attempts });
   }
 }
 
@@ -135,6 +135,16 @@ describe("one tick of the held-reply queue", () => {
     await drainAutoReplyQueue({ workspaceId: ws.id });
 
     expect(await queue()).toEqual([PUT_OFF]);
+  }, 60_000);
+
+  it("gives up on a retry rather than hold it for the next opening", async () => {
+    // That can be a weekend away, and Resend knows a repeat for a day only.
+    await openBetween(-300, -200);
+    await hold(1, minutesFromNow(-100), 1);
+
+    await drainAutoReplyQueue({ workspaceId: ws.id });
+
+    expect(await queue()).toEqual([{ status: "failed", reason: "send_failed", attempts: 1 }]);
   }, 60_000);
 
   it("drops a reply whose conversation was closed while it waited", async () => {
@@ -182,7 +192,7 @@ describe("one tick of the held-reply queue", () => {
       tickStartedAt: Date.now() - AUTO_REPLY_START_DEADLINE_MS,
     });
 
-    expect(late.claimed).toBe(0);
+    expect(late).toMatchObject({ claimed: 2, putBack: 2, errored: 0 });
     const rows = await db
       .select()
       .from(autoReplyQueue)

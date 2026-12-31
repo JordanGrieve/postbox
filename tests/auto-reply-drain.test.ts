@@ -23,6 +23,16 @@ import { maxDuration } from "@/app/api/cron/auto-replies/route";
 
 const FULL = AUTO_REPLY_SWEEP_LIMIT;
 
+const NOTHING = {
+  claimed: 0,
+  sent: 0,
+  suppressed: 0,
+  requeued: 0,
+  failed: 0,
+  errored: 0,
+  putBack: 0,
+} satisfies SweepAutoReplySummary;
+
 /** A queue of `waiting` rows, where each row takes `rowMs`. */
 function fakeQueue(waiting: number, rowMs: number) {
   let left = waiting;
@@ -36,14 +46,7 @@ function fakeQueue(waiting: number, rowMs: number) {
       const claimed = Math.min(left, FULL);
       left -= claimed;
       clock += claimed * rowMs;
-      return {
-        claimed,
-        sent: claimed,
-        suppressed: 0,
-        requeued: 0,
-        failed: 0,
-        errored: 0,
-      } satisfies SweepAutoReplySummary;
+      return { ...NOTHING, claimed, sent: claimed };
     },
   } satisfies DrainDeps;
   return { deps, passes: () => passes, left: () => left, tookMs: () => clock - startedAt };
@@ -83,7 +86,7 @@ describe("one tick of the held-reply sweep", () => {
       sweep: async (tickStartedAt) => {
         starts.push(tickStartedAt);
         clock += 20_000;
-        return { claimed: FULL, sent: FULL, suppressed: 0, requeued: 0, failed: 0, errored: 0 };
+        return { ...NOTHING, claimed: FULL, sent: FULL };
       },
     });
     expect(starts).toEqual([1_000_000, 1_000_000, 1_000_000]);
@@ -91,9 +94,9 @@ describe("one tick of the held-reply sweep", () => {
 
   it("adds up every count, not only the ones that sent", async () => {
     const passes: SweepAutoReplySummary[] = [
-      { claimed: FULL, sent: 1, suppressed: 1, requeued: 1, failed: 1, errored: 1 },
-      { claimed: FULL, sent: 3, suppressed: 2, requeued: 0, failed: 0, errored: 0 },
-      { claimed: FULL - 1, sent: 0, suppressed: 0, requeued: 2, failed: 1, errored: 1 },
+      { ...NOTHING, claimed: FULL, sent: 1, suppressed: 1, requeued: 1, failed: 1, errored: 1 },
+      { ...NOTHING, claimed: FULL, sent: 3, suppressed: 2 },
+      { ...NOTHING, claimed: FULL - 1, requeued: 1, failed: 1, errored: 1, putBack: 1 },
     ];
     const total = await drainAutoReplyQueue({
       nowMs: () => 0,
@@ -107,9 +110,10 @@ describe("one tick of the held-reply sweep", () => {
       claimed: FULL * 3 - 1,
       sent: 4,
       suppressed: 3,
-      requeued: 3,
+      requeued: 2,
       failed: 2,
       errored: 2,
+      putBack: 1,
     });
   });
 });
@@ -117,7 +121,7 @@ describe("one tick of the held-reply sweep", () => {
 /**
  * A claimed row nobody reaches is a reply nobody gets, because nothing claims
  * a `sending` row twice. So a pass that is short of time puts back what it has
- * not started, and never what it has: that one may have been sent.
+ * not started, and leaves the one in hand, which may still finish by itself.
  */
 describe("a pass that runs out of time", () => {
   type Row = { id: number; workspaceId: number };
@@ -144,7 +148,11 @@ describe("a pass that runs out of time", () => {
   });
 
   /** Run a pass that began `into` ms after its tick, and say how long the tick took. */
-  async function pass(into: number, handle: PassDeps<Row>["handle"]) {
+  async function pass(
+    into: number,
+    handle: PassDeps<Row>["handle"],
+    putBack: () => Promise<void> = async () => {},
+  ) {
     const tickStartedAt = Date.now() - into;
     let endedAt = 0;
     const work = workThroughPass(ROWS, tickStartedAt, {
@@ -155,6 +163,7 @@ describe("a pass that runs out of time", () => {
       },
       putBack: async (rows) => {
         returned.push(...rows.map((r) => r.id));
+        await putBack();
       },
     }).then((summary) => {
       endedAt = Date.now();
@@ -169,8 +178,16 @@ describe("a pass that runs out of time", () => {
     const { summary, tookMs } = await pass(42_000, () => after(4_000));
     expect(started).toEqual([1]);
     expect(returned).toEqual([2, 3, 4, 5]);
-    expect(summary).toMatchObject({ claimed: 1, sent: 1, errored: 0 });
+    expect(summary).toEqual({ ...NOTHING, claimed: 5, sent: 1, putBack: 4 });
     expect(tookMs).toBeLessThan(AUTO_REPLY_GIVE_UP_MS);
+  });
+
+  it("names the replies it could not put back, and still reports the rest", async () => {
+    const { summary } = await pass(42_000, () => after(4_000), async () => {
+      throw new Error("connection reset");
+    });
+    expect(summary).toEqual({ ...NOTHING, claimed: 5, sent: 1, errored: 4 });
+    expect(errors.join()).toContain("queue rows 2, 3, 4, 5 were not started");
   });
 
   it("gives up on a send that hangs, keeps that one, and puts back the rest", async () => {
@@ -179,7 +196,7 @@ describe("a pass that runs out of time", () => {
     );
     expect(started).toEqual([1, 2]);
     expect(returned).toEqual([3, 4, 5]);
-    expect(summary).toMatchObject({ claimed: 2, sent: 1, errored: 1 });
+    expect(summary).toEqual({ ...NOTHING, claimed: 5, sent: 1, errored: 1, putBack: 3 });
     expect(errors.join()).toContain("queue row 2");
     expect(tookMs).toBe(AUTO_REPLY_GIVE_UP_MS);
   });
@@ -191,7 +208,7 @@ describe("a pass that runs out of time", () => {
     });
     expect(started).toEqual([1, 2, 3, 4, 5]);
     expect(returned).toEqual([]);
-    expect(summary).toMatchObject({ claimed: 5, sent: 4, errored: 1 });
+    expect(summary).toEqual({ ...NOTHING, claimed: 5, sent: 4, errored: 1 });
   });
 
   it("leaves no timer behind when there was time for everything", async () => {

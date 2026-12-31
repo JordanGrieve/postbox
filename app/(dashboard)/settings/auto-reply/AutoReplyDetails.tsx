@@ -254,7 +254,7 @@ export default function AutoReplyDetails({
             read={
               !closedMessageUsed ? (
                 <span className="stg-biz-value stg-biz-value--empty">
-                  Not used — replies wait until you open
+                  {dropped ? "Not used" : "Not used — replies wait until you open"}
                 </span>
               ) : config.outOfHoursBody?.trim() ? (
                 <span className="stg-biz-value">

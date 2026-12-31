@@ -265,24 +265,34 @@ export async function deliverDecidedAutoReply(
   }
 
   const resend = new Resend(process.env.RESEND_API_KEY);
-  const { data, error } = await resend.emails.send({
-    // Always our verified domain; the workspace name is the display name.
-    from: `${workspace.name} <${EMAIL_FROM_ADDRESS}>`,
-    to: [ticket.customerEmail],
-    subject: decision.subject,
-    text: decision.body,
-    // Per-ticket Reply-To. If the far end IS a robot, its reply threads into
-    // this existing ticket rather than opening a new one — and we only ever
-    // acknowledge ticket CREATION, so the exchange dies there.
-    replyTo: buildReplyTo(ticket.id, ticket.replyToken),
-    headers: {
-      // RFC 3834 — tells other well-behaved responders not to reply to this.
-      "Auto-Submitted": "auto-replied",
-      Precedence: "auto_reply",
-      // Exchange/Outlook's equivalent.
-      "X-Auto-Response-Suppress": "All",
+  // Per-ticket Reply-To. If the far end IS a robot, its reply threads into
+  // this existing ticket rather than opening a new one — and we only ever
+  // acknowledge ticket CREATION, so the exchange dies there.
+  const replyTo = buildReplyTo(ticket.id, ticket.replyToken);
+  const { data, error } = await resend.emails.send(
+    {
+      // Always our verified domain; the workspace name is the display name.
+      from: `${workspace.name} <${EMAIL_FROM_ADDRESS}>`,
+      to: [ticket.customerEmail],
+      subject: decision.subject,
+      text: decision.body,
+      replyTo,
+      headers: {
+        // RFC 3834 — tells other well-behaved responders not to reply to this.
+        "Auto-Submitted": "auto-replied",
+        Precedence: "auto_reply",
+        // Exchange/Outlook's equivalent.
+        "X-Auto-Response-Suppress": "All",
+      },
     },
-  });
+    // One acknowledgement per ticket, so one key per ticket. A connection that
+    // drops before the answer comes back here as an error, though the email
+    // may have gone, and the sweep tries it again. With the same key Resend
+    // sends nothing the second time and repeats its first answer, for 24
+    // hours. The reply address and not the ticket id: ids repeat from one
+    // database to the next, and the address carries the ticket's own token.
+    { idempotencyKey: `auto-reply/${replyTo}` },
+  );
 
   if (error) {
     // Named separately for the same reason as in lib/email.ts: a cap being
@@ -535,7 +545,8 @@ const MAX_SEND_ATTEMPTS = 3;
 /**
  * The least a retry waits. With an hourly sweep it is the next tick in
  * practice; what this does is keep a failed row out of the same tick's later
- * passes. A retry that falls due after closing waits for the next opening.
+ * passes. A retry that falls due after closing is given up on: see
+ * processDeferredAutoReply.
  */
 const RETRY_BACKOFF_MS = 15 * 60 * 1000;
 
@@ -555,6 +566,8 @@ export type SweepAutoReplySummary = {
   requeued: number;
   failed: number;
   errored: number;
+  /** Claimed and not started, for want of time. The next tick has them. */
+  putBack: number;
 };
 
 async function settleQueueRow(
@@ -735,6 +748,13 @@ async function processDeferredAutoReply(
   });
 
   if (!decision.send) {
+    // Still closed, for a row already tried. Its first try may have gone, and
+    // Resend knows a repeat for 24 hours only. The next opening can be a
+    // weekend away, so this one stops here.
+    if (decision.reason === "schedule" && row.attempts > 0) {
+      await settleQueueRow(row.id, "failed", "send_failed");
+      return "failed";
+    }
     // Still closed. Either the sweep arrived a minute early, or the workspace
     // changed its hours overnight; re-plan against the CURRENT window rather
     // than dropping something we promised to hold.
@@ -804,14 +824,15 @@ export function settlementAfterDelivery(
 export async function sweepAutoReplyQueue({
   limit = AUTO_REPLY_SWEEP_LIMIT,
   now = new Date(),
-  tickStartedAt = Date.now(),
+  tickStartedAt,
   workspaceId,
 }: {
   limit?: number;
   now?: Date;
-  tickStartedAt?: number;
+  /** Required: a pass timed from its own start would never run out of time. */
+  tickStartedAt: number;
   workspaceId?: number;
-} = {}): Promise<SweepAutoReplySummary> {
+}): Promise<SweepAutoReplySummary> {
   const claimed = await claimDueAutoReplies(limit, workspaceId);
   return workThroughPass(claimed, tickStartedAt, {
     handle: (row) => processDeferredAutoReply(row, now),
@@ -830,10 +851,11 @@ export type PassDeps<Row> = {
 /**
  * Deal with a pass's rows in turn, for as long as the tick has time.
  *
- * A claimed row is `sending`, and nothing ever claims it again. So a row that
- * was not started goes back to `pending`, and one that was started never
- * does: the provider may have taken it, and "not sent" is the safe way to be
- * wrong, never "sent twice".
+ * A claimed row is `sending`, and nothing ever claims it again. So the rows
+ * not started go back to `pending`. The one in hand when time runs out does
+ * not: it cannot be cancelled, and may still settle itself. If it fails and
+ * queues itself again, the key in deliverDecidedAutoReply is what stops the
+ * customer hearing twice.
  */
 export async function workThroughPass<
   Row extends Pick<ClaimedQueueRow, "id" | "workspaceId">,
@@ -849,12 +871,24 @@ export async function workThroughPass<
     requeued: 0,
     failed: 0,
     errored: 0,
+    putBack: 0,
   };
 
   for (const [i, row] of rows.entries()) {
     if (sweepDeadlineReached(tickStartedAt, nowMs(), AUTO_REPLY_START_DEADLINE_MS)) {
-      await putBack(rows.slice(i));
-      summary.claimed = i;
+      const left = rows.slice(i);
+      try {
+        await putBack(left);
+        summary.putBack = left.length;
+      } catch (err) {
+        // Not tried again: if it did go through and another tick has claimed
+        // them since, a second go would release rows being sent.
+        console.error(
+          `[cron/auto-replies] queue rows ${left.map((r) => r.id).join(", ")} were not started and could not be put back, so they will not be sent:`,
+          err,
+        );
+        summary.errored += left.length;
+      }
       break;
     }
 
@@ -878,7 +912,7 @@ export async function workThroughPass<
 
     if (result === "late") {
       console.error(
-        `[cron/auto-replies] ${which} was still sending when the tick ran out of time. It will not be tried again, because it may have gone.`,
+        `[cron/auto-replies] ${which} was still sending when the tick ran out of time. It may or may not have gone.`,
       );
     }
     summary[result === "late" ? "errored" : result] += 1;
@@ -900,9 +934,9 @@ export type DrainDeps = {
  * Whatever a tick has no time for is still `pending`, or put back to it, for
  * the next one.
  *
- * A pass that dealt with fewer than the limit has emptied the queue or run out
- * of time. Rows it queued again are due in the future, so they cannot come
- * round again in this tick.
+ * A pass that claims fewer than the limit has emptied the queue. Rows it queued
+ * again are due in the future, so they cannot come round again in this tick,
+ * and one that put rows back had already reached the deadline checked here.
  */
 export async function drainAutoReplyQueue({
   workspaceId,
@@ -924,6 +958,7 @@ export async function drainAutoReplyQueue({
     total.requeued += pass.requeued;
     total.failed += pass.failed;
     total.errored += pass.errored;
+    total.putBack += pass.putBack;
     last = pass.claimed;
   }
 
