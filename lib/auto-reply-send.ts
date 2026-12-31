@@ -22,11 +22,13 @@ import { isValidTimeZone } from "./business-hours";
 import {
   DEFERRAL_STALE_AFTER_MS,
   extractHeaders,
+  heldReplyMoment,
   planDeferral,
   type AutoReplyConfig,
 } from "./auto-reply";
 import { rateLimitDurable } from "./rate-limit-store";
 import { checkOutbound } from "./outbound-gate-store";
+import { sweepDeadlineReached } from "./campaign-cron";
 import {
   checkAutoReplyRateLimits,
   decideAutoReply,
@@ -491,21 +493,33 @@ export async function maybeSendAutoReply(input: {
 // ── The deferred sweep ───────────────────────────────────────────
 
 /**
- * Rows claimed per tick. Small on purpose. The sweep has no deadline pressure —
- * 25 rows every fifteen minutes drains 100 an hour, far above any plausible
- * overnight backlog for a support desk, while keeping one tick's blast radius
- * small if a workspace's config turns out to be pathological.
+ * Rows claimed per pass. Small on purpose: a claimed row that is never reached
+ * (the function killed half-way) is a reply that is never sent, and only the
+ * rows of the pass in hand are at risk.
  *
- * The cadence moved from five minutes to fifteen on 23 August 2026 (commit
- * 42539ef) to stay inside the Neon free compute allowance, which is why the
- * arithmetic here is 100/hour rather than the 300 it used to say. Still ample:
- * the backlog this drains is one night of out-of-hours enquiries for a small
- * business, and held replies are dropped as stale after twelve hours anyway.
+ * A tick runs as many passes as fit (drainAutoReplyQueue). It was one pass of
+ * 25 while the sweep ran every fifteen minutes, 100 rows an hour. The sweep
+ * went hourly on 31 December 2026 to stay inside the Neon free compute
+ * allowance, and one pass of 25 an hour would have left the 26th customer of
+ * a Monday morning waiting until ten o'clock, the 51st until eleven.
  */
-export const AUTO_REPLY_SWEEP_LIMIT = 25;
+export const AUTO_REPLY_SWEEP_LIMIT = 5;
+
+/**
+ * No new pass starts once a tick has run this long. The route may run for
+ * sixty seconds, so the last pass has fifteen for its five rows: three seconds
+ * each. A row took 0.8 against the Docker database (31 December 2026, with no
+ * provider call), which makes a tick good for about fifty.
+ */
+export const AUTO_REPLY_PASS_DEADLINE_MS = 45_000;
 
 /** Provider failures we will re-attempt before giving up on a held reply. */
 const MAX_SEND_ATTEMPTS = 3;
+/**
+ * The least a retry waits. With an hourly sweep it is the next tick in
+ * practice; what this does is keep a failed row out of the same tick's later
+ * passes. A retry that falls due after closing waits for the next opening.
+ */
 const RETRY_BACKOFF_MS = 15 * 60 * 1000;
 
 type ClaimedQueueRow = {
@@ -566,8 +580,16 @@ async function requeueQueueRow(
  * behind them. Same claim-before-send discipline as lib/campaign-send.ts, for
  * the same reason: the safe direction of failure is "not sent", never "sent
  * twice".
+ *
+ * The cron claims for every workspace. `workspaceId` narrows it to one, for
+ * tests/db, which shares its database with the dev server.
  */
-async function claimDueAutoReplies(limit: number): Promise<ClaimedQueueRow[]> {
+async function claimDueAutoReplies(
+  limit: number,
+  workspaceId?: number,
+): Promise<ClaimedQueueRow[]> {
+  const only =
+    workspaceId === undefined ? sql`` : sql`AND workspace_id = ${workspaceId}`;
   const res = await db.execute(sql`
     UPDATE auto_reply_queue SET
       status = 'sending',
@@ -575,7 +597,7 @@ async function claimDueAutoReplies(limit: number): Promise<ClaimedQueueRow[]> {
       updated_at = now()
     WHERE id IN (
       SELECT id FROM auto_reply_queue
-      WHERE status = 'pending' AND due_at <= now()
+      WHERE status = 'pending' AND due_at <= now() ${only}
       ORDER BY due_at
       LIMIT ${limit}
       FOR UPDATE SKIP LOCKED
@@ -672,7 +694,9 @@ async function processDeferredAutoReply(
     headers: row.headers,
     hasAutomatedReply: outbound.hasAutomatedReply,
     hasHumanReply: outbound.hasHumanReply,
-    now,
+    // Only the schedule reads this. A window can open and close between two
+    // ticks, and such a row was due while they were open.
+    now: config ? heldReplyMoment(config, row.dueAt, now) : now,
   });
 
   if (!decision.send) {
@@ -738,18 +762,19 @@ export function settlementAfterDelivery(
 }
 
 /**
- * One tick of the deferred-acknowledgement worker. Driven by
- * GET /api/cron/auto-replies.
- *
- * Bounded and resumable: it claims at most `limit` rows and returns. There is
- * no loop that drains the queue, because the next tick continues and a function
- * that runs until it is killed loses whatever it was half-way through.
+ * One pass of the deferred-acknowledgement worker. Bounded and resumable: it
+ * claims at most `limit` rows, deals with every one of them, and returns.
  */
 export async function sweepAutoReplyQueue({
   limit = AUTO_REPLY_SWEEP_LIMIT,
   now = new Date(),
-}: { limit?: number; now?: Date } = {}): Promise<SweepAutoReplySummary> {
-  const claimed = await claimDueAutoReplies(limit);
+  workspaceId,
+}: {
+  limit?: number;
+  now?: Date;
+  workspaceId?: number;
+} = {}): Promise<SweepAutoReplySummary> {
+  const claimed = await claimDueAutoReplies(limit, workspaceId);
   const summary: SweepAutoReplySummary = {
     claimed: claimed.length,
     sent: 0,
@@ -777,4 +802,48 @@ export async function sweepAutoReplyQueue({
   }
 
   return summary;
+}
+
+/** The IO `drainAutoReplyQueue` needs, injectable so the loop can be tested. */
+export type DrainDeps = {
+  sweep: () => Promise<SweepAutoReplySummary>;
+  nowMs: () => number;
+};
+
+/**
+ * One tick: passes of the sweep until the queue is empty or time is short.
+ * Driven by GET /api/cron/auto-replies.
+ *
+ * The deadline is checked BETWEEN passes, never inside one. A pass has already
+ * latched its rows to `sending`, so a function killed half-way through loses
+ * them; stopping between passes loses nothing, because the rest are still
+ * `pending` for the next tick. Same rule as lib/campaign-sweep-run.ts.
+ *
+ * A pass that claims fewer than the limit has emptied the queue: rows it put
+ * back are due in the future, so they cannot come round again in this tick.
+ */
+export async function drainAutoReplyQueue({
+  workspaceId,
+  sweep = () => sweepAutoReplyQueue({ workspaceId }),
+  nowMs = () => Date.now(),
+}: Partial<DrainDeps> & { workspaceId?: number } = {}): Promise<SweepAutoReplySummary> {
+  const startedAt = nowMs();
+  const total = await sweep();
+  let last = total.claimed;
+
+  while (
+    last >= AUTO_REPLY_SWEEP_LIMIT &&
+    !sweepDeadlineReached(startedAt, nowMs(), AUTO_REPLY_PASS_DEADLINE_MS)
+  ) {
+    const pass = await sweep();
+    total.claimed += pass.claimed;
+    total.sent += pass.sent;
+    total.suppressed += pass.suppressed;
+    total.requeued += pass.requeued;
+    total.failed += pass.failed;
+    total.errored += pass.errored;
+    last = pass.claimed;
+  }
+
+  return total;
 }

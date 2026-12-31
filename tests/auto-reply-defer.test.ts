@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   DEFERRAL_HORIZON_DAYS,
+  heldReplyMoment,
+  MISSED_WINDOW_GRACE_MS,
   nextBusinessHoursOpening,
   planDeferral,
   type AutoReplyConfig,
@@ -221,5 +223,58 @@ describe("planDeferral", () => {
     expect(
       planDeferral(config({ businessHours: { ...OFFICE, days: [] } }), fridayNight),
     ).toBeNull();
+  });
+});
+
+describe("heldReplyMoment", () => {
+  // Wednesday 2026-08-19, London an hour ahead of UTC.
+  const LUNCH: BusinessHours = { days: [1, 2, 3, 4, 5], start: "12:15", end: "13:00" };
+  const opened = new Date("2026-08-19T11:15:00Z"); // 12:15
+  const afterClosing = new Date("2026-08-19T12:04:00Z"); // 13:04, the hourly tick
+  const lunch = config({ businessHours: LUNCH });
+
+  it("judges a reply by its due time when the window shut before the sweep came", () => {
+    // Otherwise the hourly sweep finds a 45-minute window closed every day,
+    // and the reply is put off for ever.
+    expect(isWithinBusinessHours(afterClosing, LUNCH, LONDON)).toBe(false);
+    expect(heldReplyMoment(lunch, opened, afterClosing)).toEqual(opened);
+  });
+
+  it("judges by now while they are open", () => {
+    const now = new Date("2026-08-19T11:30:00Z");
+    expect(heldReplyMoment(lunch, opened, now)).toEqual(now);
+  });
+
+  it("still sends when GitHub dropped the tick after closing", () => {
+    // Open 12:05 to 12:50, no 13:00 run, and the 14:00 one 26 minutes late.
+    const early = { ...LUNCH, start: "12:05", end: "12:50" };
+    const due = new Date("2026-08-19T11:05:00Z");
+    const twoTicksOn = new Date("2026-08-19T13:26:00Z");
+    expect(heldReplyMoment(config({ businessHours: early }), due, twoTicksOn)).toEqual(due);
+  });
+
+  it("waits for the next opening once the sweep is too late altogether", () => {
+    const onTheLimit = new Date(opened.getTime() + MISSED_WINDOW_GRACE_MS);
+    const pastIt = new Date(onTheLimit.getTime() + 60_000);
+    expect(heldReplyMoment(lunch, opened, onTheLimit)).toEqual(opened);
+    expect(heldReplyMoment(lunch, opened, pastIt)).toEqual(pastIt);
+  });
+
+  it("does not use a due time that today's hours no longer cover", () => {
+    // They moved to afternoons overnight: re-plan, as for any changed hours.
+    const moved = config({ businessHours: { ...LUNCH, start: "15:00", end: "17:00" } });
+    expect(heldReplyMoment(moved, opened, afterClosing)).toEqual(afterClosing);
+  });
+
+  it("changes nothing on the other schedules, or with no window", () => {
+    for (const over of [
+      { scheduleMode: "out_of_hours" },
+      { scheduleMode: "always" },
+      { businessHours: null },
+    ] satisfies Partial<AutoReplyConfig>[]) {
+      expect(
+        heldReplyMoment(config({ businessHours: LUNCH, ...over }), opened, afterClosing),
+      ).toEqual(afterClosing);
+    }
   });
 });
