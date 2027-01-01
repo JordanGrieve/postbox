@@ -1,4 +1,4 @@
-import postcss, { type AtRule, type Rule } from "postcss";
+import postcss from "postcss";
 import { describe, it, expect } from "vitest";
 import {
   MAX_PRODUCTS,
@@ -125,6 +125,32 @@ describe("rendering the hero image", () => {
     expect(out.text).not.toContain("e.com/a.jpg");
   });
 });
+
+/**
+ * The opening tag of every cell in the products grid, and of nothing else.
+ * Read from `class="pb-grid"` on: every look opens tables of its own first.
+ */
+function gridCells(html: string): string[] {
+  const gridAt = html.indexOf('class="pb-grid"');
+  expect(gridAt, "no products grid in the rendered HTML").toBeGreaterThan(-1);
+  return html.slice(gridAt, html.indexOf("</table>", gridAt)).match(/<td[^>]*>/g) ?? [];
+}
+
+/**
+ * The email's one media query, and proof that it is all the CSS there is. A
+ * rule beside it would reach a computer too, where the words in a card would
+ * centre and a pair's names would stop lining up.
+ */
+function phoneQuery(html: string) {
+  const css = html.slice(html.indexOf("<style>") + "<style>".length, html.indexOf("</style>"));
+  const top = postcss.parse(css).nodes;
+  expect(top.map((node) => (node.type === "atrule" ? `@${node.name} ${node.params}` : String(node)))).toEqual([
+    "@media only screen and (max-width: 480px)",
+  ]);
+  const query = top[0]!;
+  if (query.type !== "atrule") throw new Error("the email's first rule is not its phone query");
+  return query;
+}
 
 describe("the products grid", () => {
   const base = {
@@ -277,7 +303,7 @@ describe("the products grid", () => {
       ...base,
       products: [sourdough, { name: "Cinnamon bun", imageUrl: null, price: null, url: null }],
     });
-    const cells = out.html.match(/<td class="pb-col"[^>]*>/g) ?? [];
+    const cells = gridCells(out.html);
     expect(cells.length).toBe(2);
     for (const cell of cells) expect(cell).toContain('valign="bottom"');
   });
@@ -291,74 +317,24 @@ describe("the products grid", () => {
    *
    * A spacer column cannot be trusted to survive, so there is none — the gap
    * is padding on each cell, which cannot be squeezed away. This asserts the
-   * shape rather than the appearance, because nothing in CI renders an email.
+   * shape; tests/email-products-browser.test.ts measures the appearance.
    */
   it("puts the gap between the cells in padding, not a spacer column", () => {
     const out = renderCampaign({
       ...base,
       products: [sourdough, { ...sourdough, name: "Buns" }],
     });
-    const cells = out.html.match(/<td class="pb-col"[^>]*>/g) ?? [];
-    expect(cells).toHaveLength(2);
+    const cells = gridCells(out.html);
+    expect(
+      cells,
+      "a third cell is a spacer column, and a spacer column is what collapsed",
+    ).toHaveLength(2);
     expect(cells[0]!, "the left cell needs a right-hand gutter").toContain(
       "padding:0 10px 18px 0;",
     );
     expect(cells[1]!, "the right cell needs a left-hand gutter").toContain(
       "padding:0 0 18px 10px;",
     );
-    /*
-     * The grid's own row holds the two product cells and nothing else.
-     *
-     * Sliced from `class="pb-grid"`, NOT from the first "<tr>" in the
-     * message: the branded shell opens several tables of its own before the
-     * grid, so the first version of this read the masthead's row and could
-     * not fail. Caught by putting the spacer column back and watching it stay
-     * green.
-     */
-    const gridAt = out.html.indexOf('class="pb-grid"');
-    expect(gridAt, "no products grid in the rendered HTML").toBeGreaterThan(-1);
-    const grid = out.html.slice(gridAt, out.html.indexOf("</table>", gridAt));
-    expect(
-      (grid.match(/<td/g) ?? []).length,
-      "a third cell is a spacer column, and a spacer column is what collapsed",
-    ).toBe(2);
-  });
-
-  it("stacks without the gutter, so a phone does not indent every other product", () => {
-    const out = renderCampaign({ ...base, products: [sourdough] });
-    const head = out.html.slice(0, out.html.indexOf("</head>"));
-    expect(head).toContain("max-width: 480px");
-    expect(head).toContain("padding-left: 0 !important");
-  });
-
-  /*
-   * ── CENTRED ONCE STACKED ──
-   * On a phone a card is wider than its 216px photo, so the photo sat to the
-   * left with a gap beside it (Jordan, 1 Jan 2027). Parsed as CSS and read
-   * from inside the phone query, because the same rules outside it would
-   * also centre the two-across grid on a computer.
-   */
-  it("centres the photo and the words under it once the cards stack", () => {
-    const out = renderCampaign({ ...base, products: [sourdough] });
-    const from = out.html.indexOf("<style>") + "<style>".length;
-    const css = postcss.parse(out.html.slice(from, out.html.indexOf("</style>")));
-    const centring: { phone: boolean; rule: string }[] = [];
-    css.walkDecls(/^(text-align|margin)/, (decl) => {
-      const rule = decl.parent as Rule;
-      if (!rule.selector.includes(".pb-grid")) return;
-      const query = rule.parent;
-      centring.push({
-        phone: query?.type === "atrule" && (query as AtRule).params.includes("max-width: 480px"),
-        rule: `${rule.selector} ${decl.prop}: ${decl.value}${decl.important ? " !important" : ""}`,
-      });
-    });
-    // The whole list, so a rule outside the phone query, or a later one that
-    // undoes these, fails here too.
-    expect(centring).toEqual([
-      { phone: true, rule: ".pb-grid td text-align: center !important" },
-      { phone: true, rule: ".pb-grid img margin-left: auto !important" },
-      { phone: true, rule: ".pb-grid img margin-right: auto !important" },
-    ]);
   });
 
   it("sizes the photo to 216, in the attribute as well as the style", () => {
@@ -555,7 +531,7 @@ describe("the email head", () => {
     expect(out.html).toContain("width=device-width");
   });
 
-  it("carries the rule that stacks the grid on a phone", () => {
+  it("carries the rule that stacks Spotlight's two columns on a phone", () => {
     const out = renderCampaign({
       campaign: { subject: "x", preheader: null, templateKey: "spotlight", body: "hi" },
       recipient: { email: "a@b.com", name: null },
@@ -564,7 +540,13 @@ describe("the email head", () => {
       sender: { workspaceName: "W", legalName: "W Ltd", postalAddress: "1 A Street" },
       brand: NO_BRAND,
     });
-    expect(out.html).toContain("max-width: 480px");
-    expect(out.html).toContain(".pb-col");
+    const query = phoneQuery(out.html);
+    const stacks = query.nodes?.some(
+      (node) =>
+        node.type === "rule" &&
+        node.selector === ".pb-col" &&
+        node.nodes.some((d) => d.type === "decl" && d.prop === "display" && d.value === "block" && d.important),
+    );
+    expect(stacks).toBe(true);
   });
 });
