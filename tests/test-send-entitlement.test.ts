@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Campaign, Workspace } from "@/db/schema";
 import type { RateLimitResult } from "@/lib/rate-limit";
 import type { Viewer } from "@/lib/viewer";
+import type { CampaignDeliverer } from "@/lib/campaign-send";
 import { describeBlock, entitlement, type WorkspaceBilling } from "@/lib/trial";
 import {
   decideOutbound,
@@ -96,6 +97,7 @@ const workspace = {
   postalAddress: "1 High Street, Edinburgh",
   brandAccentHex: null,
   brandSignOff: null,
+  brandLogo: null,
 } satisfies Partial<Workspace> as Workspace;
 
 const campaign = {
@@ -124,7 +126,7 @@ const limiterAllows = {
   retryAfterSeconds: 0,
 } satisfies RateLimitResult;
 
-const deliver = vi.fn(async () => ({ id: "msg_1" }));
+const deliver = vi.fn<CampaignDeliverer>(async () => ({ id: "msg_1" }));
 
 function send() {
   return POST(
@@ -163,6 +165,17 @@ describe("POST /api/campaigns/:id/test-send", () => {
     expect(res.status).toBe(200);
     expect(checkOutbound).toHaveBeenCalledWith(42, "test_send");
     expect(deliver).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the logo real recipients will get", async () => {
+    const key = "0123456789abcdef0123456789abcdef";
+    vi.mocked(checkOutbound).mockResolvedValue(allowed);
+    vi.mocked(resolveViewer).mockResolvedValue({
+      ...viewer,
+      workspace: { ...workspace, brandLogo: { light: { key, width: 648, height: 198 } } },
+    });
+    await send();
+    expect(deliver.mock.calls[0]![0].html).toContain(`src="https://postbox.test/logo/${key}.png"`);
   });
 
   it("refuses with a 402 and the account holder's wording when the trial has ended", async () => {

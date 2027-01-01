@@ -465,8 +465,8 @@ from that.
   `cache()` for repeats, one CTE over several writes.
 - **Client JS only for interactive leaves.** When a client component grows,
   check the route table `npm run build` prints.
-- **Images**: the app UI has no `<img>` today. A new one needs explicit
-  dimensions or `next/image`.
+- **Images**: the app UI has one, the logo in Settings (`LogoRow.tsx`,
+  through `next/image`). A new one needs explicit dimensions or `next/image`.
 
 No numeric bundle budget is enforced yet; that is a known gap.
 

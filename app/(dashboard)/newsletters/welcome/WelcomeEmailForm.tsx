@@ -11,6 +11,7 @@ import {
   WELCOME_BODY_MAX,
   type TemplateKey,
 } from "@/lib/newsletter";
+import type { EmailLogos } from "@/lib/brand-logo";
 import { unusableLink } from "@/lib/unusable-link";
 import { toShownTokens, toStoredTokens, WELCOME_TOKENS } from "@/lib/welcome-tokens";
 import ProductsHeroEditor, {
@@ -65,6 +66,7 @@ export default function WelcomeEmailForm({
   postalAddress,
   brandAccentHex,
   brandSignOff,
+  brandLogo,
   viewerEmail,
   fromAddress,
 }: {
@@ -83,6 +85,7 @@ export default function WelcomeEmailForm({
   postalAddress: string | null;
   brandAccentHex: string | null;
   brandSignOff: string | null;
+  brandLogo: EmailLogos | null;
   viewerEmail: string;
   /** The address it goes out from, as lib/welcome-store sends it. */
   fromAddress: string;
@@ -634,6 +637,7 @@ export default function WelcomeEmailForm({
             postalAddress={postalAddress}
             brandAccentHex={brandAccentHex}
             brandSignOff={brandSignOff}
+            brandLogo={brandLogo}
             viewerEmail={viewerEmail}
             recipientName={withName ? SAMPLE_NAME : null}
             fromAddress={fromAddress}

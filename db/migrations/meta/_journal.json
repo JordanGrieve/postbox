@@ -281,6 +281,13 @@
       "when": 1796569772401,
       "tag": "0039_stripe_subscription_serialization",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798826701237,
+      "tag": "0040_brand_logo",
+      "breakpoints": true
     }
   ]
 }

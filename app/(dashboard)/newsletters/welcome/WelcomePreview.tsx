@@ -2,9 +2,9 @@
 
 import { useMemo } from "react";
 import type { CampaignProduct } from "@/db/schema";
+import type { EmailLogos } from "@/lib/brand-logo";
 import { PREVIEW_SAMPLE_HERO, PREVIEW_SAMPLE_PRODUCTS } from "@/lib/campaign-templates";
 import {
-  NO_BRAND,
   renderCampaign,
   safeImageUrl,
   sanitiseStoredProducts,
@@ -63,6 +63,7 @@ export default function WelcomePreview({
   postalAddress,
   brandAccentHex,
   brandSignOff,
+  brandLogo,
   viewerEmail,
   recipientName,
   fromAddress,
@@ -78,6 +79,7 @@ export default function WelcomePreview({
   postalAddress: string | null;
   brandAccentHex: string | null;
   brandSignOff: string | null;
+  brandLogo: EmailLogos | null;
   /** Shown as the recipient, so the merge tags resolve to somebody real. */
   viewerEmail: string;
   /**
@@ -128,7 +130,7 @@ export default function WelcomePreview({
           legalName,
           postalAddress: postalAddress ?? PREVIEW_ADDRESS_PLACEHOLDER,
         },
-        brand: { ...NO_BRAND, accentHex: brandAccentHex, signOff: brandSignOff },
+        brand: { accentHex: brandAccentHex, signOff: brandSignOff, logo: brandLogo },
         hero: ownHero ? { url: ownHero, alt: heroImageAlt } : PREVIEW_SAMPLE_HERO,
         // Written long-hand rather than as shorthand, and deliberately:
         // tests/render-campaign-callers.test.ts requires every call site to
@@ -163,6 +165,7 @@ export default function WelcomePreview({
     postalAddress,
     brandAccentHex,
     brandSignOff,
+    brandLogo,
     viewerEmail,
     recipientName,
   ]);

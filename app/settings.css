@@ -1300,6 +1300,18 @@
   white-space: pre-wrap;
 }
 
+/* The whole box opens the file picker. The button the browser puts in it is
+   reset to plain text, so it gets a tertiary button's ink. */
+.stg-biz-editor .stg-input[type="file"] {
+  min-height: var(--tap-min, 44px);
+  cursor: pointer;
+}
+.stg-biz-editor .stg-input[type="file"]::file-selector-button {
+  margin-right: var(--space-10);
+  color: var(--accent-text);
+  font-weight: var(--fw-bold);
+}
+
 .stg-field-hint {
   color: var(--muted-2);
   display: block;
@@ -1943,6 +1955,15 @@
   font-weight: var(--fw-bold);
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* Only a frame: the background is in the picture (lib/logo-file.ts). */
+.stg-logo {
+  display: inline-flex;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-10);
+  overflow: hidden;
 }
 
 /* The welcome email's on/off row. A label and the switch it names, with the

@@ -109,7 +109,8 @@ const mailableWorkspace = {
   postalAddress: "12 Mill Lane, Stroud, GL5 1AB",
   brandAccentHex: null,
   brandSignOff: null,
-};
+  brandLogo: null,
+} satisfies Partial<Workspace>;
 
 /** No welcome row (so the default, which sends) and a mailable workspace. */
 function welcomeReady() {
@@ -153,6 +154,16 @@ describe("the welcome email", () => {
       workspaceId: 3,
       to: "new@customer.test",
     });
+  });
+
+  it("starts with the workspace's logo, when it has one", async () => {
+    const key = "0123456789abcdef0123456789abcdef";
+    h.selectResults.push([], [
+      { ...mailableWorkspace, brandLogo: { light: { key, width: 648, height: 198 } } },
+    ]);
+    h.checkOutbound.mockResolvedValue(allowed);
+    await sendWelcomeEmail(subscriber);
+    expect(h.sendReplyEmail.mock.calls[0][0].html).toContain(`/logo/${key}.png"`);
   });
 
   it("does not ask (and so spends no slot of the day) when it was never going to send", async () => {
@@ -307,7 +318,7 @@ describe("a campaign batch", () => {
         legalName: "Open Door Bakery Ltd",
         postalAddress: "12 Mill Lane, Stroud, GL5 1AB",
       },
-      brand: { accentHex: null, signOff: null },
+      brand: { accentHex: null, signOff: null, logo: null },
     });
 
     expect(h.checkOutbound).toHaveBeenCalledWith(3, "campaign");

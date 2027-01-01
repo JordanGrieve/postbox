@@ -147,7 +147,7 @@ function sendVia(
       legalName: null,
       postalAddress,
     },
-    brand: { accentHex: null, signOff: null },
+    brand: { accentHex: null, signOff: null, logo: null },
   });
 }
 

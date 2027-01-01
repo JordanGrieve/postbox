@@ -52,6 +52,7 @@ const workspace = (over: Partial<WorkspaceSummary> = {}): WorkspaceSummary =>
     postalAddress: "12 Mill Lane, Stroud, GL5 1AB",
     brandAccentHex: null,
     brandSignOff: null,
+    brandLogo: null,
     plan: "starter",
     stripeCustomerId: "cus_abc",
     stripeSubscriptionId: "sub_abc",

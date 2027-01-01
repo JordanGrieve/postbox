@@ -93,11 +93,13 @@ export const workspaces = pgTable("workspaces", {
   // background it will actually be read on, and re-emits a canonical hex.
   // Anything unparseable becomes the default rather than an error.
   //
-  // The header LOGO the design also calls for is deliberately absent. It needs
-  // object storage, which does not exist yet; a nullable url column now would
-  // be a field nothing could ever fill.
+  // brandLogo is the picture at the top of a newsletter, in place of the
+  // business name (1 Jan 2027): one for light backgrounds and one for dark.
+  // Their sizes are kept here with their keys, so a send never reads the
+  // pictures themselves: those are in brand_logos.
   brandAccentHex: text("brand_accent_hex"),
   brandSignOff: text("brand_sign_off"),
+  brandLogo: jsonb("brand_logo").$type<BrandLogos>(),
 
   // ── Billing ──────────────────────────────────────────────────────────
   //
@@ -2316,6 +2318,44 @@ export const stripeEvents = pgTable(
       .on(t.subscriptionId)
       .where(sql`${t.subscriptionId} IS NOT NULL AND ${t.processedAt} IS NULL`),
   ],
+);
+
+/** The kind of background a logo is for. */
+export type LogoGround = "light" | "dark";
+
+/** One logo: which picture, and its size in pixels. */
+export type BrandLogo = { key: string; width: number; height: number };
+
+/** workspaces.brand_logo: a logo for each kind of background, or just one. */
+export type BrandLogos = Partial<Record<LogoGround, BrandLogo>>;
+
+/**
+ * The logo pictures themselves, as the PNGs app/logo/[file]/route.ts serves.
+ *
+ * ── WHY IN THE DATABASE ──
+ * Postbox has no file storage, and a logo is small: the browser shrinks it to
+ * 648x264 at most before it is uploaded (lib/logo-file.ts). One that size
+ * does not need a storage account. Anything bigger would.
+ *
+ * ── A REPLACED LOGO KEEPS ITS ROW ──
+ * Emails already sent point at it, and they are read for months. A row goes
+ * only with its workspace, so how many one can add is limited
+ * (LOGOS_KEPT_MAX in lib/brand-logo.ts).
+ *
+ * `png` is base64: the driver sends every value as JSON.
+ */
+export const brandLogos = pgTable(
+  "brand_logos",
+  {
+    /** In the picture's address, so random and unguessable. */
+    key: text("key").primaryKey(),
+    workspaceId: integer("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    png: text("png").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("brand_logos_workspace_idx").on(t.workspaceId)],
 );
 
 export type Ticket = typeof tickets.$inferSelect;

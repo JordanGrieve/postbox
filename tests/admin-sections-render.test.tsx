@@ -244,6 +244,7 @@ const workspace = (over: Partial<WorkspaceSummary> = {}): WorkspaceSummary =>
     // was rendering undefined.
     brandAccentHex: null,
     brandSignOff: null,
+    brandLogo: null,
     plan: "starter",
     stripeCustomerId: "cus_abc",
     stripeSubscriptionId: "sub_abc",
