@@ -1617,7 +1617,9 @@ function productsHtml(
       On a phone a column is about 130px, so one name often wraps and its
       neighbour's does not, and from the bottom that pushes one photo higher
       than the other. A pair that both have a photo, or both have none, is
-      lined up from the top there instead (pb-top, set below).
+      lined up from the top there instead (pb-top, set below). Two photos of
+      different shapes then leave the names at different heights, as the
+      wider layout does not.
 
       The alternative — images in their own table row, text in the next —
       aligns perfectly and would cut each product's one link in two.
@@ -1843,9 +1845,12 @@ function mastheadHtml(name: string, color: string, margin = "0"): string {
  *  - table-layout and overflow-wrap hold the two columns equal: a long word
  *    in one name would otherwise widen its column and push the email
  *    sideways.
- *  - pb-box is the card. Without its padding, border and ground the photo
- *    fills the column, and the words sit on the look's own surface, which
- *    tests/email-colour.test.ts measures them against.
+ *  - pb-box is the card. Without its border, ground and side padding the
+ *    photo fills the column, and the words sit on the look's own surface,
+ *    which tests/email-colour.test.ts measures them against. The 5px on top
+ *    is for a product with no photo: its two lines are 40px, and a link is
+ *    44. Every card has it, not only the short ones (min-height), so a
+ *    pair's names still line up.
  *  - pb-col inside the grid is the one product of an email that has only one.
  *    It takes the whole width, and the gutter on its right would make its
  *    cell 10px wider than the grid.
@@ -1874,7 +1879,7 @@ function emailHead(title: string): string {
         .pb-grid img { margin-left: auto !important; margin-right: auto !important; }
         .pb-grid .pb-top { vertical-align: top !important; }
         .pb-grid .pb-col { padding-left: 0 !important; padding-right: 0 !important; }
-        .pb-box { padding: 0 !important; border: 0 !important; background: none !important; }
+        .pb-box { padding: 5px 0 0 !important; border: 0 !important; background: none !important; }
         /* Spotlight's photograph column. Beside the words it keeps a 24px
            gutter on its right; stacked above them the gutter moves underneath,
            and the photograph takes the whole width instead of its 250px. */

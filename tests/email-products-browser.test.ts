@@ -135,6 +135,14 @@ describe("products in an email on a phone", () => {
     expect(cards[1]!.nameTop).toBe(cards[0]!.nameTop);
   });
 
+  it("keeps a product with no photo 44px tall, since all of it is the link", async () => {
+    const { cards } = await layOut("journal", 375, [
+      { ...loaf, imageUrl: null },
+      { ...loaf, imageUrl: null, price: null },
+    ]);
+    for (const card of cards) expect(card.bottom - card.top).toBeGreaterThanOrEqual(44);
+  });
+
   it("leaves an odd one on the left, the size of the others", async () => {
     const { grid, cards } = await layOut("journal", 375, [loaf, buns, { ...loaf, name: "Focaccia" }]);
     expect(cards[2]!.top).toBeGreaterThan(cards[0]!.bottom);
@@ -151,9 +159,11 @@ describe("products in an email on a phone", () => {
     expect(cards[0]!.box).toBe(NO_BOX);
   });
 
-  it("keeps the box on anything wider than a phone", async () => {
-    const { cards } = await layOut("journal", 481, [loaf, buns]);
-    expect(cards[1]!.top).toBe(cards[0]!.top);
+  it("keeps the box on anything wider than a phone, and the names level", async () => {
+    const { cards } = await layOut("journal", 481, [loaf, { ...buns, imageUrl: photo(600, 900) }]);
+    expect(cards[0]!.photo!.top, "the photos are one shape, so this proves nothing").not.toBe(cards[1]!.photo!.top);
+    expect(cards[1]!.nameTop).toBe(cards[0]!.nameTop);
+    expect(cards.map((c) => c.align)).toEqual(["start", "start"]);
     expect(cards.map((c) => c.box)).toEqual(["10px 1px rgb(255, 255, 255)", "10px 1px rgb(255, 255, 255)"]);
   });
 });

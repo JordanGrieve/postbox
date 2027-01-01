@@ -1,3 +1,4 @@
+import postcss from "postcss";
 import { describe, it, expect } from "vitest";
 import {
   MAX_PRODUCTS,
@@ -133,6 +134,22 @@ function gridCells(html: string): string[] {
   const gridAt = html.indexOf('class="pb-grid"');
   expect(gridAt, "no products grid in the rendered HTML").toBeGreaterThan(-1);
   return html.slice(gridAt, html.indexOf("</table>", gridAt)).match(/<td[^>]*>/g) ?? [];
+}
+
+/**
+ * The email's one media query, and proof that it is all the CSS there is. A
+ * rule beside it would reach a computer too, where the words in a card would
+ * centre and a pair's names would stop lining up.
+ */
+function phoneQuery(html: string) {
+  const css = html.slice(html.indexOf("<style>") + "<style>".length, html.indexOf("</style>"));
+  const top = postcss.parse(css).nodes;
+  expect(top.map((node) => (node.type === "atrule" ? `@${node.name} ${node.params}` : String(node)))).toEqual([
+    "@media only screen and (max-width: 480px)",
+  ]);
+  const query = top[0]!;
+  if (query.type !== "atrule") throw new Error("the email's first rule is not its phone query");
+  return query;
 }
 
 describe("the products grid", () => {
@@ -523,7 +540,13 @@ describe("the email head", () => {
       sender: { workspaceName: "W", legalName: "W Ltd", postalAddress: "1 A Street" },
       brand: NO_BRAND,
     });
-    expect(out.html).toContain("max-width: 480px");
-    expect(out.html).toContain(".pb-col");
+    const query = phoneQuery(out.html);
+    const stacks = query.nodes?.some(
+      (node) =>
+        node.type === "rule" &&
+        node.selector === ".pb-col" &&
+        node.nodes.some((d) => d.type === "decl" && d.prop === "display" && d.value === "block" && d.important),
+    );
+    expect(stacks).toBe(true);
   });
 });
