@@ -12,7 +12,7 @@ export default function Loading() {
       prefix="u"
       title="You’re unsubscribed."
       paragraphs={[
-        "We’ve recorded it. You won’t receive marketing email from this sender again, and re-importing your address won’t undo it.",
+        "We’ve recorded it. You won’t receive marketing email from this sender again unless you sign up again and confirm it yourself. Re-importing your address won’t undo it.",
         "Anything already handed to the mail provider may still arrive — that can take a little while to clear.",
       ]}
       fine="Replies to any support conversation you started are separate and are not affected."

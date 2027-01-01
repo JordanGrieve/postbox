@@ -461,11 +461,28 @@ export function confirmUrl(appUrl: string, token: string): string {
  *    spam report, and a spam report on a shared sending domain is charged to
  *    every other tenant's ticket replies;
  *  - promise nothing about what will be sent, because we do not know.
+ *
+ * `returning` is somebody who unsubscribed and has been signed up again. Their
+ * form has just told them they are subscribed, so this has to say why there is
+ * still a step to do. It gives nothing away: only the mailbox's owner reads it.
  */
 export function confirmationEmailText(input: {
   workspaceName: string;
   confirmUrl: string;
+  returning?: boolean;
 }): string {
+  if (input.returning) {
+    return `You're nearly back on the list.
+
+This address unsubscribed from ${input.workspaceName} before, and someone — we hope you — has just signed it up again. To be sure it was you, nothing will be sent until you confirm:
+
+${input.confirmUrl}
+
+If that wasn't you, ignore this email. You are still unsubscribed.
+
+— Sent by Postbox on behalf of ${input.workspaceName}`;
+  }
+
   return `Please confirm your email address.
 
 Someone — we hope you — asked for ${input.workspaceName} to send email to this address. Nothing will be sent until you confirm:

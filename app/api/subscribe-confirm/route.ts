@@ -55,7 +55,7 @@ export async function POST(req: Request) {
     return redirect("/s/confirm?e=1");
   }
 
-  const { workspaceId, email, name, consentSource } = decoded.payload;
+  const { workspaceId, email, name, consentSource, issuedAt } = decoded.payload;
 
   const outcome = await confirmSubscription({
     workspaceId,
@@ -65,6 +65,9 @@ export async function POST(req: Request) {
     // The IP of THIS request — the click — because this statement records
     // consent at the moment of confirmation. See confirmSubscription().
     consentIp: ip,
+    // Signed, so it can be trusted to decide whether this press came after
+    // they unsubscribed.
+    linkIssuedAt: issuedAt,
   });
 
   // Logged, never rendered. A suppressed address gets the same page as a

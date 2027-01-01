@@ -568,7 +568,7 @@ be got wrong:
 
   return `## HOW THIS WORKS, AND THE WORDING RULES THAT FOLLOW FROM IT
 
-Submitting the form subscribes the address immediately. There is no
+Submitting the form subscribes a new address immediately, with no
 confirmation link to press. Postbox sends a welcome email straight away, which
 carries an unsubscribe link.
 
@@ -576,9 +576,13 @@ This decides what the page is allowed to say:
 
 - DO say, after a successful submit, something like "You're subscribed —
   thanks for joining" or whatever wording matches the site's voice.
-- DO NOT say "check your email to confirm", "almost there", or anything else
-  that sends them looking for a message that asks them to do something. Nothing
-  is waiting for them; the only email they get is a welcome.
+- DO add this line under it, for everybody: "Unsubscribed before? If we've
+  emailed you a link, press it to start again." Somebody who unsubscribed has to
+  confirm they are back. The response does not say who that is, on purpose, so
+  do not try to work it out.
+- Apart from that line, DO NOT say "check your email to confirm", "almost there", or
+  anything else that sends them looking for a message that asks them to do
+  something. A new subscriber only gets a welcome.
 - If the existing form already shows a "check your email" message — a previous
   integration may have — change it. This is the one piece of visible copy you
   SHOULD edit.`;

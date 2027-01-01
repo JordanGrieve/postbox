@@ -5,6 +5,7 @@ import {
   HONEYPOT_FIELDS,
   SUBSCRIBER_NAME_MAX,
   confirmUrl,
+  confirmationEmailText,
   consentEvidence,
   consentSourceFrom,
   decodeConfirmToken,
@@ -321,6 +322,30 @@ describe("hosted URLs", () => {
     expect(confirmUrl("https://postbox.help/", "tok")).toBe(
       "https://postbox.help/s/confirm?t=tok",
     );
+  });
+});
+
+describe("the confirmation email", () => {
+  const link = "https://postbox.help/s/confirm?t=tok";
+
+  it("tells somebody who unsubscribed why there is still a step to do", () => {
+    const text = confirmationEmailText({
+      workspaceName: "Napier Candles",
+      confirmUrl: link,
+      returning: true,
+    });
+    expect(text).toContain("unsubscribed from Napier Candles before");
+    expect(text).toContain("You are still unsubscribed.");
+    expect(text).toContain(link);
+  });
+
+  it("says nothing about unsubscribing to anybody else", () => {
+    const text = confirmationEmailText({
+      workspaceName: "Napier Candles",
+      confirmUrl: link,
+    });
+    expect(text).toContain(link);
+    expect(text).not.toMatch(/unsubscribed/i);
   });
 });
 

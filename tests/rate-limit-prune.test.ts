@@ -89,6 +89,24 @@ describe("prune interval vs the windows in use", () => {
     ).toBeGreaterThan(longest.ms);
   });
 
+  it("keeps every thirty-day window out of the daily prune", () => {
+    // declaredWindows reads numbers only, so it cannot see one written with
+    // LONG_WINDOW. Without the prefix such a count would be dropped after a day.
+    const users = ["lib", "app"]
+      .flatMap((dir) =>
+        readdirSync(join(ROOT, dir), { recursive: true, encoding: "utf8" }).map((f) => join(dir, f)),
+      )
+      .filter((f) => /\.tsx?$/.test(f))
+      .map((file) => ({ file, src: readFileSync(join(ROOT, file), "utf8") }))
+      .filter(({ src }) => /windowMs:\s*LONG_WINDOW\.days/.test(src));
+    expect(users.length).toBeGreaterThan(0);
+    for (const { file, src } of users) {
+      const windows = src.match(/windowMs:\s*LONG_WINDOW\.days/g)!.length;
+      const prefixes = src.match(/`\$\{LONG_WINDOW\.prefix\}/g)?.length ?? 0;
+      expect(prefixes, `${file}: a LONG_WINDOW bucket without its prefix`).toBe(windows);
+    }
+  });
+
   it("keeps a margin of at least 4x the longest window", () => {
     // Not just "greater than". The one-hour prune against a 60-minute window
     // was technically greater-than-or-equal and still wrong, because a window

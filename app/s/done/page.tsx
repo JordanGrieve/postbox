@@ -15,11 +15,11 @@ export const metadata: Metadata = {
  * app/api/subscribe-confirm logs it — but none of it is rendered.
  *
  * The suppression case is the one that matters. Somebody who reported this
- * sender for spam, or who unsubscribed and was then signed up again by
- * someone else, stays blocked; telling them so on this page would confirm to
- * whoever holds that link that the address is known to us and what its
- * standing is. They see this, and they receive nothing, which is what they
- * asked for.
+ * sender for spam stays blocked, and somebody who unsubscribed stays blocked
+ * until they press the link we email them; saying so on this page would tell
+ * whoever filled in the form that the address is known to us and what its
+ * standing is. So the line about unsubscribing is shown to everybody, and
+ * says "if".
  *
  * Reads nothing, so there is nothing here to leak or to time.
  */
@@ -39,6 +39,11 @@ export default function SubscriptionDonePage() {
       <p>
         That&rsquo;s it &mdash; you&rsquo;re on the list and you&rsquo;ll
         receive the newsletter from here on.
+      </p>
+      <p>
+        Unsubscribed from it before? If we&rsquo;ve emailed you a link you
+        haven&rsquo;t pressed yet, press it to start getting the newsletter
+        again.
       </p>
       <p className="s-fine" style={{ marginBottom: 0 }}>
         Every email includes an unsubscribe link, and it works with one press.

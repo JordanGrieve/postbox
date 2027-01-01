@@ -17,7 +17,7 @@ export default function TermsPage() {
         Terms of Service
       </h1>
       <p style={{ color: "var(--muted)", marginTop: 0 }}>
-        Last updated: 28 December 2026
+        Last updated: 29 December 2026
       </p>
 
       <h2 style={h2}>1. The service</h2>
@@ -160,9 +160,13 @@ export default function TermsPage() {
         skipped on every subsequent send regardless of list membership: they are
         excluded when a campaign&rsquo;s audience is built, swept out again if
         they are suppressed after that, and checked once more immediately before
-        each message is handed to the provider. Re-importing or re-signing-up a
-        suppressed address does not clear the suppression, and asking us to
-        clear one for a person who opted out is a request we will refuse.
+        each message is handed to the provider. Re-importing a suppressed
+        address, or entering it in a signup form, does not clear the
+        suppression, and asking us to clear one for a person who opted out is a
+        request we will refuse. Only that person can: if they unsubscribed and
+        their address is signed up again, we email it a link, and pressing it
+        puts them back. An address that hard bounced or reported spam stays
+        blocked.
       </p>
       <p>
         Temporary delivery failures are treated differently and do not suppress
