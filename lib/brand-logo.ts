@@ -1,4 +1,5 @@
 import type { BrandLogo, BrandLogos, LogoGround } from "@/db/schema";
+import { contrastRatio, parseHex } from "./email-colour";
 
 /**
  * A workspace's logos: how big one is drawn, what a stored one must look like,
@@ -8,29 +9,60 @@ import type { BrandLogo, BrandLogos, LogoGround } from "@/db/schema";
 
 /**
  * The most room a logo gets at the top of an email, in CSS pixels, with the
- * edge of its own background round it (see LOGO_PAPER).
+ * empty edge round it that its background shows through (see LOGO_PAPER).
  */
 export const LOGO_BOX = { width: 216, height: 88 } as const;
 
 /** Stored at three times that, for a phone's screen. */
 export const LOGO_PIXELS = { width: 648, height: 264 } as const;
 
-/** How much of that is background, on every side. */
+/** How much of that is the empty edge, on every side. */
 export const LOGO_EDGE = 24;
 
 /**
- * The background each logo is painted on, inside the picture itself.
+ * The background each logo goes on: in the email (logoRow in
+ * lib/newsletter.ts), and painted into the picture too if it needs it.
  *
- * Mail apps in dark mode darken an email's background colours and leave its
- * pictures alone. A see-through dark logo would then be dark on dark, and the
- * name it replaced is gone. Painted in, the background cannot be taken away.
- * The same colour goes behind it in the email (logoRow in lib/newsletter.ts),
- * so the picture's own edge shows only where an app has changed that.
+ * ── WHICH LOGOS NEED IT (1 Jan 2027) ──
+ * Mail apps in dark mode change an email's background colours and leave its
+ * pictures alone. Gmail on an iPhone swaps them, so a dark look turns white. A
+ * see-through dark logo would then be dark on dark, and the name it replaced
+ * is gone, so that one has its background painted in.
+ *
+ * Painted in, it is a box on whatever colour the app chose. A gold logo came
+ * out as a black box on white, and did not need to: gold reads on either. So
+ * one that readsOnEveryPaper is left see-through.
  */
 export const LOGO_PAPER = {
   light: "#ffffff",
   dark: "#0b0b0b",
 } as const satisfies Record<LogoGround, string>;
+
+/**
+ * How far a logo's ink must be from a background to be seen on it. WCAG asks
+ * nothing of a logo, and the gold one this was drawn from is 2.6:1 on white.
+ */
+const LOGO_CONTRAST_MIN = 2;
+
+/** How much of it may be lost: a thin outline can go, a word cannot. */
+const LOGO_LOST_MAX = 0.02;
+
+/**
+ * Whether a logo can be seen on both backgrounds, given its pixels as a canvas
+ * gives them. Mostly see-through pixels are its soft edges, and not counted.
+ */
+export function readsOnEveryPaper(rgba: ArrayLike<number>): boolean {
+  const papers = Object.values(LOGO_PAPER).map((hex) => parseHex(hex)!);
+  let ink = 0;
+  let lost = 0;
+  for (let i = 0; i < rgba.length; i += 4) {
+    if (rgba[i + 3]! < 128) continue;
+    ink++;
+    const colour = { r: rgba[i]!, g: rgba[i + 1]!, b: rgba[i + 2]! };
+    if (papers.some((paper) => contrastRatio(colour, paper) < LOGO_CONTRAST_MIN)) lost++;
+  }
+  return ink > 0 && lost / ink <= LOGO_LOST_MAX;
+}
 
 /**
  * The biggest PNG the upload takes. Four bytes for every pixel at full size,

@@ -1821,9 +1821,8 @@ type MessageParts = {
  *
  * ── ONE FOR LIGHT LOOKS AND ONE FOR DARK ──
  * Feature is the dark one. A client with only the other logo still gets it.
- * Each has the background it was made for painted into the picture, and the
- * same colour goes behind it here, so together they are one plain strip
- * (LOGO_PAPER in lib/brand-logo.ts says what that does in dark mode).
+ * Each goes on a strip of the background it was made for. LOGO_PAPER in
+ * lib/brand-logo.ts says what a mail app in dark mode does to that.
  *
  * ── WITH PICTURES BLOCKED ──
  * The alt is all there is, so it is the business name, in type that reads as

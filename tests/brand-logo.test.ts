@@ -9,6 +9,7 @@ import {
   isLogoGround,
   logoKeyFromFile,
   readLogoPng,
+  readsOnEveryPaper,
 } from "@/lib/brand-logo";
 import { pngOf } from "./png";
 
@@ -29,6 +30,40 @@ describe("how big a logo is drawn", () => {
 
   it("keeps a hairline at least a pixel high", () => {
     expect(fitWithin({ width: 9000, height: 3 }, LOGO_BOX)).toEqual({ width: 216, height: 1 });
+  });
+});
+
+describe("whether a logo can go without its background", () => {
+  const GOLD = [184, 155, 106, 255];
+  const BROWN = [43, 26, 12, 255];
+  /** So many pixels of each colour. */
+  const pixels = (...runs: [count: number, rgba: number[]][]) =>
+    runs.flatMap(([count, rgba]) => Array.from({ length: count }, () => rgba)).flat();
+
+  it.each([
+    ["gold", GOLD, true],
+    ["a mid red", [200, 30, 40, 255], true],
+    ["dark brown, lost on black", BROWN, false],
+    ["black", [0, 0, 0, 255], false],
+    ["white", [255, 255, 255, 255], false],
+    ["pale yellow, lost on white", [250, 240, 160, 255], false],
+  ])("%s", (_, rgba, reads) => {
+    expect(readsOnEveryPaper(pixels([100, rgba]))).toBe(reads);
+  });
+
+  it("only if all of it can: a gold sign with a dark name cannot", () => {
+    expect(readsOnEveryPaper(pixels([70, GOLD], [30, BROWN]))).toBe(false);
+    expect(readsOnEveryPaper(pixels([970, GOLD], [30, BROWN]))).toBe(false);
+    expect(readsOnEveryPaper(pixels([990, GOLD], [10, BROWN])), "a speck").toBe(true);
+  });
+
+  it("looks at the ink, not at what is see-through round it", () => {
+    expect(readsOnEveryPaper(pixels([500, [0, 0, 0, 0]], [90, [0, 0, 0, 100]], [100, GOLD]))).toBe(true);
+    expect(readsOnEveryPaper(pixels([990, [184, 155, 106, 0]], [10, BROWN]))).toBe(false);
+  });
+
+  it("not if there is nothing in it", () => {
+    expect(readsOnEveryPaper(pixels([100, [0, 0, 0, 0]]))).toBe(false);
   });
 });
 

@@ -1957,7 +1957,7 @@
   text-underline-offset: 3px;
 }
 
-/* Only a frame: the background is in the picture (lib/logo-file.ts). */
+/* Only a frame. LogoRow.tsx gives it the background the logo is for. */
 .stg-logo {
   display: inline-flex;
   max-width: 100%;
