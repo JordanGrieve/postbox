@@ -58,8 +58,14 @@ describe("whether a logo can go without its background", () => {
   });
 
   it("looks at the ink, not at what is see-through round it", () => {
-    expect(readsOnEveryPaper(pixels([500, [0, 0, 0, 0]], [90, [0, 0, 0, 100]], [100, GOLD]))).toBe(true);
+    expect(readsOnEveryPaper(pixels([500, [0, 0, 0, 0]], [100, GOLD]))).toBe(true);
     expect(readsOnEveryPaper(pixels([990, [184, 155, 106, 0]], [10, BROWN]))).toBe(false);
+  });
+
+  it("goes by the colour of faint ink: a soft gold edge can, a name in faint black cannot", () => {
+    expect(readsOnEveryPaper(pixels([100, GOLD], [90, [184, 155, 106, 60]]))).toBe(true);
+    expect(readsOnEveryPaper(pixels([100, GOLD], [90, [0, 0, 0, 115]]))).toBe(false);
+    expect(readsOnEveryPaper(pixels([100, GOLD], [90, [0, 0, 0, 10]])), "too faint to have a colour").toBe(true);
   });
 
   it("not if there is nothing in it", () => {

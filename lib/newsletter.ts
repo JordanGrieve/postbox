@@ -1897,12 +1897,21 @@ function mastheadHtml(m: MessageParts, color: string, margin = "0"): string {
 */
 export const EMAIL_LANG = "en-GB";
 
-function emailHead(title: string): string {
+/*
+  ── BLACK IN DARK MODE TOO (Jordan, 1 Jan 2027) ──
+  In dark mode, Gmail on a phone swapped the black look's colours and it came
+  out white. "light only" is Gmail's own way to ask for an email to be left as it
+  was drawn. It does so for Google Accounts, in its phone apps:
+  https://developers.google.com/workspace/gmail/design/css
+  The light looks still go dark with the phone, as a reader in dark mode expects.
+*/
+function emailHead(m: MessageParts): string {
+  const scheme = m.palette.ground === "dark" ? "light only" : "light";
   return `  <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="color-scheme" content="light" />
-    <title>${escapeHtml(title)}</title>
+    <meta name="color-scheme" content="${scheme}" />
+    <title>${escapeHtml(m.title)}</title>
     <style>
       @media only screen and (max-width: 480px) {
         .pb-col { display: block !important; width: 100% !important; max-width: 100% !important; }
@@ -1930,7 +1939,7 @@ function emailHead(title: string): string {
 function emailDocument(m: MessageParts, padding: string, content: string): string {
   return `<!doctype html>
 <html lang="${EMAIL_LANG}">
-${emailHead(m.title)}
+${emailHead(m)}
   <body style="margin:0;padding:0;background:${m.palette.canvas};">
     ${m.preheader}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${m.palette.canvas};">
       <tr><td align="center" style="padding:${padding};">
@@ -2135,8 +2144,8 @@ ${m.closing}
  * 600px, not 560: the hero runs edge to edge here and 600 is the widest a
  * message can be before Outlook's Word renderer starts clipping. The body
  * padding is on an inner cell so the picture can escape it. `color-scheme`
- * stays `light` in emailHead for every layout — telling a client this is a
- * dark message invites it to re-darken what is already dark.
+ * is never `dark` in emailHead — telling a client this is a dark message
+ * invites it to re-darken what is already dark.
  */
 function editorialShell(m: MessageParts): string {
   const { palette } = m;

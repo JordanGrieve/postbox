@@ -25,9 +25,10 @@ export const LOGO_EDGE = 24;
  *
  * ── WHICH LOGOS NEED IT (1 Jan 2027) ──
  * Mail apps in dark mode change an email's background colours and leave its
- * pictures alone. Gmail on an iPhone swaps them, so a dark look turns white. A
- * see-through dark logo would then be dark on dark, and the name it replaced
- * is gone, so that one has its background painted in.
+ * pictures alone. Gmail on an iPhone swaps them, unless it is asked not to, as
+ * the black look asks (emailHead in lib/newsletter.ts). A see-through dark logo
+ * would then be dark on dark, and the name it replaced is gone, so that one has
+ * its background painted in.
  *
  * Painted in, it is a box on whatever colour the app chose. A gold logo came
  * out as a black box on white, and did not need to: gold reads on either. So
@@ -44,19 +45,25 @@ export const LOGO_PAPER = {
  */
 const LOGO_CONTRAST_MIN = 2;
 
-/** How much of it may be lost: a thin outline can go, a word cannot. */
+/** How much of it may be lost: a thin outline is less than this, and a word is
+ *  nearly always more. */
 const LOGO_LOST_MAX = 0.02;
+
+/** Fainter than this (of 255), a pixel's colour is mostly rounding. */
+const INK_ALPHA_MIN = 32;
 
 /**
  * Whether a logo can be seen on both backgrounds, given its pixels as a canvas
- * gives them. Mostly see-through pixels are its soft edges, and not counted.
+ * gives them. A faint pixel counts by its colour, not by how it looks on one of
+ * them: the soft edge of a gold letter is gold, and a name in half-strength
+ * black is black.
  */
 export function readsOnEveryPaper(rgba: ArrayLike<number>): boolean {
   const papers = Object.values(LOGO_PAPER).map((hex) => parseHex(hex)!);
   let ink = 0;
   let lost = 0;
   for (let i = 0; i < rgba.length; i += 4) {
-    if (rgba[i + 3]! < 128) continue;
+    if (rgba[i + 3]! < INK_ALPHA_MIN) continue;
     ink++;
     const colour = { r: rgba[i]!, g: rgba[i + 1]!, b: rgba[i + 2]! };
     if (papers.some((paper) => contrastRatio(colour, paper) < LOGO_CONTRAST_MIN)) lost++;
