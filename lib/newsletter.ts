@@ -1530,13 +1530,14 @@ function productsText(products: CampaignProduct[]): string {
  *
  * ── WHY TWO ACROSS, AND WHAT HAPPENS ON A PHONE ──
  * The shell is 560px, so two cells is about 236px each — enough for a
- * readable photo and a price. The head carries a media query that stacks them
- * to one column below 480px, which Apple Mail, Outlook mobile and the Gmail
- * app honour. Where it is stripped the grid stays two-across and the client
- * scales the email down, which is small but legible rather than broken.
+ * readable photo and a price. A phone keeps them side by side and loses the
+ * box instead, so the photos have the room its border and padding took
+ * (Jordan, 1 Jan 2027). Until then the cards stacked there. See emailHead for
+ * the rules, and for what happens where a client strips them.
  *
  * An odd count leaves the last cell empty rather than stretching the survivor
- * across the row: a lone product at double width reads as a mistake.
+ * across the row: a lone product at double width reads as a mistake. An email
+ * with ONE product has no pair to sit in, so on a phone it is centred.
  */
 function productsHtml(
   products: CampaignProduct[],
@@ -1561,9 +1562,13 @@ function productsHtml(
   const gutter = (side: "left" | "right") =>
     side === "left" ? "padding:0 10px 18px 0;" : "padding:0 0 18px 10px;";
 
-  const cell = (p: CampaignProduct | null, side: "left" | "right"): string => {
+  const cell = (
+    p: CampaignProduct | null,
+    side: "left" | "right",
+    className: string,
+  ): string => {
     if (!p) {
-      return `<td class="pb-col" width="50%" style="${gutter(side)}">&nbsp;</td>`;
+      return `<td${className} width="50%" style="${gutter(side)}">&nbsp;</td>`;
     }
     // 216, down from 236 on 11 Sep 2026 — Jordan's call, "a tiny bit smaller,
     // just like 20px off". The `width` attribute has to agree with the
@@ -1609,9 +1614,13 @@ function productsHtml(
       photos do above them (different heights, or none at all) the names line
       up. Jordan's call: align them.
 
+      On a phone a column is about 130px, so one name often wraps and its
+      neighbour's does not, and from the bottom that pushes one photo higher
+      than the other. A pair that both have a photo, or both have none, is
+      lined up from the top there instead (pb-top, set below).
+
       The alternative — images in their own table row, text in the next —
-      aligns perfectly and cannot survive the phone: the media query stacks
-      cells, so a split row would stack as image, image, name, name.
+      aligns perfectly and would cut each product's one link in two.
     */
     /*
       ── THE WHOLE CARD IS THE TARGET ──
@@ -1631,17 +1640,20 @@ function productsHtml(
     */
     const boxStyle = `display:block;padding:10px;border:1px solid ${palette.rule};border-radius:12px;background:${palette.productBg};`;
     const box = p.url
-      ? `<a href="${escapeHtml(p.url)}" style="${boxStyle}text-decoration:none;">${img}${name}${price}</a>`
-      : `<div style="${boxStyle}">${img}${name}${price}</div>`;
+      ? `<a class="pb-box" href="${escapeHtml(p.url)}" style="${boxStyle}text-decoration:none;">${img}${name}${price}</a>`
+      : `<div class="pb-box" style="${boxStyle}">${img}${name}${price}</div>`;
 
-    return `<td class="pb-col" width="50%" valign="bottom" style="${gutter(side)}">${box}</td>`;
+    return `<td${className} width="50%" valign="bottom" style="${gutter(side)}">${box}</td>`;
   };
 
   const rows: string[] = [];
   for (let i = 0; i < products.length; i += 2) {
-    const left = cell(products[i]!, "left");
-    const right = cell(products[i + 1] ?? null, "right");
-    rows.push(`<tr>${left}${right}</tr>`);
+    const left = products[i]!;
+    const right = products[i + 1] ?? null;
+    const alike = right === null || !left.imageUrl === !right.imageUrl;
+    const className =
+      products.length === 1 ? ' class="pb-col"' : alike ? ' class="pb-top"' : "";
+    rows.push(`<tr>${cell(left, "left", className)}${cell(right, "right", className)}</tr>`);
   }
 
   return `<table role="presentation" class="pb-grid" width="100%" cellpadding="0" cellspacing="0" style="margin:4px 0 12px;"><tbody>${rows.join("")}</tbody></table>\n`;
@@ -1816,16 +1828,27 @@ function mastheadHtml(name: string, color: string, margin = "0"): string {
  * £, é, the curly apostrophe in "we're".
  *
  * ── THE MEDIA QUERY IS THE REASON IT EXISTS NOW ──
- * The products grid is two cells across. Below 480px it should be one, and a
- * media query is the only way to say so. Apple Mail, Outlook mobile and the
- * Gmail app honour it; Gmail's web client strips <style>, which is a desktop
- * client where two across is right anyway. Where it is stripped the grid
- * stays two across and the client scales the message down — small, not
- * broken, which is the correct thing for a progressive enhancement to
- * degrade to.
+ * A phone needs its own layout, and a media query is the only way to say so.
+ * Apple Mail, Outlook mobile and the Gmail app honour it; the Gmail app drops
+ * it for an address that is not Google's. Where it is dropped the products
+ * keep their boxes, two across — small, not broken, which is the correct
+ * thing for a progressive enhancement to degrade to.
  *
- * !important on the overrides: several clients inject their own rules, and a
- * width they win is a grid that does not stack.
+ * !important on the overrides: several clients inject their own rules, and
+ * every one of these is answering an inline style.
+ *
+ * ── THE PRODUCTS ON A PHONE ──
+ * Written here and not beside the rules, because a comment in there is sent
+ * in every email.
+ *  - table-layout and overflow-wrap hold the two columns equal: a long word
+ *    in one name would otherwise widen its column and push the email
+ *    sideways.
+ *  - pb-box is the card. Without its padding, border and ground the photo
+ *    fills the column, and the words sit on the look's own surface, which
+ *    tests/email-colour.test.ts measures them against.
+ *  - pb-col inside the grid is the one product of an email that has only one.
+ *    It takes the whole width, and the gutter on its right would make its
+ *    cell 10px wider than the grid.
  */
 /*
   ── lang AND title, FROM 28 NOV 2026 ──
@@ -1846,16 +1869,12 @@ function emailHead(title: string): string {
     <style>
       @media only screen and (max-width: 480px) {
         .pb-col { display: block !important; width: 100% !important; max-width: 100% !important; }
-        .pb-grid td { display: block !important; width: 100% !important; }
-        /* The 10px gutter is a side padding on each cell, which is what puts
-           the gap between two photos in a row. Stacked there is no seam to
-           hold open, and keeping it would indent every other product by
-           10px. */
-        .pb-grid td { padding-left: 0 !important; padding-right: 0 !important; }
-        /* Stacked, a card is wider than its 216px photo, which would
-           otherwise sit to the left with a gap beside it. */
-        .pb-grid td { text-align: center !important; }
+        .pb-grid { table-layout: fixed !important; }
+        .pb-grid td { text-align: center !important; overflow-wrap: break-word !important; }
         .pb-grid img { margin-left: auto !important; margin-right: auto !important; }
+        .pb-grid .pb-top { vertical-align: top !important; }
+        .pb-grid .pb-col { padding-left: 0 !important; padding-right: 0 !important; }
+        .pb-box { padding: 0 !important; border: 0 !important; background: none !important; }
         /* Spotlight's photograph column. Beside the words it keeps a 24px
            gutter on its right; stacked above them the gutter moves underneath,
            and the photograph takes the whole width instead of its 250px. */

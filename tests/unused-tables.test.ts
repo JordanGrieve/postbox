@@ -96,13 +96,20 @@ function declaredTables(): Table[] {
 function usedInAppCode(table: Table): string[] {
   const byExport = new RegExp(`\\b${table.export}\\b`);
   const bySqlName = new RegExp(`\\b${table.sql}\\b`);
-  return [...sourcesUnder("app"), ...sourcesUnder("lib"), ...sourcesUnder("db")]
-    .filter((f) => !EXEMPT_FILES.includes(f))
-    .filter((f) => {
-      const src = read(f);
-      return byExport.test(src) || bySqlName.test(src);
-    });
+  return APP_SOURCES.filter(
+    ({ src }) => byExport.test(src) || bySqlName.test(src),
+  ).map(({ file }) => file);
 }
+
+/**
+ * Every source file, read once. They were read again for each table, which
+ * took a test here past its five seconds when the whole suite was running
+ * (1 Jan 2027).
+ */
+const APP_SOURCES = ["app", "lib", "db"]
+  .flatMap((dir) => sourcesUnder(dir))
+  .filter((file) => !EXEMPT_FILES.includes(file))
+  .map((file) => ({ file, src: read(file) }));
 
 /** Look a declared-unused name up in the schema. */
 function tableFor(name: string): Table {
