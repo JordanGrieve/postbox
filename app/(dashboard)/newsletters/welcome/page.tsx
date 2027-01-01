@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { resolveViewer } from "@/lib/viewer";
-import { EMAIL_FROM_ADDRESS } from "@/lib/config";
+import { emailLogos } from "@/lib/brand-logo";
+import { APP_URL, EMAIL_FROM_ADDRESS } from "@/lib/config";
 import {
   DEFAULT_WELCOME,
   getWelcomeEmail,
@@ -52,6 +53,7 @@ export default async function WelcomeNewsletterPage() {
         postalAddress={workspace.postalAddress}
         brandAccentHex={workspace.brandAccentHex}
         brandSignOff={workspace.brandSignOff}
+        brandLogo={emailLogos(workspace.brandLogo, APP_URL)}
         viewerEmail={viewer.email}
         fromAddress={EMAIL_FROM_ADDRESS}
       />

@@ -17,6 +17,7 @@ import {
   unsubscribeUrl,
   type TemplateKey,
 } from "@/lib/newsletter";
+import type { EmailLogos } from "@/lib/brand-logo";
 import type { CampaignHealth } from "@/lib/campaign-health";
 import type { SweepSummary } from "@/lib/campaign-cron";
 import {
@@ -174,6 +175,7 @@ export default function Composer({
   postalAddress,
   brandAccentHex,
   brandSignOff,
+  brandLogo,
   appUrl,
   viewerEmail,
   recipientsPerSweep,
@@ -210,6 +212,7 @@ export default function Composer({
    */
   brandAccentHex: string | null;
   brandSignOff: string | null;
+  brandLogo: EmailLogos | null;
   /** From lib/config, on the server. NEVER imported here — see page.tsx. */
   appUrl: string;
   viewerEmail: string;
@@ -1430,7 +1433,7 @@ export default function Composer({
         recipient: SAMPLE_RECIPIENT,
         workspaceName,
         unsubscribeUrl: unsubscribeUrl(appUrl, SAMPLE_TOKEN),
-        brand: { accentHex: brandAccentHex, signOff: brandSignOff },
+        brand: { accentHex: brandAccentHex, signOff: brandSignOff, logo: brandLogo },
         sender: {
           workspaceName,
           legalName,
@@ -1458,6 +1461,7 @@ export default function Composer({
       postalAddress,
       brandAccentHex,
       brandSignOff,
+      brandLogo,
       appUrl,
     ],
   );

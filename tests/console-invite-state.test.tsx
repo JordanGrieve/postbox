@@ -45,6 +45,7 @@ const account = (over: Partial<WorkspaceSummary>): WorkspaceSummary =>
     postalAddress: null,
     brandAccentHex: null,
     brandSignOff: null,
+    brandLogo: null,
     plan: "trial",
     stripeCustomerId: null,
     stripeSubscriptionId: null,

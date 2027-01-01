@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@clerk/nextjs/server";
 import { resolveViewer } from "@/lib/viewer";
 import { listCampaigns } from "@/lib/campaign-send";
+import { emailLogos } from "@/lib/brand-logo";
 import { APP_URL } from "@/lib/config";
 import { RECIPIENTS_PER_SWEEP } from "@/lib/campaign-cron";
 import { DEFAULT_WELCOME, getWelcomeEmail } from "@/lib/welcome-store";
@@ -82,6 +83,7 @@ export default async function WriteNewsletterPage({
         postalAddress={workspace.postalAddress}
         brandAccentHex={workspace.brandAccentHex}
         brandSignOff={workspace.brandSignOff}
+        brandLogo={emailLogos(workspace.brandLogo, APP_URL)}
         appUrl={APP_URL}
         viewerEmail={viewer.email}
         recipientsPerSweep={RECIPIENTS_PER_SWEEP}

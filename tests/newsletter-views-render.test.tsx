@@ -156,6 +156,7 @@ const WORKSPACE = {
   postalAddress: null,
   brandAccentHex: null,
   brandSignOff: null,
+  brandLogo: null,
   plan: "trial",
   trialStartedAt: at(100),
   stripeCustomerId: null,
@@ -184,6 +185,7 @@ const views: Record<string, Workspace> = {
     postalAddress: "12 Mill Lane\nStroud\nGL5 1AB",
     brandAccentHex: "#b5651d",
     brandSignOff: "Thanks, Emma",
+    brandLogo: null,
   },
 };
 

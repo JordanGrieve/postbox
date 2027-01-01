@@ -15,6 +15,7 @@ import {
 } from "./campaign-cron";
 import { createCampaignDeliverer } from "./deliver";
 import { recordTransactionalSend } from "./email-quota-store";
+import { emailLogos } from "./brand-logo";
 import { APP_URL } from "./config";
 
 /**
@@ -140,6 +141,7 @@ export async function runCampaignSweep(options?: {
         brand: {
           accentHex: campaign.brandAccentHex,
           signOff: campaign.brandSignOff,
+          logo: emailLogos(campaign.brandLogo, APP_URL),
         },
       });
       const settled = await settleCampaign(campaign.workspaceId, campaign.id);

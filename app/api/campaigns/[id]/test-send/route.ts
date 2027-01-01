@@ -2,6 +2,7 @@ import { auth } from "@clerk/nextjs/server";
 import { json } from "@/lib/http";
 import { parseId } from "@/lib/ids";
 import { rateLimitDurable } from "@/lib/rate-limit-store";
+import { emailLogos } from "@/lib/brand-logo";
 import { APP_URL } from "@/lib/config";
 import { resolveViewer } from "@/lib/viewer";
 import { checkOutbound } from "@/lib/outbound-gate-store";
@@ -168,6 +169,7 @@ export async function POST(
     brand: {
       accentHex: workspace.brandAccentHex,
       signOff: workspace.brandSignOff,
+      logo: emailLogos(workspace.brandLogo, APP_URL),
     },
     sender,
     // The image and the products, for the same reason as the branding above:

@@ -61,6 +61,10 @@ const isPublicRoute = createRouteMatcher([
   // account yet. The matcher below also skips it, so Clerk never sees the
   // secret in its URL; this line is the second lock.
   "/invite/(.*)",
+  // A client's logo, fetched by the mail apps of people who get their
+  // newsletter (app/logo/[file]/route.ts). Its address ends in .png, which
+  // the matcher below already skips; this line is the second lock.
+  "/logo/(.*)",
   /*
     Metadata routes: robots.txt, the sitemap, and the generated Open Graph
     card.

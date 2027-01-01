@@ -2,6 +2,7 @@ import "server-only";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { welcomeEmails, workspaces, type WelcomeEmail } from "@/db/schema";
+import { emailLogos } from "./brand-logo";
 import { APP_URL, EMAIL_FROM_ADDRESS } from "./config";
 import { sendReplyEmail } from "./email";
 import {
@@ -9,7 +10,6 @@ import {
   isTemplateKey,
   listUnsubscribeHeaders,
   mailableSender,
-  NO_BRAND,
   parseProducts,
   safeImageUrl,
   unsubscribeUrl,
@@ -259,6 +259,7 @@ export async function sendWelcomeEmail(input: {
       postalAddress: workspaces.postalAddress,
       brandAccentHex: workspaces.brandAccentHex,
       brandSignOff: workspaces.brandSignOff,
+      brandLogo: workspaces.brandLogo,
     })
     .from(workspaces)
     .where(eq(workspaces.id, input.workspaceId))
@@ -298,9 +299,9 @@ export async function sendWelcomeEmail(input: {
   }
 
   const brand: Brand = {
-    ...NO_BRAND,
     accentHex: ws.brandAccentHex,
     signOff: ws.brandSignOff,
+    logo: emailLogos(ws.brandLogo, APP_URL),
   };
 
   const token = encodeWelcomeUnsubToken(input.workspaceId, input.email, secret);

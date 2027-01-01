@@ -8,6 +8,7 @@ import {
   subscribers,
   suppressions,
   workspaces,
+  type BrandLogos,
   type Campaign,
   type RecipientStatus,
 } from "@/db/schema";
@@ -1672,6 +1673,7 @@ export type DueCampaign = {
   /** Branding, carried the same way. Nullable, and never a reason to refuse. */
   brandAccentHex: string | null;
   brandSignOff: string | null;
+  brandLogo: BrandLogos | null;
   /** The workspace's inbound address, for the newsletter's Reply-To. */
   inboundEmail: string;
 };
@@ -1876,6 +1878,7 @@ export async function claimDueCampaigns(
       postalAddress: workspaces.postalAddress,
       brandAccentHex: workspaces.brandAccentHex,
       brandSignOff: workspaces.brandSignOff,
+      brandLogo: workspaces.brandLogo,
       inboundEmail: workspaces.inboundEmail,
     })
     .from(campaigns)

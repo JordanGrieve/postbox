@@ -128,7 +128,7 @@ export function SettingRow({
  *
  * `refresh` re-runs the server component above (for values the server renders,
  * like the workspace's name); a page that holds its own state reads the
- * response instead.
+ * response instead. A file (a Blob) is sent as it is; anything else, as JSON.
  */
 export function useSave<T = unknown>(
   url: string,
@@ -145,8 +145,8 @@ export function useSave<T = unknown>(
     try {
       const res = await fetch(url, {
         method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        headers: { "Content-Type": body instanceof Blob ? body.type : "application/json" },
+        body: body instanceof Blob ? body : JSON.stringify(body),
       });
       const data = (await res.json().catch(() => ({}))) as T & { error?: string };
       if (!res.ok) {
@@ -163,7 +163,7 @@ export function useSave<T = unknown>(
     }
   }
 
-  return { save, saving: busy || pending, error };
+  return { save, saving: busy || pending, error, clearError: () => setError(null) };
 }
 
 /**

@@ -1,4 +1,6 @@
 import { redirect } from "next/navigation";
+import { emailLogos } from "@/lib/brand-logo";
+import { APP_URL } from "@/lib/config";
 import { resolveViewer } from "@/lib/viewer";
 import BusinessDetails from "./BusinessDetails";
 import { SettingsHeader } from "./rows";
@@ -45,6 +47,7 @@ export default async function YourBusinessPage() {
         postalAddress={w.postalAddress}
         brandAccentHex={w.brandAccentHex}
         brandSignOff={w.brandSignOff}
+        brandLogo={emailLogos(w.brandLogo, APP_URL)}
         theme={w.accent}
       />
     </div>

@@ -2,10 +2,17 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { campaignRecipients, campaigns, subscribers, workspaces } from "@/db/schema";
-import { createCampaign, materialiseAudience, scheduleCampaign } from "@/lib/campaign-send";
+import {
+  createCampaign,
+  materialiseAudience,
+  scheduleCampaign,
+  type OutboundCampaignEmail,
+} from "@/lib/campaign-send";
 import { runCampaignSweep } from "@/lib/campaign-sweep-run";
 import { CAMPAIGN_FROM_ENV } from "@/lib/campaign-cron";
 import { DELIVERY_MODE_ENV } from "@/lib/deliver";
+import { removeBrandLogo, saveBrandLogo } from "@/lib/brand-logo-store";
+import { pngOf } from "../png";
 import { testEmail, throwawayWorkspace, type ThrowawayWorkspace } from "./throwaway-workspace";
 
 /**
@@ -15,6 +22,23 @@ import { testEmail, throwawayWorkspace, type ThrowawayWorkspace } from "./throwa
  * Every pass here names its campaign, because without one the sweep starts and
  * sends whatever is due in the whole database, and the dev branch is shared.
  */
+
+// The log says who each email went to but not what was in it, so the emails
+// themselves are noted on their way to it.
+const mail = vi.hoisted((): OutboundCampaignEmail[] => []);
+vi.mock("@/lib/deliver", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/deliver")>();
+  return {
+    ...real,
+    createCampaignDeliverer: (...args: Parameters<typeof real.createCampaignDeliverer>) => {
+      const deliver = real.createCampaignDeliverer(...args);
+      return (email: OutboundCampaignEmail) => {
+        mail.push(email);
+        return deliver(email);
+      };
+    },
+  };
+});
 
 let ws: ThrowawayWorkspace;
 let log: string[];
@@ -105,6 +129,20 @@ describe("a pass of the send loop", () => {
       summary: { campaigns: 0, delivered: 0 },
     });
     expect(mailed()).toHaveLength(1);
+  });
+
+  it("starts each with the workspace's logo, once it has one", async () => {
+    const before = await armed(new Date(Date.now() - HOUR));
+    await runCampaignSweep({ onlyCampaignId: before.id });
+    const logo = await saveBrandLogo(ws.id, "light", pngOf(60, 20), { width: 60, height: 20 });
+    const after = await armed(new Date(Date.now() - HOUR));
+    await runCampaignSweep({ onlyCampaignId: after.id });
+    await removeBrandLogo(ws.id, "light");
+
+    const htmlTo = (email: string) => mail.find((m) => m.to === email)?.html;
+    // `after` is a second send, so it goes to the first reader as well.
+    expect(htmlTo(before.email)).not.toContain("/logo/");
+    expect(htmlTo(after.email)).toContain(`/logo/${logo!.key}.png"`);
   });
 
   it("touches no other newsletter that is due, when it is asked for one", async () => {

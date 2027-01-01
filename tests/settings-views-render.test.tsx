@@ -29,6 +29,8 @@ import AutoReplyDetails from "../app/(dashboard)/settings/auto-reply/AutoReplyDe
 import InstallView from "../components/InstallView";
 import InstallLoading from "../app/(dashboard)/settings/install/loading";
 import { DEFAULT_CONFIG } from "../lib/auto-reply";
+import { LOGO_PAPER } from "../lib/brand-logo";
+import type { LogoGround } from "../db/schema";
 
 /**
  * Every settings view renders.
@@ -55,6 +57,17 @@ import { DEFAULT_CONFIG } from "../lib/auto-reply";
 
 const OUT = process.env.SETTINGS_HARNESS_OUT;
 
+/** Two bars on the background painted into a stored logo, at its full size. */
+const logo = (ground: LogoGround, fill: string) => ({
+  url:
+    "data:image/svg+xml," +
+    encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 216 66"><path fill="${LOGO_PAPER[ground]}" d="M0 0h216v66H0z"/><path fill="${fill}" d="M12 16h192v10H12zM12 32h120v18H12z"/></svg>`,
+    ),
+  width: 216,
+  height: 66,
+});
+
 const views: Record<string, React.ReactElement> = {
   themes: <ThemePicker value="dark" />,
   // Your business, read mode. Nothing optional filled in — the state every new
@@ -66,6 +79,7 @@ const views: Record<string, React.ReactElement> = {
       postalAddress={null}
       brandAccentHex={null}
       brandSignOff={null}
+      brandLogo={null}
       theme="light"
     />
   ),
@@ -76,6 +90,7 @@ const views: Record<string, React.ReactElement> = {
       postalAddress={"12 Mill Lane\nStroud\nGloucestershire\nGL5 1AB"}
       brandAccentHex="#1f5c3d"
       brandSignOff="— Emma, Open Door Bakery"
+      brandLogo={{ light: logo("light", "#1f5c3d"), dark: logo("dark", "#ffffff") }}
       theme="dark"
     />
   ),
@@ -92,6 +107,7 @@ const views: Record<string, React.ReactElement> = {
       postalAddress={null}
       brandAccentHex={null}
       brandSignOff={null}
+      brandLogo={null}
       viewerEmail="hello@opendoorbakery.co.uk"
       fromAddress="replies@postbox.help"
     />
@@ -105,6 +121,7 @@ const views: Record<string, React.ReactElement> = {
       postalAddress={"12 Mill Lane\nStroud\nGL5 1AB"}
       brandAccentHex={null}
       brandSignOff={null}
+      brandLogo={null}
       viewerEmail="hello@opendoorbakery.co.uk"
       fromAddress="replies@postbox.help"
     />
@@ -148,6 +165,7 @@ const views: Record<string, React.ReactElement> = {
       postalAddress={"12 Mill Lane\nStroud\nGL5 1AB"}
       brandAccentHex="#7a4a2b"
       brandSignOff="See you Saturday,\nAda"
+      brandLogo={null}
       viewerEmail="hello@opendoorbakery.co.uk"
       fromAddress="replies@postbox.help"
     />

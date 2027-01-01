@@ -62,6 +62,7 @@ const WORKSPACE = {
   postalAddress: null,
   brandAccentHex: null,
   brandSignOff: null,
+  brandLogo: null,
   inboundEmail: "open-door-bakery-k3f9@inbound.postbox.help",
 };
 

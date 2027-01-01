@@ -84,7 +84,7 @@ shows: `docs/SUBSCRIBER-IMPORT.md`.
 ## 2. The welcome email
 
 `lib/welcome.ts` (pure) and `lib/welcome-store.ts` (IO). Sent the moment
-somebody subscribes, in the client's branding with their name, accent,
+somebody subscribes, in the client's branding with their logo or name, accent,
 sign-off, an optional image and products, through the same `renderCampaign`
 the composer uses. **On by default**: absence of a settings row means the
 default, and the default sends; a row that says off is off. Still gated on
@@ -126,6 +126,7 @@ suppressions ─┘        idempotent, sends nothing            │
 | File | Role |
 | --- | --- |
 | `lib/newsletter.ts` | Pure: merge tags, text and HTML rendering with total escaping, hero image and products, audience selection, unsubscribe URL and headers, validation. No DB, no network, no `process.env`. Importable from a client component. |
+| `lib/brand-logo.ts`, `lib/brand-logo-store.ts` | The client's two logos, for light and dark looks (1 Jan 2027). Kept as small PNGs in `brand_logos` and served at `/logo/<key>.png`. A replaced one is kept, because emails already sent point at it. |
 | `lib/campaign-send.ts` | IO: campaign CRUD, `workspaceAudience`, materialisation, the claim-before-send loop, `claimDueCampaigns`, `settleCampaign`. The deliverer is an argument; `draftColumns()` makes a forgotten field a compile error. |
 | `lib/campaign-sweep-run.ts` | The one send loop, called by the cron route and by the schedule route's inline "Send now" pass. |
 | `lib/campaign-cron.ts` | Pure sweep policy: fail-closed auth, batch arithmetic, the summary. |

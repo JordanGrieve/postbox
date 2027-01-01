@@ -183,6 +183,7 @@ describe("a campaign", () => {
       postalAddress={null}
       brandAccentHex={null}
       brandSignOff={null}
+      brandLogo={null}
       appUrl="https://postbox.help"
       viewerEmail="hello@opendoorbakery.co.uk"
       recipientsPerSweep={250}
