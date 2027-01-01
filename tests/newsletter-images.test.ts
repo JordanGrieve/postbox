@@ -1,3 +1,4 @@
+import postcss, { type AtRule, type Rule } from "postcss";
 import { describe, it, expect } from "vitest";
 import {
   MAX_PRODUCTS,
@@ -328,6 +329,36 @@ describe("the products grid", () => {
     const head = out.html.slice(0, out.html.indexOf("</head>"));
     expect(head).toContain("max-width: 480px");
     expect(head).toContain("padding-left: 0 !important");
+  });
+
+  /*
+   * ── CENTRED ONCE STACKED ──
+   * On a phone a card is wider than its 216px photo, so the photo sat to the
+   * left with a gap beside it (Jordan, 1 Jan 2027). Parsed as CSS and read
+   * from inside the phone query, because the same rules outside it would
+   * also centre the two-across grid on a computer.
+   */
+  it("centres the photo and the words under it once the cards stack", () => {
+    const out = renderCampaign({ ...base, products: [sourdough] });
+    const from = out.html.indexOf("<style>") + "<style>".length;
+    const css = postcss.parse(out.html.slice(from, out.html.indexOf("</style>")));
+    const centring: { phone: boolean; rule: string }[] = [];
+    css.walkDecls(/^(text-align|margin)/, (decl) => {
+      const rule = decl.parent as Rule;
+      if (!rule.selector.includes(".pb-grid")) return;
+      const query = rule.parent;
+      centring.push({
+        phone: query?.type === "atrule" && (query as AtRule).params.includes("max-width: 480px"),
+        rule: `${rule.selector} ${decl.prop}: ${decl.value}${decl.important ? " !important" : ""}`,
+      });
+    });
+    // The whole list, so a rule outside the phone query, or a later one that
+    // undoes these, fails here too.
+    expect(centring).toEqual([
+      { phone: true, rule: ".pb-grid td text-align: center !important" },
+      { phone: true, rule: ".pb-grid img margin-left: auto !important" },
+      { phone: true, rule: ".pb-grid img margin-right: auto !important" },
+    ]);
   });
 
   it("sizes the photo to 216, in the attribute as well as the style", () => {
