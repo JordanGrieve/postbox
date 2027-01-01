@@ -84,9 +84,10 @@ function sizedSvg(text: string): Blob | null {
   const doc = new DOMParser().parseFromString(text, "image/svg+xml");
   const svg = doc.documentElement;
   if (!(svg instanceof SVGSVGElement)) return null;
-  // Illustrator leaves an empty one of these beside the real drawing. A browser
-  // will not give back a canvas with one on it, empty or not.
-  for (const html of doc.querySelectorAll("foreignObject")) html.remove();
+  // A browser will not give back a canvas with a foreignObject on it. One that
+  // requires an extension is never drawn (Illustrator keeps its editing data in
+  // one), so it can go. Any other may be part of the logo, so the file is refused.
+  for (const html of doc.querySelectorAll("foreignObject[requiredExtensions]")) html.remove();
 
   const box = (svg.getAttribute("viewBox") ?? "").trim().split(/[\s,]+/).map(Number);
   const hasBox = box.length === 4 && box[2]! > 0 && box[3]! > 0;

@@ -24,7 +24,7 @@ export async function PUT(req: Request) {
   if (!isLogoGround(ground)) return json({ error: "Nothing to update." }, { status: 400 });
 
   // saveBrandLogo stops at LOGOS_KEPT_MAX, but uploads that arrive together
-  // are all counted before any is added. This one counts them in turn.
+  // can all pass it. This keeps how far past it they can go small.
   const limit = await rateLimitDurable(`logo:${workspace.id}`, {
     max: 20,
     windowMs: 60 * 60_000,

@@ -130,6 +130,11 @@ describe("a logo file, made ready for an email", () => {
     ["some other XML", SVG, "<note>hello</note>"],
     ["an SVG with no size at all", SVG, svg("")],
     ["an SVG with only a percentage", SVG, svg('width="100%" height="100%"')],
+    [
+      "an SVG with its name written as a web page, which would be left out",
+      SVG,
+      svg('viewBox="0 0 40 20"', '<foreignObject width="40" height="20"><p xmlns="http://www.w3.org/1999/xhtml">Name</p></foreignObject>'),
+    ],
   ])("refuses %s, and says what to try", async (_, type, file) => {
     expect(await choose(type, file)).toEqual({ ok: false, error: UNREADABLE });
   });
