@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   userId: "user_1" as string | null,
   hasWorkspace: true,
   unrecorded: null as string | null,
+  limit: vi.fn<typeof import("@/lib/rate-limit-store").rateLimitDurable>(),
   save: vi.fn<Store["saveBrandLogo"]>(),
   remove: vi.fn<Store["removeBrandLogo"]>(),
   read: vi.fn<Store["readBrandLogo"]>(),
@@ -28,6 +29,7 @@ vi.mock("@/lib/viewer", () => ({
   activeWorkspace: async () =>
     h.hasWorkspace ? ({ id: 7 } satisfies Partial<Workspace> as Workspace) : null,
 }));
+vi.mock("@/lib/rate-limit-store", () => ({ rateLimitDurable: h.limit }));
 vi.mock("@/lib/operator-actions", () => ({ recordOperatorAction: async () => h.unrecorded }));
 vi.mock("@/lib/brand-logo-store", () => ({
   saveBrandLogo: h.save,
@@ -47,6 +49,7 @@ beforeEach(() => {
   h.userId = "user_1";
   h.hasWorkspace = true;
   h.unrecorded = null;
+  h.limit.mockReset().mockResolvedValue({ ok: true, remaining: 19, limit: 20, retryAfterSeconds: 0 });
   h.save.mockReset().mockResolvedValue({ key: KEY, width: 60, height: 20 });
   h.remove.mockReset().mockResolvedValue(undefined);
   h.read.mockReset().mockResolvedValue(PNG);
@@ -62,6 +65,15 @@ describe("adding a logo", () => {
     for (const body of ["<svg onload='alert(1)'/>", "", pngOf(649, 20)]) {
       expect((await ask("PUT", "light", body)).status).toBe(400);
     }
+    expect(h.save).not.toHaveBeenCalled();
+  });
+
+  it("counts them in turn, and stops a rush of them", async () => {
+    await ask("PUT", "light", PNG);
+    expect(h.limit).toHaveBeenCalledExactlyOnceWith("logo:7", { max: 20, windowMs: 3_600_000 });
+    h.save.mockClear();
+    h.limit.mockResolvedValue({ ok: false, remaining: 0, limit: 20, retryAfterSeconds: 60 });
+    expect((await ask("PUT", "light", PNG)).status).toBe(429);
     expect(h.save).not.toHaveBeenCalled();
   });
 

@@ -29,13 +29,13 @@ export default function YourBusinessLoading() {
             { label: "Brand colour", value: "Postbox default", action: "Change", edits: true },
             {
               label: "Logo on light backgrounds",
-              value: "None, so newsletters start with your business name",
+              value: "None, so newsletters show your business name",
               action: "Add",
               edits: true,
             },
             {
               label: "Logo on dark backgrounds",
-              value: "None, so newsletters start with your business name",
+              value: "None, so newsletters show your business name",
               action: "Add",
               edits: true,
             },

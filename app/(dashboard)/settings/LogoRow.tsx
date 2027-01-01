@@ -41,7 +41,7 @@ export default function LogoRow({
           <span className="stg-biz-value stg-biz-value--empty">
             {logos
               ? "None, so newsletters use your other logo"
-              : "None, so newsletters start with your business name"}
+              : "None, so newsletters show your business name"}
           </span>
         )
       }

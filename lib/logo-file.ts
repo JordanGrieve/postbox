@@ -26,10 +26,21 @@ const ROOM = {
 };
 
 export async function readLogoFile(file: File, ground: LogoGround): Promise<LogoFileResult> {
+  try {
+    return (await draw(file, ground)) ?? { ok: false, error: UNREADABLE };
+  } catch {
+    // A browser can refuse at any step: a file that moved after it was chosen,
+    // or a picture it will draw but not give back. Each is the same to whoever
+    // chose it, and saying nothing would look like a broken page.
+    return { ok: false, error: UNREADABLE };
+  }
+}
+
+async function draw(file: File, ground: LogoGround): Promise<LogoFileResult | null> {
   const isSvg = file.type === "image/svg+xml";
   const source = isSvg ? sizedSvg(await file.text()) : file;
   const img = source && (await loadImage(source));
-  if (!img) return { ok: false, error: UNREADABLE };
+  if (!img) return null;
 
   const drawn = fitWithin({ width: img.naturalWidth, height: img.naturalHeight }, ROOM);
   const size = { width: drawn.width + 2 * LOGO_EDGE, height: drawn.height + 2 * LOGO_EDGE };
@@ -37,14 +48,14 @@ export async function readLogoFile(file: File, ground: LogoGround): Promise<Logo
   canvas.width = size.width;
   canvas.height = size.height;
   const ctx = canvas.getContext("2d");
-  if (!ctx) return { ok: false, error: UNREADABLE };
+  if (!ctx) return null;
   ctx.fillStyle = LOGO_PAPER[ground];
   ctx.fillRect(0, 0, size.width, size.height);
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(img, LOGO_EDGE, LOGO_EDGE, drawn.width, drawn.height);
 
   const png = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/png"));
-  if (!png) return { ok: false, error: UNREADABLE };
+  if (!png) return null;
   return { ok: true, png, preview: canvas.toDataURL("image/png"), ...size };
 }
 
@@ -73,6 +84,9 @@ function sizedSvg(text: string): Blob | null {
   const doc = new DOMParser().parseFromString(text, "image/svg+xml");
   const svg = doc.documentElement;
   if (!(svg instanceof SVGSVGElement)) return null;
+  // Illustrator leaves an empty one of these beside the real drawing. A browser
+  // will not give back a canvas with one on it, empty or not.
+  for (const html of doc.querySelectorAll("foreignObject")) html.remove();
 
   const box = (svg.getAttribute("viewBox") ?? "").trim().split(/[\s,]+/).map(Number);
   const hasBox = box.length === 4 && box[2]! > 0 && box[3]! > 0;

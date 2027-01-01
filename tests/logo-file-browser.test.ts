@@ -15,6 +15,7 @@ const SVG = "image/svg+xml";
 const GOLD = [184, 155, 106, 255];
 const WHITE = [255, 255, 255, 255];
 const BLACK = [11, 11, 11, 255];
+const UNREADABLE = "That file couldn’t be read as a picture. Try a PNG or a JPG.";
 
 let served: Served | undefined;
 let browser: Browser | undefined;
@@ -97,6 +98,27 @@ describe("a logo file, made ready for an email", () => {
     expect(logo.quarters).toEqual([WHITE, GOLD]);
   });
 
+  it("reads an SVG from Illustrator, with its editing data still in it", async () => {
+    const editing = '<foreignObject requiredExtensions="http://ns.adobe.com/AdobeIllustrator/10.0/" width="1" height="1"/>';
+    const logo = await read(SVG, svg('viewBox="0 0 40 20"', editing));
+    expect(logo.middle).toEqual(GOLD);
+  });
+
+  it("says so when the browser will not give the picture back", async () => {
+    const refused = await page.evaluate(async (f) => {
+      const { toBlob } = HTMLCanvasElement.prototype;
+      HTMLCanvasElement.prototype.toBlob = () => {
+        throw new DOMException("Tainted canvases may not be exported.", "SecurityError");
+      };
+      try {
+        return await window.readLogo(f);
+      } finally {
+        HTMLCanvasElement.prototype.toBlob = toBlob;
+      }
+    }, { type: SVG, ground: "light" as const, base64: Buffer.from(svg('viewBox="0 0 40 20"')).toString("base64") });
+    expect(refused).toEqual({ ok: false, error: UNREADABLE });
+  });
+
   it("runs nothing that is inside an SVG", async () => {
     await read(SVG, svg('viewBox="0 0 40 20" onload="window.ran = 1"', "<script>window.ran = 1</script>"));
     expect(await page.evaluate(() => "ran" in window)).toBe(false);
@@ -109,9 +131,6 @@ describe("a logo file, made ready for an email", () => {
     ["an SVG with no size at all", SVG, svg("")],
     ["an SVG with only a percentage", SVG, svg('width="100%" height="100%"')],
   ])("refuses %s, and says what to try", async (_, type, file) => {
-    expect(await choose(type, file)).toEqual({
-      ok: false,
-      error: "That file couldn’t be read as a picture. Try a PNG or a JPG.",
-    });
+    expect(await choose(type, file)).toEqual({ ok: false, error: UNREADABLE });
   });
 });

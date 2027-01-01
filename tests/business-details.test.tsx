@@ -222,7 +222,7 @@ describe("BusinessDetails — the two logos", () => {
 
   it("says what a newsletter starts with when there is no logo, or only one", () => {
     const { rerender } = render(<BusinessDetails {...EMPTY} />);
-    expect(screen.getAllByText("None, so newsletters start with your business name")).toHaveLength(2);
+    expect(screen.getAllByText("None, so newsletters show your business name")).toHaveLength(2);
 
     rerender(<BusinessDetails {...EMPTY} brandLogo={{ light: LIGHT }} />);
     expect(screen.getByRole("img", { name: "Open Door Bakery logo" }).getAttribute("src")).toBe(LIGHT.url);
