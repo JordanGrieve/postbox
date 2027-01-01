@@ -261,6 +261,8 @@ describe("every palette's ink clears its bar on its own ground", () => {
       ["the unsubscribe and postal lines", palette.inkMuted, palette.surface],
       ["a product name on its card", palette.inkStrong, palette.productBg],
       ["a price on its card", palette.priceInk, palette.productBg],
+      // On a phone the card has no ground of its own (pb-box in emailHead).
+      ["a price with no card under it", palette.priceInk, palette.surface],
     ];
 
     for (const [what, fg, bg] of pairings) {
