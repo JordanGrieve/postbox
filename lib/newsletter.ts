@@ -1852,9 +1852,8 @@ function emailHead(title: string): string {
            hold open, and keeping it would indent every other product by
            10px. */
         .pb-grid td { padding-left: 0 !important; padding-right: 0 !important; }
-        /* Stacked, a card is wider than its 216px photo, which sat against
-           the left edge with a gap beside it. The photo, name and price are
-           centred in the card instead (Jordan, 1 Jan 2027). */
+        /* Stacked, a card is wider than its 216px photo, which would
+           otherwise sit to the left with a gap beside it. */
         .pb-grid td { text-align: center !important; }
         .pb-grid img { margin-left: auto !important; margin-right: auto !important; }
         /* Spotlight's photograph column. Beside the words it keeps a 24px

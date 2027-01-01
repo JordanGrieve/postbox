@@ -342,19 +342,23 @@ describe("the products grid", () => {
     const out = renderCampaign({ ...base, products: [sourdough] });
     const from = out.html.indexOf("<style>") + "<style>".length;
     const css = postcss.parse(out.html.slice(from, out.html.indexOf("</style>")));
-    const onPhones: string[] = [];
-    css.walkDecls((decl) => {
-      const rule = decl.parent;
-      const query = rule?.parent;
-      if (rule?.type !== "rule" || query?.type !== "atrule") return;
-      if (!(query as AtRule).params.includes("max-width: 480px")) return;
-      onPhones.push(
-        `${(rule as Rule).selector} ${decl.prop}: ${decl.value}${decl.important ? " !important" : ""}`,
-      );
+    const centring: { phone: boolean; rule: string }[] = [];
+    css.walkDecls(/^(text-align|margin)/, (decl) => {
+      const rule = decl.parent as Rule;
+      if (!rule.selector.includes(".pb-grid")) return;
+      const query = rule.parent;
+      centring.push({
+        phone: query?.type === "atrule" && (query as AtRule).params.includes("max-width: 480px"),
+        rule: `${rule.selector} ${decl.prop}: ${decl.value}${decl.important ? " !important" : ""}`,
+      });
     });
-    expect(onPhones).toContain(".pb-grid td text-align: center !important");
-    expect(onPhones).toContain(".pb-grid img margin-left: auto !important");
-    expect(onPhones).toContain(".pb-grid img margin-right: auto !important");
+    // The whole list, so a rule outside the phone query, or a later one that
+    // undoes these, fails here too.
+    expect(centring).toEqual([
+      { phone: true, rule: ".pb-grid td text-align: center !important" },
+      { phone: true, rule: ".pb-grid img margin-left: auto !important" },
+      { phone: true, rule: ".pb-grid img margin-right: auto !important" },
+    ]);
   });
 
   it("sizes the photo to 216, in the attribute as well as the style", () => {

@@ -173,6 +173,9 @@ const welcomeSends = { ok: true, monthlyRemaining: 480 } satisfies WelcomeVerdic
   on 1 Jan 2027, and this file and the loading-screen comparison that measures
   its pages both failed on code nobody had touched. Date only, so the waits
   inside React still run.
+
+  What that leaves unmeasured: at 375px a date WITH its year wraps the "Last
+  newsletter" tile to two lines, 36px taller than its loading screen.
 */
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(Date.UTC(2026, 10, 10)) });
