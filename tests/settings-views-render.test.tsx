@@ -55,6 +55,17 @@ import { DEFAULT_CONFIG } from "../lib/auto-reply";
 
 const OUT = process.env.SETTINGS_HARNESS_OUT;
 
+/** A word in a flat colour, the shape a logo is stored in. */
+const logo = (fill: string) => ({
+  url:
+    "data:image/svg+xml," +
+    encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 50"><path fill="${fill}" d="M4 8h192v10H4zM4 24h120v18H4z"/></svg>`,
+    ),
+  width: 200,
+  height: 50,
+});
+
 const views: Record<string, React.ReactElement> = {
   themes: <ThemePicker value="dark" />,
   // Your business, read mode. Nothing optional filled in — the state every new
@@ -66,6 +77,7 @@ const views: Record<string, React.ReactElement> = {
       postalAddress={null}
       brandAccentHex={null}
       brandSignOff={null}
+      brandLogo={null}
       theme="light"
     />
   ),
@@ -76,6 +88,7 @@ const views: Record<string, React.ReactElement> = {
       postalAddress={"12 Mill Lane\nStroud\nGloucestershire\nGL5 1AB"}
       brandAccentHex="#1f5c3d"
       brandSignOff="— Emma, Open Door Bakery"
+      brandLogo={{ light: logo("#1f5c3d"), dark: logo("#ffffff") }}
       theme="dark"
     />
   ),
@@ -92,6 +105,7 @@ const views: Record<string, React.ReactElement> = {
       postalAddress={null}
       brandAccentHex={null}
       brandSignOff={null}
+      brandLogo={null}
       viewerEmail="hello@opendoorbakery.co.uk"
       fromAddress="replies@postbox.help"
     />
@@ -105,6 +119,7 @@ const views: Record<string, React.ReactElement> = {
       postalAddress={"12 Mill Lane\nStroud\nGL5 1AB"}
       brandAccentHex={null}
       brandSignOff={null}
+      brandLogo={null}
       viewerEmail="hello@opendoorbakery.co.uk"
       fromAddress="replies@postbox.help"
     />
@@ -148,6 +163,7 @@ const views: Record<string, React.ReactElement> = {
       postalAddress={"12 Mill Lane\nStroud\nGL5 1AB"}
       brandAccentHex="#7a4a2b"
       brandSignOff="See you Saturday,\nAda"
+      brandLogo={null}
       viewerEmail="hello@opendoorbakery.co.uk"
       fromAddress="replies@postbox.help"
     />

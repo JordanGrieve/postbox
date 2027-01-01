@@ -6,8 +6,10 @@ import {
   SIGN_OFF_MAX,
   emailAccent,
 } from "@/lib/newsletter";
+import type { EmailLogos } from "@/lib/brand-logo";
 import { THEMES, themeAttr } from "@/lib/theme";
 import { Button } from "@/components/Button";
+import LogoRow from "./LogoRow";
 import ThemePicker from "./ThemePicker";
 import { EditorActions, SettingRow, escapeCloses, useFieldError, useSave, type Done } from "./SettingRow";
 
@@ -25,15 +27,11 @@ import { EditorActions, SettingRow, escapeCloses, useFieldError, useSave, type D
  * forget.
  *
  * ── NOTHING ABOUT SAVING IS NEW ──
- * Every editor PATCHes /api/workspace with the same fields the old forms sent,
- * and the route's rules still apply (a blank name is refused, "" clears an
+ * Every editor but the logos' (LogoRow) PATCHes /api/workspace with the same
+ * fields the old forms sent, and the route's rules still apply (a blank name is refused, "" clears an
  * optional field, the sign-off is normalised server-side). The brand colour
  * preview uses the renderer's own emailAccent, so this screen cannot promise a
  * colour the email will not use.
- *
- * ── THE LOGO ROW IN THE DESIGN IS NOT HERE ──
- * Logos need file storage, which does not exist (see the note in
- * db/schema.ts). A row offering "Add" with nothing behind it would be a lie.
  *
  * Client component: no lib/config import, direct or transitive. lib/newsletter
  * and lib/theme are pure.
@@ -45,6 +43,7 @@ export type BusinessDetailsProps = {
   postalAddress: string | null;
   brandAccentHex: string | null;
   brandSignOff: string | null;
+  brandLogo: EmailLogos | null;
   /** The theme key, stored in the column still called `accent`. */
   theme: string;
 };
@@ -58,7 +57,7 @@ type Patch = Partial<{
 }>;
 
 export default function BusinessDetails(props: BusinessDetailsProps) {
-  const { name, legalName, postalAddress, brandAccentHex, brandSignOff, theme } = props;
+  const { name, legalName, postalAddress, brandAccentHex, brandSignOff, brandLogo, theme } = props;
   const accent = brandAccentHex ?? DEFAULT_EMAIL_ACCENT;
   // Resolved the way ThemeApplier resolves it, so this names the palette the
   // app is actually showing. A new workspace stores the legacy column default
@@ -179,6 +178,9 @@ export default function BusinessDetails(props: BusinessDetailsProps) {
           />
         )}
       />
+
+      <LogoRow ground="light" name={name} logos={brandLogo} />
+      <LogoRow ground="dark" name={name} logos={brandLogo} />
 
       <SettingRow
         label="Postbox appearance"

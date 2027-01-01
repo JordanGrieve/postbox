@@ -3,7 +3,7 @@ import SettingsRowsSkeleton from "@/components/skeletons/SettingsRowsSkeleton";
 /**
  * /settings — Your business.
  *
- * One list with no heading, six rows as the page draws them. The postal
+ * One list with no heading, eight rows as the page draws them. The postal
  * address carries its "you'll need this" note, the state a new workspace is
  * in; an address over two lines, the state of a finished one, is as tall.
  */
@@ -27,6 +27,18 @@ export default function YourBusinessLoading() {
             { label: "Name in newsletter footers", value: "Same as your business name", action: "Change", edits: true },
             { label: "Sign-off on newsletters", value: "Thanks from us", action: "Change", edits: true },
             { label: "Brand colour", value: "Postbox default", action: "Change", edits: true },
+            {
+              label: "Logo on light backgrounds",
+              value: "None, so newsletters start with your business name",
+              action: "Add",
+              edits: true,
+            },
+            {
+              label: "Logo on dark backgrounds",
+              value: "None, so newsletters start with your business name",
+              action: "Add",
+              edits: true,
+            },
             { label: "Postbox appearance", value: "Light", action: "Change", edits: true },
           ],
         },

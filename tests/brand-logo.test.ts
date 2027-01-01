@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest";
+import type { BrandLogo } from "@/db/schema";
+import {
+  LOGO_BOX,
+  LOGO_BYTES_MAX,
+  LOGO_PIXELS,
+  emailLogos,
+  fitWithin,
+  isLogoGround,
+  logoKeyFromFile,
+  readLogoPng,
+} from "@/lib/brand-logo";
+import { pngOf } from "./png";
+
+const KEY = "0123456789abcdef0123456789abcdef";
+const APP = "https://postbox.test";
+
+describe("how big a logo is drawn", () => {
+  it("fits a wide one to the width and a tall one to the height", () => {
+    expect(fitWithin({ width: 600, height: 150 }, LOGO_BOX)).toEqual({ width: 200, height: 50 });
+    expect(fitWithin({ width: 216, height: 216 }, LOGO_BOX)).toEqual({ width: 72, height: 72 });
+  });
+
+  it("never blows a small picture up, but does an SVG", () => {
+    const small = { width: 40, height: 20 };
+    expect(fitWithin(small, LOGO_BOX)).toEqual(small);
+    expect(fitWithin(small, LOGO_PIXELS, { grow: true })).toEqual({ width: 432, height: 216 });
+  });
+
+  it("keeps a hairline at least a pixel high", () => {
+    expect(fitWithin({ width: 9000, height: 3 }, LOGO_BOX)).toEqual({ width: 200, height: 1 });
+  });
+});
+
+describe("the stored logos, ready to show", () => {
+  const stored = { key: KEY, width: 600, height: 150 } satisfies BrandLogo;
+  const shown = { url: `${APP}/logo/${KEY}.png`, width: 200, height: 50 };
+
+  it("gives each its address and the size it is drawn at", () => {
+    expect(emailLogos({ light: stored, dark: stored }, APP)).toEqual({ light: shown, dark: shown });
+  });
+
+  it("gives the only one alone", () => {
+    expect(emailLogos({ dark: stored }, APP)).toEqual({ dark: shown });
+  });
+
+  it("is null when there are none", () => {
+    expect(emailLogos(null, APP)).toBeNull();
+    expect(emailLogos({}, APP)).toBeNull();
+  });
+
+  it("leaves out a stored value that is not a logo", () => {
+    expect(emailLogos({ light: { ...stored, key: '"><script>' }, dark: stored }, APP)).toEqual({ dark: shown });
+    expect(emailLogos({ light: { ...stored, width: 0 } }, APP)).toBeNull();
+    expect(emailLogos({ light: { ...stored, height: Number.NaN } }, APP)).toBeNull();
+  });
+});
+
+describe("what a request can ask for", () => {
+  it("takes the key out of a file name, and nothing else", () => {
+    expect(logoKeyFromFile(`${KEY}.png`)).toBe(KEY);
+    for (const file of [KEY, `${KEY}.jpg`, `${KEY.toUpperCase()}.png`, `${KEY}0.png`, "../secret.png", ".png"]) {
+      expect(logoKeyFromFile(file), file).toBeNull();
+    }
+  });
+
+  it("knows the two kinds of background", () => {
+    expect(["light", "dark"].every(isLogoGround)).toBe(true);
+    expect([null, "", "either", "Light", "toString"].some(isLogoGround)).toBe(false);
+  });
+});
+
+describe("an uploaded picture", () => {
+  it("is a PNG, and says its size", () => {
+    expect(readLogoPng(pngOf(600, 216))).toEqual({ width: 600, height: 216 });
+  });
+
+  it("reads one that starts part of the way into its buffer", () => {
+    const png = pngOf(30, 20);
+    const padded = new Uint8Array(png.length + 7);
+    padded.set(png, 7);
+    expect(readLogoPng(padded.subarray(7))).toEqual({ width: 30, height: 20 });
+  });
+
+  it("is refused when it is bigger than the browser would have made it", () => {
+    expect(readLogoPng(pngOf(601, 10))).toBeNull();
+    expect(readLogoPng(pngOf(10, 217))).toBeNull();
+    const heavy = pngOf(600, 216, { padding: LOGO_BYTES_MAX });
+    expect(heavy.length).toBeGreaterThan(LOGO_BYTES_MAX);
+    expect(readLogoPng(heavy)).toBeNull();
+  });
+
+  it("is refused when it is not a whole PNG", () => {
+    const png = pngOf(30, 20);
+    const text = (s: string) => new TextEncoder().encode(s.padEnd(80));
+    expect(readLogoPng(png.subarray(0, png.length - 1)), "cut short").toBeNull();
+    expect(readLogoPng(new Uint8Array())).toBeNull();
+    expect(readLogoPng(text("<svg xmlns='http://www.w3.org/2000/svg' onload='alert(1)'/>"))).toBeNull();
+    expect(readLogoPng(text("<script>alert(1)</script>"))).toBeNull();
+    for (const [at, what] of [[0, "it does not start as one"], [12, "its first chunk is not the header"]] as const) {
+      const spoilt = png.slice();
+      spoilt[at] = 0x58;
+      expect(readLogoPng(spoilt), what).toBeNull();
+    }
+  });
+});

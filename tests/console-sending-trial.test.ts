@@ -95,6 +95,7 @@ const base = {
   postalAddress: null,
   brandAccentHex: null,
   brandSignOff: null,
+  brandLogo: null,
   plan: "trial",
   trialStartedAt: new Date(NOW.getTime() - 25 * DAY),
   stripeCustomerId: null,

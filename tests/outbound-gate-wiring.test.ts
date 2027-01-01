@@ -109,6 +109,7 @@ const mailableWorkspace = {
   postalAddress: "12 Mill Lane, Stroud, GL5 1AB",
   brandAccentHex: null,
   brandSignOff: null,
+  brandLogo: null,
 };
 
 /** No welcome row (so the default, which sends) and a mailable workspace. */
@@ -307,7 +308,7 @@ describe("a campaign batch", () => {
         legalName: "Open Door Bakery Ltd",
         postalAddress: "12 Mill Lane, Stroud, GL5 1AB",
       },
-      brand: { accentHex: null, signOff: null },
+      brand: { accentHex: null, signOff: null, logo: null },
     });
 
     expect(h.checkOutbound).toHaveBeenCalledWith(3, "campaign");

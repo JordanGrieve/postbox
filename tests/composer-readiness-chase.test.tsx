@@ -148,6 +148,7 @@ function show() {
       postalAddress="12 Mill Lane, Stroud, GL5 1AB"
       brandAccentHex={null}
       brandSignOff={null}
+      brandLogo={null}
       appUrl="https://postbox.help"
       viewerEmail="owner@willow.example"
       recipientsPerSweep={75}

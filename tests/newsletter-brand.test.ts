@@ -6,19 +6,21 @@ import {
   emailAccent,
   DEFAULT_EMAIL_ACCENT,
   NO_BRAND,
+  PALETTES,
   SIGN_OFF_MAX,
   TEMPLATE_KEYS,
   normalizeSignOff,
   type Brand,
+  type HeroImage,
+  type TemplateKey,
 } from "../lib/newsletter";
-import { contrastRatio, parseHex, MIN_CONTRAST } from "../lib/email-colour";
+import type { EmailLogos } from "../lib/brand-logo";
+import { contrastRatio, parseHex, relativeLuminance, MIN_CONTRAST } from "../lib/email-colour";
 
 /**
  * Per-workspace newsletter branding (PIVOT 42).
  *
- * The half of that task that does not need object storage: the accent colour
- * and the sign-off. The header logo is absent on purpose and there is nothing
- * here pretending otherwise.
+ * The accent colour, the sign-off and the logo.
  */
 
 const SENDER = {
@@ -29,7 +31,7 @@ const SENDER = {
 
 // Postcard by default: white ground and no headline, so every paragraph —
 // the one with the link included — is body copy in the accent's own setting.
-function render(brand: Brand, templateKey = "postcard") {
+function render(brand: Brand, templateKey = "postcard", hero: HeroImage | null = null) {
   return renderCampaign({
     campaign: {
       subject: "News from {company}",
@@ -42,6 +44,7 @@ function render(brand: Brand, templateKey = "postcard") {
     unsubscribeUrl: "https://postbox.help/u/tok123",
     sender: SENDER,
     brand,
+    hero,
   });
 }
 
@@ -118,7 +121,7 @@ describe("the accent a message is actually sent with", () => {
 
 describe("what comes out of the renderer", () => {
   it("paints body links and the unsubscribe link in the accent", () => {
-    const { html } = render({ accentHex: "#14477a", signOff: null });
+    const { html } = render({ accentHex: "#14477a", signOff: null, logo: null });
     expect(html).toContain('style="color:#14477a;"');
     expect(html).toContain("color:#14477a;text-decoration:underline;");
   });
@@ -126,22 +129,22 @@ describe("what comes out of the renderer", () => {
   it("every layout says its language and carries the subject as its title", () => {
     // 3.1.1 and 2.4.2 (28 Nov 2026): no <html lang>, no <title>, in any look.
     for (const layout of TEMPLATE_KEYS) {
-      const { html, subject } = render({ accentHex: null, signOff: null }, layout);
+      const { html, subject } = render({ accentHex: null, signOff: null, logo: null }, layout);
       expect(html, layout).toMatch(/<html lang="en-GB">/);
       expect(html, layout).toContain(`<title>${subject}</title>`);
     }
   });
 
   it("never writes an unreadable colour into the markup", () => {
-    const { html } = render({ accentHex: "#ffe94a", signOff: null });
+    const { html } = render({ accentHex: "#ffe94a", signOff: null, logo: null });
     expect(html).not.toContain("#ffe94a");
   });
 
   it("paints the brand colour as a block only where the look has one", () => {
     // Poster's headline block and Journal's bar are the brand colour as a
     // ground; Postcard has neither, so the colour appears there as ink only.
-    const poster = render({ accentHex: "#14477a", signOff: null }, "poster");
-    const postcard = render({ accentHex: "#14477a", signOff: null }, "postcard");
+    const poster = render({ accentHex: "#14477a", signOff: null, logo: null }, "poster");
+    const postcard = render({ accentHex: "#14477a", signOff: null, logo: null }, "postcard");
     expect(poster.html).toContain("background:#14477a");
     expect(postcard.html).not.toContain("background:#14477a");
   });
@@ -150,6 +153,7 @@ describe("what comes out of the renderer", () => {
     const { text, html } = render({
       accentHex: null,
       signOff: "— Emma, Bramble Bakery",
+      logo: null,
     });
     expect(text).toContain("— Emma, Bramble Bakery");
     expect(html).toContain("— Emma, Bramble Bakery");
@@ -168,9 +172,70 @@ describe("what comes out of the renderer", () => {
     const { html } = render({
       accentHex: null,
       signOff: "<script>alert(1)</script>",
+      logo: null,
     });
     expect(html).not.toContain("<script>");
     expect(html).toContain("&lt;script&gt;");
+  });
+});
+
+describe("the logo at the top", () => {
+  const light = { url: "https://postbox.help/logo/a.png", width: 200, height: 50 };
+  const dark = { url: "https://postbox.help/logo/b.png", width: 72, height: 72 };
+  // With a photograph, which the logo has to come before.
+  const photo = { url: "https://cdn.example.com/hero.jpg", alt: "A tray of sourdough" };
+  const withLogo = (look: TemplateKey, logo: EmailLogos) =>
+    render({ accentHex: null, signOff: null, logo }, look, photo).html;
+
+  /** The row the logo is in: its picture, and the colour painted behind it. */
+  function strip(html: string) {
+    const found = html.match(/background:(#\w+);background-image:linear-gradient\((#\w+),(#\w+)\);[^>]*>\s*<img src="([^"]+)"/);
+    expect(found, "no logo was drawn").not.toBeNull();
+    const [, colour, from, to, src] = found!;
+    expect([from, to], "the two coats of paint differ").toEqual([colour, colour]);
+    return { colour, src };
+  }
+
+  it.each(TEMPLATE_KEYS)("%s: comes before everything else, in place of the name", (look) => {
+    const body = (html: string) => html.slice(html.indexOf("<table"));
+    const named = body(render(NO_BRAND, look).html);
+    const html = body(withLogo(look, { light, dark }));
+
+    const picture = html.indexOf("<img");
+    expect(html.slice(0, picture).replace(/<[^>]*>/g, "").trim()).toBe("");
+    expect(html.slice(picture)).toMatch(/^<img src="https:\/\/postbox\.help\/logo\/[ab]\.png" alt="Bramble Bakery"/);
+    // The name in type: once in the footer, and once more at the top of every
+    // look but Feature, which never had it there.
+    const count = (s: string) => s.replace(/<[^>]*>/g, "").split("Bramble Bakery").length - 1;
+    expect(count(named) - count(html)).toBe(look === "editorial" ? 0 : 1);
+  });
+
+  it.each(TEMPLATE_KEYS)("%s: uses the one for its background, on its own surface", (look) => {
+    const { colour, src } = strip(withLogo(look, { light, dark }));
+    expect(src).toBe((look === "editorial" ? dark : light).url);
+    expect(colour).toBe(PALETTES[look].surface);
+  });
+
+  it.each(TEMPLATE_KEYS)("%s: has each logo on a background it can be seen on, when it is the only one", (look) => {
+    const on = (logo: EmailLogos) => relativeLuminance(parseHex(strip(withLogo(look, logo)).colour!)!);
+    expect(on({ light })).toBeGreaterThan(0.9);
+    expect(on({ dark })).toBeLessThan(0.01);
+  });
+
+  it("gives both sizes, for the mail apps that ignore the style", () => {
+    expect(withLogo("journal", { light })).toContain('width="200" height="50"');
+  });
+
+  it("escapes the name it stands in for", () => {
+    const { html } = renderCampaign({
+      campaign: { subject: "s", preheader: null, templateKey: "journal", body: "b" },
+      recipient: { email: "a@example.com", name: null },
+      workspaceName: 'Bits & "Bobs"',
+      unsubscribeUrl: "https://postbox.help/u/t",
+      sender: SENDER,
+      brand: { accentHex: null, signOff: null, logo: { light } },
+    });
+    expect(html).toContain('alt="Bits &amp; &quot;Bobs&quot;"');
   });
 });
 
@@ -183,6 +248,7 @@ describe("branding cannot break the things that are not optional", () => {
   const hostile: Brand = {
     accentHex: "not a colour",
     signOff: "   ",
+    logo: null,
   };
 
   it("still renders with branding that is entirely rubbish", () => {
@@ -218,7 +284,7 @@ describe("branding cannot break the things that are not optional", () => {
         workspaceName: "Bramble Bakery",
         unsubscribeUrl: "https://postbox.help/u/t",
         sender: { ...SENDER, postalAddress: null },
-        brand: { accentHex: "#1a5c9e", signOff: "— Emma" },
+        brand: { accentHex: "#1a5c9e", signOff: "— Emma", logo: null },
       }),
     ).toThrow(/postal address/i);
   });

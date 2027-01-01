@@ -242,7 +242,7 @@ describe("Poster's block of brand colour", () => {
   for (const accentHex of ["#ffe94a", "#9be3c3", "#174a33", null]) {
     it(`keeps white type at 7:1 for ${accentHex ?? "the default"}`, () => {
       const block = emailAccent(accentHex, PALETTES.poster.accentOn, PALETTES.poster.accentMin);
-      const { html } = render("poster", { brand: { accentHex, signOff: null } });
+      const { html } = render("poster", { brand: { accentHex, signOff: null, logo: null } });
       expect(html).toContain(`padding:40px 30px 44px;background:${block};`);
       expect(html).toMatch(new RegExp(`<h1 style="[^"]*color:${POSTER_BLOCK_INK};`));
       expect(contrastRatio(parseHex(POSTER_BLOCK_INK)!, parseHex(block)!)).toBeGreaterThanOrEqual(AAA_CONTRAST);
@@ -250,7 +250,7 @@ describe("Poster's block of brand colour", () => {
   }
 
   it("never paints the colour as authored when white cannot sit on it", () => {
-    expect(render("poster", { brand: { accentHex: "#ffe94a", signOff: null } }).html).not.toContain("#ffe94a");
+    expect(render("poster", { brand: { accentHex: "#ffe94a", signOff: null, logo: null } }).html).not.toContain("#ffe94a");
   });
 });
 

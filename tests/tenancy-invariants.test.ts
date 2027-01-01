@@ -398,6 +398,10 @@ const TENANT_TABLES = [
   "campaigns",
   "campaign_recipients",
   "sending_domains",
+  // 1 Jan 2027: the pictures at the top of a client's newsletters. Written for
+  // one workspace; read by its random key alone, because whoever opens the
+  // newsletter has no session (readBrandLogo).
+  "brand_logos",
 ];
 
 /**

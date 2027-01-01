@@ -130,6 +130,7 @@ function show() {
       postalAddress="4 Test Lane, Harrogate, HG1 2BB"
       brandAccentHex={null}
       brandSignOff={null}
+      brandLogo={null}
       appUrl="https://postbox.help"
       viewerEmail="jordangrieve.dev@gmail.com"
       recipientsPerSweep={75}

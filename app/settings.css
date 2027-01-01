@@ -1300,6 +1300,18 @@
   white-space: pre-wrap;
 }
 
+/* The whole box opens the file picker. The button the browser puts in it is
+   reset to plain text, so it gets a tertiary button's ink. */
+.stg-input[type="file"] {
+  min-height: var(--tap-min, 44px);
+  cursor: pointer;
+}
+.stg-input[type="file"]::file-selector-button {
+  margin-right: var(--space-10);
+  color: var(--accent-text);
+  font-weight: var(--fw-bold);
+}
+
 .stg-field-hint {
   color: var(--muted-2);
   display: block;
@@ -1943,6 +1955,22 @@
   font-weight: var(--fw-bold);
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* A logo on the same white, for the same reason, or on the black of the dark
+   look when it is the one for that. Forced colours would repaint the ground
+   under a picture they leave alone, so they are kept off. */
+.stg-logo {
+  display: inline-flex;
+  max-width: 100%;
+  padding: var(--space-14) var(--space-18);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-10);
+  background: var(--email-card);
+  forced-color-adjust: none;
+}
+.stg-logo[data-ground="dark"] {
+  background: var(--email-dark-canvas);
 }
 
 /* The welcome email's on/off row. A label and the switch it names, with the

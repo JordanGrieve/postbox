@@ -96,6 +96,7 @@ const workspace = {
   postalAddress: "1 High Street, Edinburgh",
   brandAccentHex: null,
   brandSignOff: null,
+  brandLogo: null,
 } satisfies Partial<Workspace> as Workspace;
 
 const campaign = {

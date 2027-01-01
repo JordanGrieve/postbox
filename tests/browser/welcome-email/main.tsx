@@ -92,6 +92,7 @@ const props = {
   postalAddress: noAddress ? null : "12 Mill Lane\nStroud\nGL5 1AB",
   brandAccentHex: null,
   brandSignOff: null,
+  brandLogo: null,
   viewerEmail: "hello@opendoorbakery.co.uk",
   fromAddress: "replies@postbox.help",
 } satisfies ComponentProps<typeof WelcomeEmailForm>;

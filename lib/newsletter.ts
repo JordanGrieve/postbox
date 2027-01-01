@@ -1,5 +1,6 @@
 import type {
   CampaignProduct,
+  LogoGround,
   SubscriberStatus,
   SuppressionReason,
 } from "@/db/schema";
@@ -11,6 +12,7 @@ import {
   parseHex,
   toHex,
 } from "./email-colour";
+import type { EmailLogos } from "./brand-logo";
 import { looksLikeEmail } from "./email-address";
 import { parseId } from "./ids";
 import {
@@ -703,6 +705,8 @@ export type EmailPalette = {
   rule: string;
   /** The ground a product card is drawn on. */
   productBg: string;
+  /** Which logo goes on its surface: see logoRow. */
+  ground: LogoGround;
   /** The ground the accent must be legible against. */
   accentOn: string;
   /**
@@ -771,6 +775,7 @@ const JOURNAL_PALETTE: EmailPalette = {
   ...LIGHT_INKS,
   rule: "#e4dccd",
   productBg: "#ffffff",
+  ground: "light",
   accentOn: "#fbf8f2",
   accentMin: AAA_CONTRAST,
   centred: false,
@@ -788,6 +793,7 @@ const SPOTLIGHT_PALETTE: EmailPalette = {
   ...LIGHT_INKS,
   rule: "#e7e4dd",
   productBg: "#ffffff",
+  ground: "light",
   accentOn: "#ffffff",
   accentMin: AAA_CONTRAST,
   centred: false,
@@ -810,6 +816,7 @@ const POSTER_PALETTE: EmailPalette = {
   ...LIGHT_INKS,
   rule: "#e7e4dd",
   productBg: "#ffffff",
+  ground: "light",
   accentOn: "#ffffff",
   accentMin: AAA_CONTRAST,
   centred: false,
@@ -831,6 +838,7 @@ const POSTCARD_PALETTE: EmailPalette = {
   ...LIGHT_INKS,
   rule: "#e2d8c8",
   productBg: "#ffffff",
+  ground: "light",
   accentOn: "#ffffff",
   accentMin: AAA_CONTRAST,
   centred: false,
@@ -860,6 +868,7 @@ const EDITORIAL_PALETTE: EmailPalette = {
   priceInk: "#d2d2d2",
   rule: "#3d3d3d",
   productBg: "#151515",
+  ground: "dark",
   /*
     The PRODUCT CARD, not the canvas — the lighter of the two grounds the
     accent is painted on, and therefore the harder one. A linked product name
@@ -951,25 +960,18 @@ export type SenderIdentity = {
  * have opposite failure modes. Identity is a legal requirement whose absence
  * must STOP a send; brand is decoration whose absence must not. Nothing here
  * can ever refuse to render.
- *
- * The logo the design also calls for is not here. It needs object storage,
- * which does not exist yet, and putting a nullable `logoUrl` in now would be a
- * field nothing can ever fill.
- *
- * (Said without naming the table that work will use: tests/unused-tables.ts
- * greps source for the names of tables declared unused, so writing one here
- * turns a prose reference into a failing guard. Mentioning it cost twenty
- * minutes once; this note is cheaper than a second time.)
  */
 export type Brand = {
   /** Picked hex, or null for the Postbox default. Never trusted as authored. */
   accentHex: string | null;
   /** e.g. "— Emma, Open Door Bakery". Null to append nothing. */
   signOff: string | null;
+  /** From emailLogos in lib/brand-logo.ts. Null shows the business name. */
+  logo: EmailLogos | null;
 };
 
 /** No brand chosen. A workspace that has never opened the setting sends this. */
-export const NO_BRAND: Brand = { accentHex: null, signOff: null };
+export const NO_BRAND: Brand = { accentHex: null, signOff: null, logo: null };
 
 /**
  * The accent Postbox uses when a client has not picked one: the light theme's
@@ -1771,6 +1773,7 @@ export function renderCampaign(input: {
     accent,
     palette,
     workspaceName: input.workspaceName,
+    logo: input.brand.logo,
   };
 
   /*
@@ -1808,13 +1811,46 @@ type MessageParts = {
   accent: string;
   palette: EmailPalette;
   workspaceName: string;
+  logo: EmailLogos | null;
 };
+
+/**
+ * The client's logo, in a row of its own at the top of the message, or nothing
+ * when they have not added one (1 Jan 2027). It takes the place of their name
+ * in type: mastheadHtml draws nothing beside it.
+ *
+ * ── ONE FOR LIGHT LOOKS AND ONE FOR DARK ──
+ * Feature is the dark one. A client with only the other logo still gets it,
+ * on a strip of the background it was made for: a dark logo straight on
+ * Feature's black would not be seen.
+ *
+ * The strip is painted twice. Gmail's dark mode darkens a background colour
+ * but leaves pictures alone, so a dark logo would vanish into it. It leaves a
+ * background image alone as well, and a gradient of one colour is one.
+ *
+ * ── WITH PICTURES BLOCKED ──
+ * The alt is all there is, so it is the business name, in type that reads as
+ * one. Width and height are both given because Outlook sizes by them alone.
+ *
+ * `radius` is the look's own corners, which the strip would paint square.
+ */
+function logoRow(m: MessageParts, radius = ""): string {
+  const { palette } = m;
+  const own = m.logo?.[palette.ground];
+  const logo = own ?? m.logo?.light ?? m.logo?.dark;
+  if (!logo) return "";
+  const { url, width, height } = logo;
+  const on = own ? palette : palette.ground === "dark" ? SPOTLIGHT_PALETTE : EDITORIAL_PALETTE;
+  return `          <tr><td align="center" style="padding:24px 30px;background:${on.surface};background-image:linear-gradient(${on.surface},${on.surface});text-align:center;${radius}">
+<img src="${escapeHtml(url)}" alt="${escapeHtml(m.workspaceName.trim())}" width="${width}" height="${height}" style="display:block;width:${width}px;max-width:100%;height:auto;margin:0 auto;border:0;font:700 16px/1.4 Arial,sans-serif;color:${on.inkStrong};" />
+          </td></tr>\n`;
+}
 
 /** The business name as a small letter-spaced line, above a photograph or a
  *  headline. The one thing in a message the author did not write and the
- *  reader most needs: who it is from. */
-function mastheadHtml(name: string, color: string, margin = "0"): string {
-  const safe = escapeHtml(name.trim());
+ *  reader most needs: who it is from. Nothing where a logo says it. */
+function mastheadHtml(m: MessageParts, color: string, margin = "0"): string {
+  const safe = m.logo ? "" : escapeHtml(m.workspaceName.trim());
   if (!safe) return "";
   return `<p style="margin:${margin};font:700 12px/1.4 Arial,sans-serif;letter-spacing:2px;text-transform:uppercase;color:${color};">${safe}</p>`;
 }
@@ -1935,7 +1971,7 @@ function hasHeadline(m: MessageParts): m is MessageParts & { headline: string } 
  */
 function journalShell(m: MessageParts): string {
   const { palette } = m;
-  const masthead = mastheadHtml(m.workspaceName, palette.inkMuted);
+  const masthead = mastheadHtml(m, palette.inkMuted);
   const head = hasHeadline(m)
     ? headingHtml(
         m.headline,
@@ -1950,7 +1986,7 @@ function journalShell(m: MessageParts): string {
     m,
     "28px 12px 40px",
     `        <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:${palette.surface};">
-${masthead ? `          <tr><td style="padding:24px 36px 20px;">${masthead}</td></tr>\n` : ""}${heroRow(m.hero ? heroImageHtml(m.hero, 600) : "")}          <tr><td style="padding:32px 36px 36px;">
+${logoRow(m)}${masthead ? `          <tr><td style="padding:24px 36px 20px;">${masthead}</td></tr>\n` : ""}${heroRow(m.hero ? heroImageHtml(m.hero, 600) : "")}          <tr><td style="padding:32px 36px 36px;">
 ${head}${body}
 ${m.closing}
           </td></tr>
@@ -1974,7 +2010,7 @@ function spotlightShell(m: MessageParts): string {
   const { palette } = m;
   const [lede, ...rest] = m.blocks;
   const lead =
-    mastheadHtml(m.workspaceName, m.accent, "0 0 10px") +
+    mastheadHtml(m, m.accent, "0 0 10px") +
     (hasHeadline(m)
       ? headingHtml(
           m.headline,
@@ -2000,7 +2036,7 @@ function spotlightShell(m: MessageParts): string {
     m,
     "28px 12px 40px",
     `        <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:${palette.surface};border-radius:14px;">
-          <tr><td style="padding:30px 30px 8px;">
+${logoRow(m, "border-radius:14px 14px 0 0;")}          <tr><td style="padding:30px 30px 8px;">
 ${top}
           </td></tr>
           <tr><td style="padding:14px 30px 32px;">
@@ -2030,7 +2066,7 @@ export const POSTER_BLOCK_INK = "#ffffff";
  */
 function posterShell(m: MessageParts): string {
   const { palette } = m;
-  const masthead = mastheadHtml(m.workspaceName, POSTER_BLOCK_INK);
+  const masthead = mastheadHtml(m, POSTER_BLOCK_INK);
   const head = hasHeadline(m)
     ? headingHtml(
         m.headline,
@@ -2042,7 +2078,7 @@ function posterShell(m: MessageParts): string {
     m,
     "28px 12px 40px",
     `        <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:${palette.surface};">
-          <tr><td align="center" style="padding:40px 30px 44px;background:${m.accent};text-align:center;">
+${logoRow(m)}          <tr><td align="center" style="padding:40px 30px 44px;background:${m.accent};text-align:center;">
 ${masthead}${head}
           </td></tr>
 ${heroRow(m.hero ? heroImageHtml(m.hero, 600) : "")}          <tr><td style="padding:32px 30px 36px;">
@@ -2067,13 +2103,13 @@ ${m.closing}
  */
 function postcardShell(m: MessageParts): string {
   const { palette } = m;
-  const masthead = mastheadHtml(m.workspaceName, palette.inkMuted, "0 0 18px");
+  const masthead = mastheadHtml(m, palette.inkMuted, "0 0 18px");
   const body = paragraphsHtml(m.blocks, m.accent, palette);
   return emailDocument(
     m,
     "36px 14px 44px",
     `        <table role="presentation" width="540" cellpadding="0" cellspacing="0" style="width:100%;max-width:540px;background:${palette.surface};border:1px solid ${palette.rule};border-radius:4px;">
-${heroRow(m.hero ? heroImageHtml(m.hero, 506) : "", "padding:16px 16px 0;")}          <tr><td style="padding:28px 34px 34px;">
+${logoRow(m, "border-radius:3px 3px 0 0;")}${heroRow(m.hero ? heroImageHtml(m.hero, 506) : "", "padding:16px 16px 0;")}          <tr><td style="padding:28px 34px 34px;">
 ${masthead}${body}
 ${m.closing}
           </td></tr>
@@ -2120,7 +2156,7 @@ function editorialShell(m: MessageParts): string {
     m,
     "0 0 36px",
     `        <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:${palette.surface};">
-${heroRow(hero)}          <tr><td style="padding:34px 30px 0;">
+${logoRow(m)}${heroRow(hero)}          <tr><td style="padding:34px 30px 0;">
 ${body}${m.closing}
           </td></tr>
         </table>`,
