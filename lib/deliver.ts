@@ -160,6 +160,11 @@ export type DelivererFactoryOptions = {
    * which is why both of them pass it.
    */
   onSent?: () => void | Promise<void>;
+  /**
+   * Told when Resend refuses a workspace's own address. Resend mode only, and
+   * passed in for the same reason as `onSent`. Both routes pass `retireSender`.
+   */
+  onSenderRefused?: (from: string) => Promise<void>;
 };
 
 /**
@@ -203,7 +208,11 @@ export function createCampaignDeliverer(
         `allowance as transactional mail` +
         `${options.onSent ? "" : ", and this deliverer was built with no send counter"}.`,
     );
-    return createResendDeliverer({ ...resend.config, onSent: options.onSent });
+    return createResendDeliverer({
+      ...resend.config,
+      onSent: options.onSent,
+      onSenderRefused: options.onSenderRefused,
+    });
   }
 
   /*

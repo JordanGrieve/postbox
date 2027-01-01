@@ -25,8 +25,9 @@ import {
 } from "@/lib/tickets";
 import { customerForNewConversation, parseAddressList } from "@/lib/inbound-sender";
 import { isSelfAddress } from "@/lib/auto-reply-guards";
+import { SENT_FROM_HEADER } from "@/lib/sender";
 import { db } from "@/db";
-import { tickets } from "@/db/schema";
+import { tickets, type Ticket, type Workspace } from "@/db/schema";
 import { eq } from "drizzle-orm";
 
 /**
@@ -170,7 +171,8 @@ export async function POST(req: Request) {
 
   // Loop guard: never ingest our own outbound mail. Clients are told to
   // auto-forward their support inbox here — without this, our notification
-  // and reply emails would bounce back in as new tickets, forever.
+  // and reply emails would bounce back in as new tickets, forever. What we sent
+  // from a client's own address is caught below, once we know whose it is.
   if (sender.email === EMAIL_FROM_ADDRESS.toLowerCase()) {
     return json({ ok: true, ignored: true, reason: "self" });
   }
@@ -221,6 +223,8 @@ export async function POST(req: Request) {
   const created: number[] = [];
   const seen = new Set<number>();
   let duplicate = false;
+  let threadedInto: number | null = null;
+  let ours = false;
   let firstSource: string | null = null;
   for (const addr of recipients) {
     // A workspace's own address, or hello@ for Postbox's own workspace
@@ -232,8 +236,25 @@ export async function POST(req: Request) {
         duplicate = true;
         continue;
       }
+      if (sentForThem(workspace, data)) {
+        ours = true;
+        continue;
+      }
       const limited = await inboundLimited(workspace.id, sender.email);
       if (limited) return limited;
+      const thread = await conversationAnswered(workspace, sender.email, data);
+      if (thread) {
+        await addMessage({
+          ticketId: thread.id,
+          direction: "inbound",
+          body: body || "(empty message)",
+          status: "open",
+          messageId,
+        });
+        await notifyWorkspace({ workspace, ticket: thread, kind: "reply", body });
+        threadedInto = thread.id;
+        continue;
+      }
       const { source, orderId } = classifyInbound(subject, body);
       // Who the conversation is with: the From, or — for a website
       // builder's form notification — the visitor in its single Reply-To
@@ -278,7 +299,9 @@ export async function POST(req: Request) {
       { status: 201 },
     );
   }
+  if (threadedInto !== null) return json({ ok: true, threadedInto });
   if (duplicate) return json({ ok: true, duplicate: true });
+  if (ours) return json({ ok: true, ignored: true, reason: "self" });
 
   // 3) A reply that reached us without its per-ticket address — sent to our
   //    From (replies@) by a client that ignored Reply-To. Until 22 Nov 2026
@@ -330,6 +353,41 @@ export async function POST(req: Request) {
 
   // Nothing matched — acknowledge so Resend doesn't retry endlessly.
   return json({ ok: true, ignored: true });
+}
+
+// ── a workspace's own address ────────────────────────────────────
+
+/*
+  A workspace can send from its own address (1 Jan 2027, lib/sender.ts), and
+  that address may well be one it forwards here. So two things that only ever
+  came back to replies@ can now arrive as if they were new enquiries.
+*/
+
+/**
+ * Something we sent for them, come back: the welcome email to an owner who
+ * signed up to their own newsletter, say. They write in from that address too,
+ * so it is our own mark on it that says so.
+ */
+function sentForThem(workspace: Workspace, data: Record<string, unknown>): boolean {
+  const from = extractHeaderValue(data, SENT_FROM_HEADER.toLowerCase());
+  return from !== "" && from === workspace.senderEmail;
+}
+
+/**
+ * The conversation this answers, for a customer whose mail app replied to the
+ * From address instead of the Reply-To. Without it each answer would open a
+ * conversation of its own, and be acknowledged as if it were a first message.
+ *
+ * Only the same customer, in the same workspace, and not one in the trash,
+ * where nobody would see it. Anything less certain is filed as new.
+ */
+async function conversationAnswered(
+  workspace: Workspace,
+  from: string,
+  data: Record<string, unknown>,
+): Promise<Ticket | null> {
+  const ticket = await findTicketByReferencedMessageIds(referencedMessageIds(data), workspace.id);
+  return ticket?.customerEmail.toLowerCase() === from && ticket.deletedAt === null ? ticket : null;
 }
 
 // ── rate limit ───────────────────────────────────────────────────

@@ -11,6 +11,8 @@ import type { WorkspaceSummary } from "@/lib/data";
  * /privacy promises the staff access log is, and until 28 Dec 2026 nothing did.
  */
 
+type DomainStore = typeof import("@/lib/sending-domain-store");
+
 const h = vi.hoisted(() => ({
   capture: vi.fn(),
   fingerprint: vi.fn(),
@@ -18,6 +20,10 @@ const h = vi.hoisted(() => ({
   accessLog: vi.fn(),
   summaries: vi.fn(),
   sending: vi.fn(),
+  domains: vi.fn<DomainStore["refreshSendingDomains"]>(),
+  abandoned: vi.fn<DomainStore["dropAbandonedDomains"]>(),
+  /** The timer the look at the domains races. */
+  timer: vi.fn<(ms: number) => Promise<null>>(),
 }));
 
 vi.mock("@sentry/nextjs", () => ({
@@ -43,6 +49,11 @@ vi.mock("@/lib/rate-limit-store", () => ({ pruneRateLimits: async () => 0 }));
 vi.mock("@/lib/subscriber-import-store", () => ({ pruneStagedImportRows: async () => 0 }));
 vi.mock("@/lib/trash-store", () => ({ purgeExpiredTrash: async () => ({ purged: 0, workspaceIds: [] }) }));
 vi.mock("@/lib/forms", () => ({ contactFormState: async () => "live", contactFormAlert: () => null }));
+vi.mock("@/lib/sending-domain-store", () => ({
+  refreshSendingDomains: h.domains,
+  dropAbandonedDomains: h.abandoned,
+}));
+vi.mock("node:timers/promises", () => ({ setTimeout: h.timer }));
 
 const { GET } = await import("@/app/api/cron/health/route");
 
@@ -82,6 +93,9 @@ beforeEach(() => {
   h.sending.mockResolvedValue([]);
   h.adminLog.mockResolvedValue(clean);
   h.accessLog.mockResolvedValue(clean);
+  h.domains.mockReset().mockResolvedValue({ checked: 0, changed: 0 });
+  h.abandoned.mockReset().mockResolvedValue(0);
+  h.timer.mockReset().mockReturnValue(new Promise(() => {}));
 });
 
 afterEach(() => {
@@ -144,4 +158,37 @@ it("raises a staff access log that could not be read as a warning", async () => 
   h.summaries.mockResolvedValue([]);
   await run();
   expect(h.capture).toHaveBeenCalledWith("The staff access log could not be verified", "warning");
+});
+
+it("looks at every client's own domain, then gives up the abandoned ones, and says only how many", async () => {
+  h.domains.mockResolvedValue({ checked: 4, changed: 2 });
+  h.abandoned.mockImplementation(async () => {
+    expect(h.domains, "one finished today would be given up").toHaveResolved();
+    return 1;
+  });
+  const res = await run();
+  expect(await res.json()).toMatchObject({ ok: true, ownDomains: { checked: 4, changed: 2, dropped: 1 } });
+  expect(h.domains).toHaveBeenCalledExactlyOnceWith("all");
+});
+
+it("still raises everything else when that look fails or never ends", async () => {
+  const silent = expect.stringContaining(quiet.name);
+  h.domains.mockRejectedValueOnce(new Error("Resend did not list the domains"));
+  expect(await (await run()).json()).toMatchObject({ ok: true, ownDomains: "unchecked", alerts: { workspace_silent: 1 } });
+  expect(h.abandoned, "given up without being looked at").not.toHaveBeenCalled();
+  expect(h.capture).toHaveBeenCalledWith(silent, expect.anything());
+
+  h.capture.mockClear();
+  h.abandoned.mockRejectedValueOnce(new Error("no database"));
+  expect(await (await run()).json()).toMatchObject({ ok: true, ownDomains: "unchecked" });
+
+  h.capture.mockClear();
+  h.domains.mockReturnValueOnce(new Promise(() => {}));
+  h.timer.mockResolvedValueOnce(null);
+  expect(await (await run()).json()).toMatchObject({ ok: true, ownDomains: "unchecked" });
+  expect(h.capture).toHaveBeenCalledWith(silent, expect.anything());
+  expect(h.capture.mock.invocationCallOrder[0], "the alerts waited for Resend").toBeLessThan(
+    h.domains.mock.invocationCallOrder.at(-1)!,
+  );
+  expect(h.timer.mock.calls.at(-1)![0]).toBeLessThanOrEqual(20_000);
 });

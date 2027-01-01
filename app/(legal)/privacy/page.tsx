@@ -17,7 +17,7 @@ export default function PrivacyPage() {
         Privacy Policy
       </h1>
       <p style={{ color: "var(--muted)", marginTop: 0 }}>
-        Last updated: 28 December 2026
+        Last updated: 1 January 2027
       </p>
 
       <h2 style={h2}>Who we are</h2>
@@ -411,7 +411,10 @@ export default function PrivacyPage() {
         Billing; either way a person at Postbox confirms it with them first.
         Before that, a client can download the workspace&rsquo;s conversations,
         messages, contacts, notes, subscribers and newsletters from Settings,
-        Website &amp; email (see &ldquo;On export&rdquo; below).
+        Website &amp; email (see &ldquo;On export&rdquo; below). We keep one
+        thing: if the workspace was set up to send email from its own domain, a
+        note of that domain and when it was set up, so that nobody else can use
+        Postbox to send as it.
       </p>
       <p>
         Beyond that, the honest position is that the software has no

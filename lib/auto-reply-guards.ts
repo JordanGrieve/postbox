@@ -1,4 +1,4 @@
-import type { TicketSource } from "@/db/schema";
+import type { TicketSource, Workspace } from "@/db/schema";
 import { EMAIL_FROM_ADDRESS, INBOUND_DOMAIN } from "./config";
 import { parseTicketRefFromAddress } from "./tickets";
 import type { RateLimitResult } from "./rate-limit";
@@ -43,15 +43,24 @@ import {
 // ── Loop guards ──────────────────────────────────────────────────
 
 /**
+ * The addresses a workspace has: the one its mail is forwarded to, the one its
+ * owner signed up with, and its own to send from, if it has one. None is
+ * optional, so a caller that leaves one out does not compile.
+ */
+type OwnAddresses = Pick<Workspace, "inboundEmail" | "sendingEmail" | "senderEmail">;
+
+/**
  * Addresses we must never send an acknowledgement to, because they are US.
  * Replying to any of these is a guaranteed loop: our own mail is forwarded
  * back into the inbound webhook by design.
  */
-export function selfAddresses(workspace: {
-  inboundEmail: string;
-  sendingEmail: string;
-}): string[] {
-  return [EMAIL_FROM_ADDRESS, workspace.inboundEmail, workspace.sendingEmail]
+export function selfAddresses(workspace: OwnAddresses): string[] {
+  return [
+    EMAIL_FROM_ADDRESS,
+    workspace.inboundEmail,
+    workspace.sendingEmail,
+    workspace.senderEmail ?? "",
+  ]
     .filter(Boolean)
     .map((a) => a.trim().toLowerCase());
 }
@@ -73,7 +82,7 @@ function isPlusAliasOf(addr: string, self: string): boolean {
 
 export function isSelfAddress(
   email: string,
-  workspace: { inboundEmail: string; sendingEmail: string },
+  workspace: OwnAddresses,
 ): boolean {
   const addr = (email ?? "").trim().toLowerCase();
   if (!addr) return true;
@@ -117,7 +126,7 @@ export type AutoReplyDecision =
 
 export type DecisionInput = {
   config: AutoReplyConfig | null;
-  workspace: { name: string; inboundEmail: string; sendingEmail: string };
+  workspace: OwnAddresses & Pick<Workspace, "name">;
   ticket: {
     customerName: string;
     customerEmail: string;

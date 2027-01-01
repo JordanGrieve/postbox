@@ -16,9 +16,10 @@ import {
 } from "@/lib/deliver";
 import { recordTransactionalSend } from "@/lib/email-quota-store";
 import { envelopeFromEnv } from "@/lib/campaign-cron";
+import { senderFor } from "@/lib/sender";
+import { retireSender } from "@/lib/sending-domain-store";
 import {
   listUnsubscribeHeaders,
-  campaignFromHeader,
   mailableSender,
   renderCampaign,
   safeImageUrl,
@@ -140,7 +141,10 @@ export async function POST(
     // spends a real unit of the daily ceiling. Counting it is the difference
     // between the health check's number matching the provider's and drifting
     // a little further from it every time somebody presses the button.
-    deliver = createCampaignDeliverer({ onSent: recordTransactionalSend });
+    deliver = createCampaignDeliverer({
+      onSent: recordTransactionalSend,
+      onSenderRefused: retireSender,
+    });
   } catch (err) {
     console.error("[test-send] deliverer refused to construct:", err);
     return json({ error: "Delivery is misconfigured." }, { status: 503 });
@@ -209,7 +213,7 @@ export async function POST(
       // that a client inspects the real thing before it goes out, and the
       // sender line is the first thing anybody reads — a test that showed a
       // different one would hide exactly the detail it exists to show.
-      from: campaignFromHeader(workspace.name, envelope.envelope.from),
+      ...senderFor(workspace, envelope.envelope.from),
       // The same Reply-To as the real send, so replying to the test shows the
       // client where their subscribers' replies will land.
       replyTo: workspace.inboundEmail,

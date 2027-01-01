@@ -298,7 +298,11 @@ export function summariseSweep(
 // ── Envelope configuration ───────────────────────────────────────
 
 export type SendEnvelope = {
-  /** Envelope sender. On the MARKETING domain — never replies@. */
+  /**
+   * Postbox's address for newsletters. On the MARKETING domain — never
+   * replies@. A workspace with its own address sends from that instead, and
+   * this is the one behind it (lib/sender.ts).
+   */
   from: string;
   /** Monitored mailto for List-Unsubscribe, or null to omit the entry. */
   unsubscribeMailto: string | null;

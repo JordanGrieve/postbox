@@ -56,6 +56,7 @@ import {
   isRetryableFailure,
   type DeliveryFailureKind,
 } from "./delivery-failure";
+import { sendFrom, sentFrom, type Sender } from "./sender";
 
 // ── The provider call, narrowed ──────────────────────────────────
 
@@ -120,6 +121,13 @@ export type ResendDelivererConfig = {
    * gone, and a counter outage must not become a delivery outage.
    */
   onSent?: () => void | Promise<void>;
+  /**
+   * Told when Resend refuses a workspace's own address and takes the same email
+   * from ours. Injected for the reason `onSent` is: retireSender, which both
+   * real callers pass, reaches the database. It must not throw, because the
+   * person in hand has their email and is about to be marked as sent to.
+   */
+  onSenderRefused?: (from: string) => Promise<void>;
   /** Injected in tests. Defaults to the real SDK call. */
   send?: ResendSendFn;
   /** Injected in tests. Defaults to a real timer. */
@@ -231,7 +239,8 @@ export function classifyResendError(input: {
   if (status !== null && status >= 500) return "transient";
   // Our key or our domain, never the person written to: a key rotated or a
   // domain that lost its verification halfway through a newsletter must not
-  // write off everybody left (28 Dec 2026).
+  // write off everybody left (28 Dec 2026). A workspace's own domain does not
+  // get this far: the deliverer below has sent the email from ours by then.
   if (status === 401 || status === 403) return "paused";
   // What Resend really answers for a bad key is a 400, "API key is invalid".
   if (status === 400 && message.includes("api key")) return "paused";
@@ -301,10 +310,9 @@ function realSleep(ms: number): Promise<void> {
 /**
  * Run `work`, or throw a transient error if it outlives `timeoutMs`.
  *
- * The SDK exposes no abort signal, so the request is not actually cancelled —
- * this bounds how long the SWEEP waits, not how long Resend takes. That is the
- * useful half: the function budget is 60 seconds for the whole batch and one
- * hung socket must not consume it.
+ * The request is not actually cancelled — this bounds how long the SWEEP waits,
+ * not how long Resend takes. That is the useful half: the function budget is 60
+ * seconds for the whole batch and one hung socket must not consume it.
  *
  * `transient` and NOT retried, deliberately. A request that timed out may well
  * have been accepted, and the idempotency key is what makes a LATER retry safe
@@ -375,30 +383,51 @@ export function createResendDeliverer(
     if (since < minIntervalMs) await sleep(minIntervalMs - since);
   }
 
+  /*
+    Workspaces' own addresses refused in this run, for the same span as the
+    pacing above. The first refusal costs one extra call; without this every
+    person left in the batch would cost one too.
+  */
+  const refused = new Set<string>();
+
+  function senderOf(email: OutboundCampaignEmail): Sender {
+    return email.backupFrom !== null && refused.has(email.from)
+      ? { from: email.backupFrom, backupFrom: null }
+      : email;
+  }
+
+  async function onRefused(from: string): Promise<void> {
+    refused.add(from);
+    await config.onSenderRefused?.(from);
+  }
+
   return async (email: OutboundCampaignEmail) => {
+    // One key for this person, whichever address the email ends up from. See
+    // sendFrom for why the second try may carry it.
     const idempotencyKey = idempotencyKeyFor(email);
     const payload = {
-      from: email.from,
       to: [email.to],
       ...(email.replyTo ? { replyTo: email.replyTo } : {}),
       subject: email.subject,
       text: email.text,
       html: email.html,
-      ...(Object.keys(email.headers ?? {}).length > 0
-        ? { headers: { ...email.headers } }
-        : {}),
     };
 
     for (let attempt = 0; ; attempt += 1) {
-      await pace();
-      lastCallAt = now();
-
       let result: Awaited<ReturnType<ResendSendFn>>;
       try {
-        result = await withTimeout(
-          send(payload, { idempotencyKey }),
-          timeoutMs,
-          email.to,
+        result = await sendFrom(
+          senderOf(email),
+          async (from) => {
+            await pace();
+            lastCallAt = now();
+            return withTimeout(
+              send({ from, ...payload, headers: { ...sentFrom(from), ...email.headers } }, { idempotencyKey }),
+              timeoutMs,
+              email.to,
+            );
+          },
+          onRefused,
         );
       } catch (err) {
         // Already ours (the timeout) — pass it through with its kind intact.

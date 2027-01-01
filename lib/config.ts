@@ -85,6 +85,14 @@ export const INBOUND_DOMAIN = orDefault(
 export const EMAIL_FROM_ADDRESS =
   process.env.EMAIL_FROM_ADDRESS || "replies@postbox.help";
 
+/** Postbox's own domains, lower case. A workspace sending from one of these, or
+ *  from anything under it, would be sending as us. */
+export const OWN_DOMAINS: readonly string[] = [
+  ...new Set(
+    ["postbox.help", INBOUND_DOMAIN, EMAIL_FROM_ADDRESS.split("@").at(-1)!].map((d) => d.toLowerCase()),
+  ),
+];
+
 /**
  * The address Postbox gives out publicly: the footer of every marketing page,
  * the privacy policy (UK GDPR asks for the controller's contact details) and

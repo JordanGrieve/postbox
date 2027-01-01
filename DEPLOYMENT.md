@@ -235,6 +235,54 @@ transactional mail and campaigns spend the same monthly allowance. That is
 also why `RESEND_API_KEY` being present is deliberately **not** read as
 permission to mail a subscriber list.
 
+### A client's own address
+
+Settings, Website & email lets a client send from its own domain. Postbox adds
+the domain at Resend, shows the client the DNS records, and starts using the
+address once Resend has found them: when they press Check now, or by itself at
+the next hourly sweep. Resend stops looking after three days. From then on the
+daily health check has it look again. If Resend ever refuses the address, the
+email goes from ours and Sentry gets a `[sending-domain]` error.
+
+- **`RESEND_API_KEY` needs full access.** A sending-only key cannot add a domain.
+- **Resend's plan limits how many domains the account holds.** Once it is full,
+  the next client is told to get in touch and Sentry gets "our Resend plan has
+  no room for another domain". Upgrade the plan there; nothing here changes.
+- **A Resend account holds a domain once.** One added from a laptop, or by hand
+  in Resend, stops a client adding it on the live site, so remove it afterwards.
+  Staging has no real key, so it cannot add one at all. Never add a client's by
+  hand because Postbox could not: Postbox would not use it, and may take it for
+  one of its own that went missing and remove it.
+- **An address nobody finishes setting up is dropped after 30 days,** to give its
+  place back.
+- **A domain stays with the first workspace that was given its records**
+  (`sending_domain_owners`), even after that workspace is deleted. One that
+  never worked is forgotten after 90 days, and a workspace keeps only its last
+  three of those. Resend hands out the same key every time, so the next workspace
+  to add it could pass the check without touching the DNS. For the same reason, a
+  domain whose DNS already holds the key is refused unless it is known to be
+  theirs. Anybody refused is told to get in touch, Sentry gets "was told its
+  domain is taken", and nothing in the console gets round it.
+- **Refused only because the key is in the DNS?** When no other workspace has the
+  domain, its owner can show it is theirs without us: take the
+  `resend._domainkey` record out, add the address once that has reached the DNS,
+  and put back the records Postbox then shows.
+- **To hand a domain over,** have them prove it is theirs: make up a code, and
+  look for it in a TXT record they add to the domain. An email from an address on
+  it is not proof, because that can be forged. If another workspace still has it
+  (`SELECT workspace_id FROM sending_domains WHERE domain = '…'`), remove it in
+  that workspace's settings. Then run this on the production database, in Neon's
+  console, and they can add it themselves:
+
+  ```sql
+  INSERT INTO sending_domain_owners (domain, workspace_id, proven_at) VALUES ('shop.com', 123, now())
+  ON CONFLICT (domain) DO UPDATE SET workspace_id = excluded.workspace_id, proven_at = now();
+  ```
+- **A domain left behind at Resend** takes one of the plan's places. Sentry gets
+  `… is still at Resend` when one would not go, and `Resend would not take a new
+  domain` when there was no answer, which can leave one too. The daily health
+  check clears it out, so look the next day, and remove it by hand if it is there.
+
 ### Everything else that fails closed
 
 `STRIPE_WEBHOOK_SECRET` (every webhook refused), `SUBSCRIBE_TOKEN_SECRET`

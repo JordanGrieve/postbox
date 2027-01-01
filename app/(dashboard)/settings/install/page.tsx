@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import InstallView from "@/components/InstallView";
 import { resolveViewer } from "@/lib/viewer";
 import { APP_URL, EMAIL_FROM_ADDRESS } from "@/lib/config";
+import { senderFor } from "@/lib/sender";
 import { HONEYPOT_FIELDS, hostedSignupUrl } from "@/lib/subscribe";
 
 export const metadata = { title: "Setup steps · Settings" };
@@ -27,7 +28,7 @@ export default async function InstallPage() {
     <InstallView
       apiKey={workspace.apiKey}
       inboundEmail={workspace.inboundEmail}
-      replyFrom={`"${workspace.name}" <${EMAIL_FROM_ADDRESS}>`}
+      replyFrom={senderFor(workspace, EMAIL_FROM_ADDRESS).from}
       workspaceName={workspace.name}
       appUrl={appUrl}
       subscribeEndpoint={subscribeEndpoint}

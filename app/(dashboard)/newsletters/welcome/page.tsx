@@ -55,7 +55,7 @@ export default async function WelcomeNewsletterPage() {
         brandSignOff={workspace.brandSignOff}
         brandLogo={emailLogos(workspace.brandLogo, APP_URL)}
         viewerEmail={viewer.email}
-        fromAddress={EMAIL_FROM_ADDRESS}
+        fromAddress={workspace.senderEmail ?? EMAIL_FROM_ADDRESS}
       />
     </div>
   );

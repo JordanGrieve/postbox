@@ -40,6 +40,7 @@ const account = (over: Partial<WorkspaceSummary>): WorkspaceSummary =>
     apiKey: "cli_abc123",
     inboundEmail: "willow@inbound.postbox.help",
     sendingEmail: "owner@willow.example",
+    senderEmail: null,
     accent: "terracotta",
     legalName: null,
     postalAddress: null,

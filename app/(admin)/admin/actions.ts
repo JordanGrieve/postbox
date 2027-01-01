@@ -29,6 +29,7 @@ import {
   renewInvite,
   withdrawTeammateInvite,
 } from "@/lib/workspace";
+import { forgetAtProvider } from "@/lib/sending-domain-store";
 import { isWithdrawableInvite } from "@/lib/invite-expiry";
 import type { Admin } from "@/db/schema";
 import { getBugReport, markBugReportFixed, reopenBugReport } from "@/lib/bug-reports";
@@ -575,7 +576,9 @@ export async function deleteClientAction(formData: FormData): Promise<void> {
   // to match an open session on.
   await endOpenSessionsForWorkspace(id, "workspace_deleted");
 
-  await deleteWorkspace(id);
+  const deleted = await deleteWorkspace(id);
+  // Its own domain, out of our Resend account too. This never throws.
+  if (deleted?.sendingDomainId) await forgetAtProvider(deleted.sendingDomainId);
 
   // If any admin was acting inside this workspace, clear the selection.
   const store = await cookies();
@@ -666,10 +669,11 @@ export async function rotateKeyAction(formData: FormData): Promise<void> {
  * ── WHY AN OPERATOR AND NOT THE CLIENT ──
  * Single opt-in is the default and it is what a client wants: no confirmation
  * click, so nobody is lost between the form and their inbox. What it risks is
- * not theirs. Campaigns for every workspace leave under one sending domain, so
- * a list filling with typos, bots and addresses a stranger typed produces the
- * bounces and complaints that degrade delivery for everybody else. The party
- * that pays is the platform, so the switch belongs to the platform.
+ * not theirs. Campaigns for every workspace without its own address leave under
+ * one sending domain, and all of them through one mail account, so a list
+ * filling with typos, bots and addresses a stranger typed produces the bounces
+ * and complaints that degrade delivery for everybody else. The party that pays
+ * is the platform, so the switch belongs to the platform.
  *
  * No typed confirmation. Unlike the rotate and the delete this breaks nothing
  * and is reversible in one click, in both directions — and a confirmation

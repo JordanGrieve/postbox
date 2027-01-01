@@ -1,17 +1,20 @@
 import { redirect } from "next/navigation";
 import { resolveViewer } from "@/lib/viewer";
 import { EMAIL_FROM_ADDRESS } from "@/lib/config";
+import { hasOwnAddress } from "@/lib/pricing";
+import { getSendingDomain } from "@/lib/sending-domain-store";
 import { timeAgo } from "@/lib/ticket-format";
 import { ButtonLink } from "@/components/Button";
 import CopyButton from "@/components/CopyButton";
 import { InfoRow, RowGroup, RowLink, SettingsHeader } from "../rows";
 import { lastArrivals } from "./queries";
+import SendingDetails from "./SendingDetails";
 
 export const metadata = { title: "Website & email · Settings" };
 
 /**
  * /settings/website — Website & email: how messages reach the workspace and
- * where its replies come from. Built to the 20 Nov 2026 design.
+ * where its emails come from. Built to the 20 Nov 2026 design.
  *
  * A summary of facts, each with the one thing you would do about it. The
  * long-form instructions (snippets, prompts for site builders) stay on
@@ -34,13 +37,13 @@ export default async function WebsiteEmailPage() {
   const viewer = await resolveViewer();
   if (!viewer.workspace) redirect(viewer.isAdmin ? "/admin" : "/no-access");
   const w = viewer.workspace;
-  const last = await lastArrivals(w.id);
+  const [last, domain] = await Promise.all([lastArrivals(w.id), getSendingDomain(w.id)]);
 
   return (
     <div className="stg-wrap">
       <SettingsHeader
         title="Website & email"
-        sub="How messages get to you, and where your replies come from."
+        sub="How messages get to you, and where your emails come from."
       />
 
       <RowGroup title="Getting messages in">
@@ -107,12 +110,12 @@ export default async function WebsiteEmailPage() {
         />
       </RowGroup>
 
-      <RowGroup title="Sending">
-        <InfoRow
-          label="Your replies come from"
-          value={`${w.name} <${EMAIL_FROM_ADDRESS}>`}
-        />
-      </RowGroup>
+      <SendingDetails
+        name={w.name}
+        postboxAddress={EMAIL_FROM_ADDRESS}
+        mayAdd={hasOwnAddress(w.plan)}
+        stored={domain}
+      />
 
       <RowGroup title="Your data">
         <InfoRow

@@ -1,7 +1,9 @@
+import { setTimeout } from "node:timers/promises";
 import { json } from "@/lib/http";
 import { runCampaignSweep } from "@/lib/campaign-sweep-run";
 import { authorizeCronRequest, CRON_SECRET_ENV } from "@/lib/campaign-cron";
 import { withCronMonitor } from "@/lib/cron-monitor";
+import { refreshSendingDomains, type RefreshResult } from "@/lib/sending-domain-store";
 
 /**
  * GET /api/cron/campaigns — the scheduled campaign sweep.
@@ -75,6 +77,10 @@ export async function GET(req: Request) {
   // a stranger's request must not count as a run. A 503 below is a failed
   // run; a sweep that stops arriving is a missed one. lib/cron-monitor.ts.
   return withCronMonitor("campaigns", async () => {
+    // First, so a shop whose domain has just become ready sends this hour's
+    // newsletter from it.
+    const ownDomains = await lookAtPendingDomains();
+
     /*
       The loop itself is lib/campaign-sweep-run.ts, shared with "Send now".
 
@@ -100,6 +106,25 @@ export async function GET(req: Request) {
 
     // Counts only — never addresses. This response goes into the sweep's log,
     // which is a different audience from the tenant whose subscribers these are.
-    return json({ ok: true, ...run.summary });
+    return json({ ok: true, ...run.summary, ownDomains });
   });
+}
+
+/** What the sums in lib/campaign-cron.ts leave over of the sixty seconds, less a
+ *  little. The look is not stopped after this, only no longer waited for. */
+const DOMAINS_WAIT_MS = 5_000;
+
+/** Never throws: newsletters go out whether or not Resend answers this. */
+async function lookAtPendingDomains(): Promise<RefreshResult | "unchecked"> {
+  try {
+    const look = await Promise.race([
+      refreshSendingDomains("pending"),
+      setTimeout(DOMAINS_WAIT_MS, null, { ref: false }),
+    ]);
+    if (look) return look;
+    console.error("[sending-domain] the hourly look took too long, so the sweep went on without it");
+  } catch (err) {
+    console.error("[sending-domain] the hourly look failed:", err);
+  }
+  return "unchecked";
 }

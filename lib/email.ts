@@ -15,11 +15,15 @@ import { INVITE_TTL_HOURS } from "./invite-expiry";
 // from the secret, so no caller can send a bare /sign-up link by mistake.
 import { inviteLinkUrl } from "./invite-link";
 import { APP_URL } from "./config";
+import { sendFrom, sentFrom, type Sender } from "./sender";
+import { retireSender } from "./sending-domain-store";
 
 /**
- * Resend wrapper. Replies are sent as real email FROM the workspace's
- * configured sending address, with a per-ticket Reply-To so the customer's
- * response threads back into the same ticket.
+ * Resend wrapper. Replies are sent as real email from the workspace's own
+ * address, or from Postbox's under its name when it has none or Resend refuses
+ * it (lib/sender.ts), with a per-ticket Reply-To so the customer's response
+ * threads back into the same ticket. Everything below sendReplyEmail is
+ * Postbox's own mail and always comes from Postbox.
  *
  * In development without a real RESEND_API_KEY we skip the network call and
  * report `sent: false` so the dashboard keeps working (the outbound message is
@@ -54,9 +58,13 @@ function hasKey(): boolean {
 
 export type SendResult = { sent: boolean; id?: string; error?: string };
 
-export async function sendReplyEmail(input: {
-  from: string;
-  fromName?: string;
+/**
+ * An email from a workspace to one person. `from` and `backupFrom` are what
+ * senderFor (lib/sender.ts) gives: whole From headers, the workspace's name
+ * already on them. Required, both of them, so a caller cannot send on a
+ * workspace's behalf and leave out what happens when its own address fails.
+ */
+export async function sendReplyEmail(input: Sender & {
   to: string;
   subject: string;
   text: string;
@@ -99,10 +107,6 @@ export async function sendReplyEmail(input: {
   }
 
   const resend = new Resend(process.env.RESEND_API_KEY);
-  const from = input.fromName
-    ? `${input.fromName} <${input.from}>`
-    : input.from;
-
   const headers: Record<string, string> = {};
   if (input.threading?.inReplyTo) {
     headers["In-Reply-To"] = input.threading.inReplyTo;
@@ -112,15 +116,20 @@ export async function sendReplyEmail(input: {
   }
   Object.assign(headers, input.headers ?? {});
 
-  const { data, error } = await resend.emails.send({
-    from,
-    to: [input.to],
-    subject: input.subject,
-    text: input.text,
-    ...(input.html ? { html: input.html } : {}),
-    replyTo: input.replyTo,
-    ...(Object.keys(headers).length > 0 ? { headers } : {}),
-  });
+  const { data, error } = await sendFrom(
+    input,
+    (from) =>
+      resend.emails.send({
+        from,
+        to: [input.to],
+        subject: input.subject,
+        text: input.text,
+        ...(input.html ? { html: input.html } : {}),
+        replyTo: input.replyTo,
+        headers: { ...sentFrom(from), ...headers },
+      }),
+    retireSender,
+  );
 
   if (error) {
     /*

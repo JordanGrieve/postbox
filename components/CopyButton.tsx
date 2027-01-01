@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Button, type ButtonLook } from "@/components/Button";
+import LiveRegion from "@/components/LiveRegion";
 
 /**
  * Copy-to-clipboard, beside every value a client has to paste elsewhere. A
@@ -48,14 +49,20 @@ export default function CopyButton({
   }
 
   return (
-    <Button
-      variant={variant}
-      className={className}
-      onClick={copy}
-      aria-label={ariaLabel}
-      data-copied={copied || undefined}
-    >
-      {copied ? "Copied ✓" : label}
-    </Button>
+    <>
+      <Button
+        variant={variant}
+        className={className}
+        onClick={copy}
+        aria-label={ariaLabel}
+        data-copied={copied || undefined}
+      >
+        {copied ? "Copied ✓" : label}
+      </Button>
+      {/* The button's own words change, but an ariaLabel hides that. */}
+      <LiveRegion as="span" className="stg-sr-only">
+        {copied && "Copied"}
+      </LiveRegion>
+    </>
   );
 }

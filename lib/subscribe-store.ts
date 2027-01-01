@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { APP_URL, EMAIL_FROM_ADDRESS } from "./config";
 import { sendReplyEmail } from "./email";
 import { checkOutbound } from "./outbound-gate-store";
+import { senderFor } from "./sender";
 import {
   confirmUrl,
   consentEvidence,
@@ -42,12 +43,13 @@ import { generateUnsubscribeToken } from "./tokens";
  * make them send and unpauses the newsletter as a side effect. Neither is
  * acceptable, so the two paths stay apart.
  *
- * Consequences, accepted: confirmations send from EMAIL_FROM_ADDRESS on the
- * primary domain rather than the marketing subdomain, and they are not counted
- * or throttled by the campaign machinery. Both are correct for transactional
- * mail. The rate limits that bound the volume live at the endpoint, and since
- * 28 Nov 2026 each send also asks checkOutbound — an operator's pause stops it,
- * and on a trial it counts toward the day's cap.
+ * Consequences, accepted: a workspace with no address of its own has its
+ * confirmations sent from EMAIL_FROM_ADDRESS on the primary domain rather than
+ * the marketing subdomain, and they are not counted or throttled by the
+ * campaign machinery. Both are correct for transactional mail. The rate limits
+ * that bound the volume live at the endpoint, and since 28 Nov 2026 each send
+ * also asks checkOutbound — an operator's pause stops it, and on a trial it
+ * counts toward the day's cap.
  *
  * ── TENANCY ──
  *
@@ -138,6 +140,8 @@ export function resolveSigningSecret(): string | null {
 export async function sendConfirmationEmail(input: {
   workspaceId: number;
   workspaceName: string;
+  /** The workspace's own address to send from, or null for Postbox's. */
+  workspaceSenderEmail: string | null;
   /** The address replies to the confirmation should reach — the client's. */
   workspaceReplyTo: string;
   email: string;
@@ -169,8 +173,10 @@ export async function sendConfirmationEmail(input: {
   try {
     const result = await sendReplyEmail({
       workspaceId: input.workspaceId,
-      from: EMAIL_FROM_ADDRESS,
-      fromName: input.workspaceName,
+      ...senderFor(
+        { name: input.workspaceName, senderEmail: input.workspaceSenderEmail },
+        EMAIL_FROM_ADDRESS,
+      ),
       to: input.email,
       subject: confirmationEmailSubject(input.workspaceName),
       text: confirmationEmailText({

@@ -19,6 +19,7 @@ import {
 import type { CampaignProduct } from "@/db/schema";
 import type { OutboundRefusal } from "./outbound-gate";
 import { checkOutbound } from "./outbound-gate-store";
+import { senderFor } from "./sender";
 import { resolveSigningSecret } from "./subscribe-store";
 import { suppressAddress } from "./suppressions";
 import {
@@ -254,6 +255,7 @@ export async function sendWelcomeEmail(input: {
   const [ws] = await db
     .select({
       name: workspaces.name,
+      senderEmail: workspaces.senderEmail,
       inboundEmail: workspaces.inboundEmail,
       legalName: workspaces.legalName,
       postalAddress: workspaces.postalAddress,
@@ -325,8 +327,7 @@ export async function sendWelcomeEmail(input: {
 
     const result = await sendReplyEmail({
       workspaceId: input.workspaceId,
-      from: EMAIL_FROM_ADDRESS,
-      fromName: ws.name,
+      ...senderFor(ws, EMAIL_FROM_ADDRESS),
       to: input.email,
       subject: rendered.subject,
       text: rendered.text,

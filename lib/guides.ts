@@ -639,7 +639,7 @@ export const GUIDES: Guide[] = [
       },
       {
         q: "Do I need to change my DNS or domain settings?",
-        a: "No. Replies and newsletters go out from Postbox's own verified mail servers with your business's name on them, so there are no records to add. You forward your email and connect your form, and that is all.",
+        a: "No. Replies and newsletters go out from Postbox's own verified address with your business's name on them, so there are no records to add. You forward your email and connect your form, and that is all. If you would rather they came from your own address, like hello@yourshop.com, you can set that up in Settings once you are on a plan. That does mean adding a few records where you bought your domain.",
       },
       {
         q: "Does it work with Outlook, Microsoft 365 or Gmail?",

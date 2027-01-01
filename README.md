@@ -20,8 +20,8 @@ deployment, with their data kept apart.
   An email that mentions an order number becomes an order ticket, with the
   order number shown on it.
 - **Replies are real email.** They go out as `"Business Name"
-  <replies@postbox.help>`, and the customer's answer threads back into the
-  same ticket. Each ticket's reply address carries its own secret, so a
+  <replies@postbox.help>`, or from the business's own address once it has set
+  one up, and the customer's answer threads back into the same ticket. Each ticket's reply address carries its own secret, so a
   ticket number alone can't be used to mail into another business's thread.
 - **A newsletter in the same place.** A signup form for the business's site,
   a branded welcome email, a composer with an image and products, unsubscribe
@@ -145,7 +145,7 @@ that feature off with a clear error rather than running unprotected.
 | `DATABASE_ENV` | Yes, locally | `development` on your machine, `staging` on the staging preview. Production is detected from Vercel |
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` | Yes | Clerk sign-in |
 | `NEXT_PUBLIC_APP_URL` | Yes | This app's public URL, used in the install snippets |
-| `RESEND_API_KEY` | To send email | Resend |
+| `RESEND_API_KEY` | To send email | Resend. Needs full access for a business to use its own address, because that adds the domain there |
 | `EMAIL_FROM_ADDRESS` | To send email | Sender for replies and notifications. Its domain must be verified in Resend |
 | `INBOUND_EMAIL_DOMAIN` | For inbound email | Domain with Resend's inbound MX, used for per-ticket reply addresses |
 | `INBOUND_WEBHOOK_SECRET`, `RESEND_WEBHOOK_SIGNING_SECRET`, `RESEND_DELIVERY_WEBHOOK_SIGNING_SECRET` | For inbound email and delivery status | Verify Resend's two webhooks |

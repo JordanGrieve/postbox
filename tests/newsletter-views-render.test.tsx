@@ -151,6 +151,7 @@ const WORKSPACE = {
   apiKey: "cli_abc123",
   inboundEmail: "open-door-bakery-k3f9@inbound.postbox.help",
   sendingEmail: "hello@opendoorbakery.co.uk",
+  senderEmail: null,
   accent: "light",
   legalName: null,
   postalAddress: null,

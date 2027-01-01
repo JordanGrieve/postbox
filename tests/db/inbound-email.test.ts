@@ -131,10 +131,21 @@ describe("a new email", () => {
     expect(h.notify).toHaveBeenCalledTimes(1);
   });
 
-  it("to two clients reaches both", async () => {
-    await arrives({ to: [toBakery, toFlorist] });
+  it("to two clients reaches both, and each has its own answers", async () => {
+    const first = `<${randomUUID()}@example.com>`;
+    await arrives({ to: [toBakery, toFlorist], message_id: first });
+    const [atBakery] = await inboxOf(bakery);
+    const [atFlorist] = await inboxOf(florist);
+
+    // To the shop's address and not the conversation's own.
+    const answer = { to: [toBakery], text: "And for Saturday?", headers: { "In-Reply-To": first } };
+    expect(await arrives(answer)).toEqual({ status: 200, body: { ok: true, threadedInto: atBakery!.id } });
+    expect(await conversation(atBakery!.id)).toEqual([
+      { body: "Do you do wedding cakes?", direction: "inbound" },
+      { body: "And for Saturday?", direction: "inbound" },
+    ]);
+    expect(await conversation(atFlorist!.id)).toHaveLength(1);
     expect(await inboxOf(bakery)).toHaveLength(1);
-    expect(await inboxOf(florist)).toHaveLength(1);
   });
 });
 
