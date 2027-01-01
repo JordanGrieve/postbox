@@ -17,24 +17,24 @@ const APP = "https://postbox.test";
 
 describe("how big a logo is drawn", () => {
   it("fits a wide one to the width and a tall one to the height", () => {
-    expect(fitWithin({ width: 600, height: 150 }, LOGO_BOX)).toEqual({ width: 200, height: 50 });
-    expect(fitWithin({ width: 216, height: 216 }, LOGO_BOX)).toEqual({ width: 72, height: 72 });
+    expect(fitWithin({ width: 648, height: 198 }, LOGO_BOX)).toEqual({ width: 216, height: 66 });
+    expect(fitWithin({ width: 264, height: 264 }, LOGO_BOX)).toEqual({ width: 88, height: 88 });
   });
 
   it("never blows a small picture up, but does an SVG", () => {
     const small = { width: 40, height: 20 };
     expect(fitWithin(small, LOGO_BOX)).toEqual(small);
-    expect(fitWithin(small, LOGO_PIXELS, { grow: true })).toEqual({ width: 432, height: 216 });
+    expect(fitWithin(small, LOGO_PIXELS, { grow: true })).toEqual({ width: 528, height: 264 });
   });
 
   it("keeps a hairline at least a pixel high", () => {
-    expect(fitWithin({ width: 9000, height: 3 }, LOGO_BOX)).toEqual({ width: 200, height: 1 });
+    expect(fitWithin({ width: 9000, height: 3 }, LOGO_BOX)).toEqual({ width: 216, height: 1 });
   });
 });
 
 describe("the stored logos, ready to show", () => {
-  const stored = { key: KEY, width: 600, height: 150 } satisfies BrandLogo;
-  const shown = { url: `${APP}/logo/${KEY}.png`, width: 200, height: 50 };
+  const stored = { key: KEY, width: 648, height: 198 } satisfies BrandLogo;
+  const shown = { url: `${APP}/logo/${KEY}.png`, width: 216, height: 66 };
 
   it("gives each its address and the size it is drawn at", () => {
     expect(emailLogos({ light: stored, dark: stored }, APP)).toEqual({ light: shown, dark: shown });
@@ -72,7 +72,7 @@ describe("what a request can ask for", () => {
 
 describe("an uploaded picture", () => {
   it("is a PNG, and says its size", () => {
-    expect(readLogoPng(pngOf(600, 216))).toEqual({ width: 600, height: 216 });
+    expect(readLogoPng(pngOf(648, 264))).toEqual({ width: 648, height: 264 });
   });
 
   it("reads one that starts part of the way into its buffer", () => {
@@ -83,9 +83,9 @@ describe("an uploaded picture", () => {
   });
 
   it("is refused when it is bigger than the browser would have made it", () => {
-    expect(readLogoPng(pngOf(601, 10))).toBeNull();
-    expect(readLogoPng(pngOf(10, 217))).toBeNull();
-    const heavy = pngOf(600, 216, { padding: LOGO_BYTES_MAX });
+    expect(readLogoPng(pngOf(649, 10))).toBeNull();
+    expect(readLogoPng(pngOf(10, 265))).toBeNull();
+    const heavy = pngOf(648, 264, { padding: LOGO_BYTES_MAX });
     expect(heavy.length).toBeGreaterThan(LOGO_BYTES_MAX);
     expect(readLogoPng(heavy)).toBeNull();
   });

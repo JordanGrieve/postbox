@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { brandLogos, type BrandLogo, type LogoGround } from "@/db/schema";
+import { LOGOS_KEPT_MAX } from "./brand-logo";
 
 /** The database half of a workspace's logos. The rules are in lib/brand-logo.ts. */
 
@@ -10,7 +11,8 @@ import { brandLogos, type BrandLogo, type LogoGround } from "@/db/schema";
  * Keep a logo and make it the workspace's for that kind of background, in one
  * statement: a picture with no workspace pointing at it, or the other way
  * round, would each be a logo nobody sees. Takes the bytes readLogoPng has
- * already accepted. Null when there is no such workspace.
+ * already accepted. Null when the workspace has added all it may
+ * (LOGOS_KEPT_MAX), or has gone.
  */
 export async function saveBrandLogo(
   workspaceId: number,
@@ -24,6 +26,8 @@ export async function saveBrandLogo(
       INSERT INTO brand_logos (key, workspace_id, png)
       SELECT ${logo.key}, id, ${Buffer.from(png).toString("base64")}
       FROM workspaces WHERE id = ${workspaceId}
+        AND (SELECT count(*) FROM brand_logos WHERE workspace_id = ${workspaceId})
+          < ${LOGOS_KEPT_MAX}
       RETURNING workspace_id
     )
     UPDATE workspaces

@@ -163,7 +163,7 @@ export function useSave<T = unknown>(
     }
   }
 
-  return { save, saving: busy || pending, error };
+  return { save, saving: busy || pending, error, clearError: () => setError(null) };
 }
 
 /**

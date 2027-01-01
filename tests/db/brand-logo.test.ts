@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { brandLogos, workspaces } from "@/db/schema";
+import { LOGOS_KEPT_MAX } from "@/lib/brand-logo";
 import { readBrandLogo, removeBrandLogo, saveBrandLogo } from "@/lib/brand-logo-store";
 import { pngOf } from "../png";
 import { throwawayWorkspace, type ThrowawayWorkspace } from "./throwaway-workspace";
@@ -51,6 +52,26 @@ describe("a workspace's logos", () => {
     expect(await readBrandLogo(dark!.key), "an email already sent lost its logo").toEqual(PNG);
 
     expect(await stored(other.id), "another workspace's was changed").toBeNull();
+  });
+
+  it("stop being added once the workspace has all it may, and only that workspace", async () => {
+    const full = await throwawayWorkspace("logo-full");
+    try {
+      await db.insert(brandLogos).values(
+        Array.from({ length: LOGOS_KEPT_MAX - 1 }, (_, i) => ({
+          key: `full-${full.id}-${i}`,
+          workspaceId: full.id,
+          png: "",
+        })),
+      );
+      const last = await saveBrandLogo(full.id, "light", PNG, SIZE);
+      expect(last).not.toBeNull();
+      expect(await saveBrandLogo(full.id, "light", PNG, SIZE)).toBeNull();
+      expect(await stored(full.id), "the refused one replaced it").toEqual({ light: last });
+      expect(await saveBrandLogo(other.id, "light", PNG, SIZE)).not.toBeNull();
+    } finally {
+      await full.remove();
+    }
   });
 
   it("go with their workspace", async () => {

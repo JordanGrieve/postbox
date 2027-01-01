@@ -36,7 +36,7 @@ export default function LogoRow({
       empty={!logo}
       read={
         logo ? (
-          <LogoSample ground={ground} logo={logo} name={name} />
+          <LogoSample logo={logo} name={name} />
         ) : (
           <span className="stg-biz-value stg-biz-value--empty">
             {logos
@@ -52,18 +52,10 @@ export default function LogoRow({
   );
 }
 
-/** The logo at the size an email shows it, on the background it is for. */
-function LogoSample({
-  ground,
-  logo,
-  name,
-}: {
-  ground: LogoGround;
-  logo: EmailLogo;
-  name: string;
-}) {
+/** The logo at the size an email shows it. The background is in the picture. */
+function LogoSample({ logo, name }: { logo: EmailLogo; name: string }) {
   return (
-    <span className="stg-logo" data-ground={ground}>
+    <span className="stg-logo">
       {/* unoptimized: it is already a small PNG, and a freshly chosen one is
           in this page's memory, where the optimiser cannot fetch it. */}
       <Image
@@ -113,8 +105,10 @@ function LogoEditor({
     latest.current = file;
     setPicked(null);
     setUnreadable(null);
+    upload.clearError();
+    removal.clearError();
     if (!file) return;
-    const read = await readLogoFile(file);
+    const read = await readLogoFile(file, ground);
     if (latest.current !== file) return;
     if (!read.ok) return setUnreadable(read.error);
     setPicked({ png: read.png, logo: { url: read.preview, ...fitWithin(read, LOGO_BOX) } });
@@ -145,14 +139,14 @@ function LogoEditor({
       </span>
       {shown && (
         <span className="stg-brand-row">
-          <LogoSample ground={ground} logo={shown} name={name} />
+          <LogoSample logo={shown} name={name} />
           {stored && !picked && (
             <Button
               variant="secondary"
               tone="danger"
-              disabled={saving}
+              aria-disabled={saving}
               onClick={async () => {
-                if (await removal.save(null)) done(true);
+                if (!saving && (await removal.save(null))) done(true);
               }}
             >
               Remove logo

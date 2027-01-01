@@ -12,7 +12,7 @@ import {
   parseHex,
   toHex,
 } from "./email-colour";
-import type { EmailLogos } from "./brand-logo";
+import { LOGO_PAPER, type EmailLogos } from "./brand-logo";
 import { looksLikeEmail } from "./email-address";
 import { parseId } from "./ids";
 import {
@@ -705,7 +705,7 @@ export type EmailPalette = {
   rule: string;
   /** The ground a product card is drawn on. */
   productBg: string;
-  /** Which logo goes on its surface: see logoRow. */
+  /** Which of the two logos suits it: see logoRow. */
   ground: LogoGround;
   /** The ground the accent must be legible against. */
   accentOn: string;
@@ -1820,13 +1820,10 @@ type MessageParts = {
  * in type: mastheadHtml draws nothing beside it.
  *
  * ── ONE FOR LIGHT LOOKS AND ONE FOR DARK ──
- * Feature is the dark one. A client with only the other logo still gets it,
- * on a strip of the background it was made for: a dark logo straight on
- * Feature's black would not be seen.
- *
- * The strip is painted twice. Gmail's dark mode darkens a background colour
- * but leaves pictures alone, so a dark logo would vanish into it. It leaves a
- * background image alone as well, and a gradient of one colour is one.
+ * Feature is the dark one. A client with only the other logo still gets it.
+ * Each has the background it was made for painted into the picture, and the
+ * same colour goes behind it here, so together they are one plain strip
+ * (LOGO_PAPER in lib/brand-logo.ts says what that does in dark mode).
  *
  * ── WITH PICTURES BLOCKED ──
  * The alt is all there is, so it is the business name, in type that reads as
@@ -1835,14 +1832,14 @@ type MessageParts = {
  * `radius` is the look's own corners, which the strip would paint square.
  */
 function logoRow(m: MessageParts, radius = ""): string {
-  const { palette } = m;
-  const own = m.logo?.[palette.ground];
-  const logo = own ?? m.logo?.light ?? m.logo?.dark;
+  const own = m.palette.ground;
+  const ground = m.logo?.[own] ? own : own === "light" ? "dark" : "light";
+  const logo = m.logo?.[ground];
   if (!logo) return "";
   const { url, width, height } = logo;
-  const on = own ? palette : palette.ground === "dark" ? SPOTLIGHT_PALETTE : EDITORIAL_PALETTE;
-  return `          <tr><td align="center" style="padding:24px 30px;background:${on.surface};background-image:linear-gradient(${on.surface},${on.surface});text-align:center;${radius}">
-<img src="${escapeHtml(url)}" alt="${escapeHtml(m.workspaceName.trim())}" width="${width}" height="${height}" style="display:block;width:${width}px;max-width:100%;height:auto;margin:0 auto;border:0;font:700 16px/1.4 Arial,sans-serif;color:${on.inkStrong};" />
+  const ink = (ground === "light" ? SPOTLIGHT_PALETTE : EDITORIAL_PALETTE).inkStrong;
+  return `          <tr><td align="center" style="padding:16px 30px;background:${LOGO_PAPER[ground]};text-align:center;${radius}">
+<img src="${escapeHtml(url)}" alt="${escapeHtml(m.workspaceName.trim())}" width="${width}" height="${height}" style="display:block;width:${width}px;max-width:100%;height:auto;margin:0 auto;border:0;font:700 14px/1.4 Arial,sans-serif;color:${ink};" />
           </td></tr>\n`;
 }
 

@@ -2334,12 +2334,13 @@ export type BrandLogos = Partial<Record<LogoGround, BrandLogo>>;
  *
  * ── WHY IN THE DATABASE ──
  * Postbox has no file storage, and a logo is small: the browser shrinks it to
- * 600x216 at most before it is uploaded (lib/logo-file.ts). One that size
+ * 648x264 at most before it is uploaded (lib/logo-file.ts). One that size
  * does not need a storage account. Anything bigger would.
  *
  * ── A REPLACED LOGO KEEPS ITS ROW ──
  * Emails already sent point at it, and they are read for months. A row goes
- * only with its workspace.
+ * only with its workspace, so how many one can add is limited
+ * (LOGOS_KEPT_MAX in lib/brand-logo.ts).
  *
  * `png` is base64: the driver sends every value as JSON.
  */

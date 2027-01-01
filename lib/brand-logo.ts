@@ -6,17 +6,43 @@ import type { BrandLogo, BrandLogos, LogoGround } from "@/db/schema";
  * file, the route that stores it and the email that shows it share one answer.
  */
 
-/** The most room a logo gets at the top of an email, in CSS pixels. */
-export const LOGO_BOX = { width: 200, height: 72 } as const;
+/**
+ * The most room a logo gets at the top of an email, in CSS pixels, with the
+ * edge of its own background round it (see LOGO_PAPER).
+ */
+export const LOGO_BOX = { width: 216, height: 88 } as const;
 
 /** Stored at three times that, for a phone's screen. */
-export const LOGO_PIXELS = { width: 600, height: 216 } as const;
+export const LOGO_PIXELS = { width: 648, height: 264 } as const;
+
+/** How much of that is background, on every side. */
+export const LOGO_EDGE = 24;
+
+/**
+ * The background each logo is painted on, inside the picture itself.
+ *
+ * Mail apps in dark mode darken an email's background colours and leave its
+ * pictures alone. A see-through dark logo would then be dark on dark, and the
+ * name it replaced is gone. Painted in, the background cannot be taken away.
+ * The same colour goes behind it in the email (logoRow in lib/newsletter.ts),
+ * so the picture's own edge shows only where an app has changed that.
+ */
+export const LOGO_PAPER = {
+  light: "#ffffff",
+  dark: "#0b0b0b",
+} as const satisfies Record<LogoGround, string>;
 
 /**
  * The biggest PNG the upload takes. Four bytes for every pixel at full size,
  * and a little over, so nothing lib/logo-file.ts makes can be refused for it.
  */
-export const LOGO_BYTES_MAX = 600_000;
+export const LOGO_BYTES_MAX = 700_000;
+
+/**
+ * How many a workspace can add, ever. None is deleted, because emails already
+ * sent point at them, so without a limit one account could fill the database.
+ */
+export const LOGOS_KEPT_MAX = 50;
 
 type Size = { width: number; height: number };
 
@@ -79,7 +105,8 @@ const PNG_END = [0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82];
  * not a PNG, cut short, or bigger than the browser would ever have made it.
  *
  * The browser has already done all of this. It is checked again because the
- * upload is an address anybody signed in can post to.
+ * upload is an address anybody signed in can post to. The pixels are not
+ * looked at: whatever is in there is only ever served as a picture.
  */
 export function readLogoPng(bytes: Uint8Array): Size | null {
   if (bytes.length > LOGO_BYTES_MAX || bytes.length < 45) return null;

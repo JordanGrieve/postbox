@@ -14,7 +14,7 @@ import {
   type HeroImage,
   type TemplateKey,
 } from "../lib/newsletter";
-import type { EmailLogos } from "../lib/brand-logo";
+import { LOGO_PAPER, type EmailLogos } from "../lib/brand-logo";
 import { contrastRatio, parseHex, relativeLuminance, MIN_CONTRAST } from "../lib/email-colour";
 
 /**
@@ -189,11 +189,9 @@ describe("the logo at the top", () => {
 
   /** The row the logo is in: its picture, and the colour painted behind it. */
   function strip(html: string) {
-    const found = html.match(/background:(#\w+);background-image:linear-gradient\((#\w+),(#\w+)\);[^>]*>\s*<img src="([^"]+)"/);
+    const found = html.match(/background:(#\w+);[^>]*>\s*<img src="([^"]+)"/);
     expect(found, "no logo was drawn").not.toBeNull();
-    const [, colour, from, to, src] = found!;
-    expect([from, to], "the two coats of paint differ").toEqual([colour, colour]);
-    return { colour, src };
+    return { colour: found![1], src: found![2] };
   }
 
   it.each(TEMPLATE_KEYS)("%s: comes before everything else, in place of the name", (look) => {
@@ -210,16 +208,23 @@ describe("the logo at the top", () => {
     expect(count(named) - count(html)).toBe(look === "editorial" ? 0 : 1);
   });
 
-  it.each(TEMPLATE_KEYS)("%s: uses the one for its background, on its own surface", (look) => {
-    const { colour, src } = strip(withLogo(look, { light, dark }));
-    expect(src).toBe((look === "editorial" ? dark : light).url);
-    expect(colour).toBe(PALETTES[look].surface);
+  // The colour behind each is the one painted into it (lib/logo-file.ts), or
+  // the picture would show as a box.
+  const asLight = { src: light.url, colour: LOGO_PAPER.light };
+  const asDark = { src: dark.url, colour: LOGO_PAPER.dark };
+
+  it.each(TEMPLATE_KEYS)("%s: uses the one for its background", (look) => {
+    expect(strip(withLogo(look, { light, dark }))).toEqual(look === "editorial" ? asDark : asLight);
   });
 
-  it.each(TEMPLATE_KEYS)("%s: has each logo on a background it can be seen on, when it is the only one", (look) => {
-    const on = (logo: EmailLogos) => relativeLuminance(parseHex(strip(withLogo(look, logo)).colour!)!);
-    expect(on({ light })).toBeGreaterThan(0.9);
-    expect(on({ dark })).toBeLessThan(0.01);
+  it.each(TEMPLATE_KEYS)("%s: uses the only one there is", (look) => {
+    expect(strip(withLogo(look, { light }))).toEqual(asLight);
+    expect(strip(withLogo(look, { dark }))).toEqual(asDark);
+  });
+
+  it("puts each on a background it can be seen on, the dark one being Feature's own", () => {
+    expect(relativeLuminance(parseHex(LOGO_PAPER.light)!)).toBeGreaterThan(0.9);
+    expect(LOGO_PAPER.dark).toBe(PALETTES.editorial.surface);
   });
 
   it("gives both sizes, for the mail apps that ignore the style", () => {

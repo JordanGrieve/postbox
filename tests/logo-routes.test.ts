@@ -16,7 +16,6 @@ const PNG = pngOf(60, 20);
 const h = vi.hoisted(() => ({
   userId: "user_1" as string | null,
   hasWorkspace: true,
-  allowed: true,
   unrecorded: null as string | null,
   save: vi.fn<Store["saveBrandLogo"]>(),
   remove: vi.fn<Store["removeBrandLogo"]>(),
@@ -29,7 +28,6 @@ vi.mock("@/lib/viewer", () => ({
   activeWorkspace: async () =>
     h.hasWorkspace ? ({ id: 7 } satisfies Partial<Workspace> as Workspace) : null,
 }));
-vi.mock("@/lib/rate-limit-store", () => ({ rateLimitDurable: async () => ({ ok: h.allowed }) }));
 vi.mock("@/lib/operator-actions", () => ({ recordOperatorAction: async () => h.unrecorded }));
 vi.mock("@/lib/brand-logo-store", () => ({
   saveBrandLogo: h.save,
@@ -48,7 +46,6 @@ const ask = (method: "PUT" | "DELETE", ground: string, body?: BodyInit) =>
 beforeEach(() => {
   h.userId = "user_1";
   h.hasWorkspace = true;
-  h.allowed = true;
   h.unrecorded = null;
   h.save.mockReset().mockResolvedValue({ key: KEY, width: 60, height: 20 });
   h.remove.mockReset().mockResolvedValue(undefined);
@@ -62,21 +59,17 @@ describe("adding a logo", () => {
   });
 
   it("refuses anything that is not a small PNG", async () => {
-    for (const body of ["<svg onload='alert(1)'/>", "", pngOf(601, 20)]) {
+    for (const body of ["<svg onload='alert(1)'/>", "", pngOf(649, 20)]) {
       expect((await ask("PUT", "light", body)).status).toBe(400);
     }
     expect(h.save).not.toHaveBeenCalled();
   });
 
-  it("is a 404 when the workspace has gone", async () => {
+  it("says so when it was not kept, because there are too many", async () => {
     h.save.mockResolvedValue(null);
-    expect((await ask("PUT", "light", PNG)).status).toBe(404);
-  });
-
-  it("stops after too many, since every one is kept", async () => {
-    h.allowed = false;
-    expect((await ask("PUT", "light", PNG)).status).toBe(429);
-    expect(h.save).not.toHaveBeenCalled();
+    const res = await ask("PUT", "light", PNG);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: expect.stringContaining("as many logos as") });
   });
 });
 
@@ -107,16 +100,18 @@ describe("adding and removing", () => {
 
 describe("the picture itself", () => {
   const get = (file: string) =>
-    GET(new Request(`https://postbox.test/logo/${file}`), { params: Promise.resolve({ file }) });
+    GET(new Request(`https://postbox.test/logo/${file}`), {
+      params: Promise.resolve({ file: file.split("?")[0]! }),
+    });
 
-  it("is served to anybody, and kept for good", async () => {
+  it("is served to anybody, and kept", async () => {
     h.userId = null;
     const res = await get(`${KEY}.png`);
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("image/png");
     expect(res.headers.get("Cache-Control")).toContain("immutable");
     // Vercel keeps its own copy only for a route that says s-maxage.
-    expect(res.headers.get("Cache-Control")).toContain("s-maxage=31536000");
+    expect(res.headers.get("Cache-Control")).toContain("s-maxage=86400");
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(PNG);
     expect(h.read).toHaveBeenCalledExactlyOnceWith(KEY);
   });
@@ -126,6 +121,13 @@ describe("the picture itself", () => {
     const res = await get(`${KEY}.png`);
     expect(res.status).toBe(404);
     expect(res.headers.get("Cache-Control")).toBe("no-store");
+  });
+
+  it("sends an address with anything added back to the one Vercel keeps", async () => {
+    const res = await get(`${KEY}.png?n=1`);
+    expect(res.status).toBe(308);
+    expect(res.headers.get("Location")).toBe(`/logo/${KEY}.png`);
+    expect(h.read).not.toHaveBeenCalled();
   });
 
   it("never asks the database about a name that could not be one", async () => {

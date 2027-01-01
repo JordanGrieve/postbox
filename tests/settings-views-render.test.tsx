@@ -29,6 +29,8 @@ import AutoReplyDetails from "../app/(dashboard)/settings/auto-reply/AutoReplyDe
 import InstallView from "../components/InstallView";
 import InstallLoading from "../app/(dashboard)/settings/install/loading";
 import { DEFAULT_CONFIG } from "../lib/auto-reply";
+import { LOGO_PAPER } from "../lib/brand-logo";
+import type { LogoGround } from "../db/schema";
 
 /**
  * Every settings view renders.
@@ -55,15 +57,15 @@ import { DEFAULT_CONFIG } from "../lib/auto-reply";
 
 const OUT = process.env.SETTINGS_HARNESS_OUT;
 
-/** A word in a flat colour, the shape a logo is stored in. */
-const logo = (fill: string) => ({
+/** Two bars on the background painted into a stored logo, at its full size. */
+const logo = (ground: LogoGround, fill: string) => ({
   url:
     "data:image/svg+xml," +
     encodeURIComponent(
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 50"><path fill="${fill}" d="M4 8h192v10H4zM4 24h120v18H4z"/></svg>`,
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 216 66"><path fill="${LOGO_PAPER[ground]}" d="M0 0h216v66H0z"/><path fill="${fill}" d="M12 16h192v10H12zM12 32h120v18H12z"/></svg>`,
     ),
-  width: 200,
-  height: 50,
+  width: 216,
+  height: 66,
 });
 
 const views: Record<string, React.ReactElement> = {
@@ -88,7 +90,7 @@ const views: Record<string, React.ReactElement> = {
       postalAddress={"12 Mill Lane\nStroud\nGloucestershire\nGL5 1AB"}
       brandAccentHex="#1f5c3d"
       brandSignOff="— Emma, Open Door Bakery"
-      brandLogo={{ light: logo("#1f5c3d"), dark: logo("#ffffff") }}
+      brandLogo={{ light: logo("light", "#1f5c3d"), dark: logo("dark", "#ffffff") }}
       theme="dark"
     />
   ),

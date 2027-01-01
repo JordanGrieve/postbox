@@ -6,12 +6,15 @@
 */
 import type { Browser, Page } from "puppeteer-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { LogoGround } from "../db/schema";
 import { LOGO_PIXELS, readLogoPng } from "../lib/brand-logo";
 import { launchChrome, serveHarness, type Served } from "./browser/harness";
 import { pngOf } from "./png";
 
 const SVG = "image/svg+xml";
 const GOLD = [184, 155, 106, 255];
+const WHITE = [255, 255, 255, 255];
+const BLACK = [11, 11, 11, 255];
 
 let served: Served | undefined;
 let browser: Browser | undefined;
@@ -29,12 +32,12 @@ afterAll(async () => {
   await served?.close();
 }, 60_000);
 
-const choose = (type: string, file: Uint8Array | string) =>
-  page.evaluate((f) => window.readLogo(f), { type, base64: Buffer.from(file).toString("base64") });
+const choose = (type: string, file: Uint8Array | string, ground: LogoGround = "light") =>
+  page.evaluate((f) => window.readLogo(f), { type, ground, base64: Buffer.from(file).toString("base64") });
 
 /** A file that must be read: the PNG made from it is one the upload takes. */
-async function read(type: string, file: Uint8Array | string) {
-  const logo = await choose(type, file);
+async function read(type: string, file: Uint8Array | string, ground?: LogoGround) {
+  const logo = await choose(type, file, ground);
   if (!logo.ok) throw new Error(`It was refused: ${logo.error}`);
   const { width, height } = logo;
   expect(readLogoPng(Buffer.from(logo.png, "base64"))).toEqual({ width, height });
@@ -49,18 +52,25 @@ const svg = (attributes: string, body = "") =>
 describe("a logo file, made ready for an email", () => {
   it("shrinks a big picture, and keeps its shape and colour", async () => {
     const logo = await read("image/png", pngOf(1800, 450, { rgba: GOLD }));
-    expect([logo.width, logo.height]).toEqual([600, 150]);
+    // 600x150, and the edge round it.
+    expect([logo.width, logo.height]).toEqual([648, 198]);
     expect(logo.middle).toEqual(GOLD);
   });
 
   it("leaves a small picture the size it is", async () => {
     const logo = await read("image/png", pngOf(90, 30, { rgba: GOLD }));
-    expect([logo.width, logo.height]).toEqual([90, 30]);
+    expect([logo.width, logo.height]).toEqual([138, 78]);
   });
 
-  it("keeps a see-through background see-through", async () => {
-    expect((await read("image/png", pngOf(90, 30, { rgba: [0, 0, 0, 0] }))).corner[3]).toBe(0);
-    expect((await read(SVG, svg('viewBox="0 0 40 20"'))).corner[3]).toBe(0);
+  it.each([
+    ["light", WHITE],
+    ["dark", BLACK],
+  ] as const)("paints the %s background in, with an edge of it all round", async (ground, paper) => {
+    const filled = await read("image/png", pngOf(90, 30, { rgba: GOLD }), ground);
+    expect(filled.corners).toEqual([paper, paper]);
+    expect(filled.middle).toEqual(GOLD);
+    const clear = await read("image/png", pngOf(90, 30, { rgba: [0, 0, 0, 0] }), ground);
+    expect(clear.middle, "it can still be seen through").toEqual(paper);
   });
 
   it.each([
@@ -70,18 +80,21 @@ describe("a logo file, made ready for an email", () => {
     ["a size in per cent", 'viewBox="0,0,40,20" width="100%" height="100%"'],
   ])("draws an SVG with %s as big as a logo gets", async (_, attributes) => {
     const logo = await read(SVG, svg(attributes));
-    expect([logo.width, logo.height]).toEqual([432, LOGO_PIXELS.height]);
+    expect([logo.width, logo.height]).toEqual([480, LOGO_PIXELS.height]);
     expect(logo.middle).toEqual(GOLD);
   });
 
-  it.each(["", 'viewBox="0 0 0 0"'])("scales what is drawn in an SVG with a size and no shape (%s)", async (box) => {
-    // Drawn in the SVG's own units. Left alone, it would fill one corner.
-    const logo = await read(
-      SVG,
-      `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20" ${box}><rect x="10" y="5" width="20" height="10" fill="rgb(184,155,106)"/></svg>`,
-    );
-    expect([logo.width, logo.height]).toEqual([432, LOGO_PIXELS.height]);
-    expect(logo.middle).toEqual(GOLD);
+  it.each([
+    ["in pixels", 'width="40" height="20"', 1],
+    ["in millimetres", 'width="40mm" height="20mm"', 96 / 25.4],
+    ["beside an empty shape", 'viewBox="0 0 0 0" width="40" height="20"', 1],
+  ])("scales what is drawn in an SVG with only a size, %s", async (_, attributes, unit) => {
+    // Drawn in the SVG's own units, so read wrongly it is cropped or shrunk
+    // into a corner. Its gold fills the right half and nothing else.
+    const half = `<rect x="${20 * unit}" width="${20 * unit}" height="${20 * unit}" fill="rgb(184,155,106)"/>`;
+    const logo = await read(SVG, `<svg xmlns="http://www.w3.org/2000/svg" ${attributes}>${half}</svg>`);
+    expect([logo.width, logo.height]).toEqual([480, LOGO_PIXELS.height]);
+    expect(logo.quarters).toEqual([WHITE, GOLD]);
   });
 
   it("runs nothing that is inside an SVG", async () => {
@@ -94,6 +107,7 @@ describe("a logo file, made ready for an email", () => {
     ["a broken SVG", SVG, "<svg"],
     ["some other XML", SVG, "<note>hello</note>"],
     ["an SVG with no size at all", SVG, svg("")],
+    ["an SVG with only a percentage", SVG, svg('width="100%" height="100%"')],
   ])("refuses %s, and says what to try", async (_, type, file) => {
     expect(await choose(type, file)).toEqual({
       ok: false,

@@ -20,7 +20,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 // The real one needs a canvas: tests/logo-file-browser.test.ts has it in Chrome.
-const readLogoFile = vi.hoisted(() => vi.fn<(file: File) => Promise<LogoFileResult>>());
+const readLogoFile = vi.hoisted(() => vi.fn<typeof import("../lib/logo-file").readLogoFile>());
 vi.mock("../lib/logo-file", () => ({ LOGO_ACCEPT: "image/png", readLogoFile }));
 
 import BusinessDetails, {
@@ -233,18 +233,19 @@ describe("BusinessDetails — the two logos", () => {
 
   it.each(["light", "dark"])("previews the %s one, then uploads exactly that", async (ground) => {
     const label = `Logo on ${ground} backgrounds`;
-    const made = read(600);
+    const made = read(648);
     readLogoFile.mockResolvedValue(made);
     render(<BusinessDetails {...EMPTY} />);
     open(`Add logo on ${ground} backgrounds`);
     expect(document.activeElement).toBe(field(label));
     expect(save().disabled).toBe(true);
 
-    await choose(label, file("logo.png"));
+    const chosen = file("logo.png");
+    await choose(label, chosen);
+    expect(readLogoFile).toHaveBeenCalledExactlyOnceWith(chosen, ground);
     const shown = screen.getByRole("img", { name: "Open Door Bakery logo" });
-    expect(shown.getAttribute("src")).toBe("data:image/png;base64,600");
-    expect([shown.getAttribute("width"), shown.getAttribute("height")]).toEqual(["200", "50"]);
-    expect(shown.parentElement!.dataset.ground).toBe(ground);
+    expect(shown.getAttribute("src")).toBe("data:image/png;base64,648");
+    expect([shown.getAttribute("width"), shown.getAttribute("height")]).toEqual(["216", "50"]);
 
     await press("Save");
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -273,6 +274,21 @@ describe("BusinessDetails — the two logos", () => {
     expect(save().disabled).toBe(true);
   });
 
+  it("forgets a refusal once another file is chosen", async () => {
+    const label = "Logo on light backgrounds";
+    readLogoFile.mockResolvedValue(read(600));
+    fetchMock.mockResolvedValueOnce(Response.json({ error: "No more." }, { status: 409 }));
+    render(<BusinessDetails {...EMPTY} />);
+    open("Add logo on light backgrounds");
+    await choose(label, file("first.png"));
+    await press("Save");
+    expect(screen.getByRole("alert").textContent).toBe("No more.");
+
+    await choose(label, file("second.png"));
+    expect(screen.getByRole("alert").textContent).toBe("");
+    expect(field(label).getAttribute("aria-invalid")).toBeNull();
+  });
+
   it("keeps the newest file when an older, bigger one finishes reading last", async () => {
     let finishOld: (read: LogoFileResult) => void = () => {};
     readLogoFile.mockReturnValueOnce(new Promise((done) => (finishOld = done)));
@@ -288,7 +304,16 @@ describe("BusinessDetails — the two logos", () => {
   it("removes only the one that is open", async () => {
     render(<BusinessDetails {...EMPTY} brandLogo={{ light: LIGHT, dark: LIGHT }} />);
     open("Change logo on dark backgrounds");
+    let answer: (res: Response) => void = () => {};
+    fetchMock.mockReturnValueOnce(new Promise((done) => (answer = done)));
+    const remove = screen.getByRole("button", { name: "Remove logo" });
+    remove.focus();
     await press("Remove logo");
+    // Busy, and still where the keyboard is. A second press does nothing.
+    expect(remove.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(remove);
+    await press("Remove logo");
+    await act(async () => answer(Response.json({ ok: true })));
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect([url, init.method]).toEqual(["/api/workspace/logo?ground=dark", "DELETE"]);

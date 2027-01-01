@@ -1,4 +1,5 @@
-import { LOGO_PIXELS, fitWithin } from "./brand-logo";
+import type { LogoGround } from "@/db/schema";
+import { LOGO_EDGE, LOGO_PAPER, LOGO_PIXELS, fitWithin } from "./brand-logo";
 
 /**
  * Turn the logo file somebody chose into the PNG an email carries. Browser
@@ -7,7 +8,8 @@ import { LOGO_PIXELS, fitWithin } from "./brand-logo";
  * ── WHY IT IS REDRAWN AND NOT UPLOADED AS IT IS ──
  * Most logos are an SVG, which Gmail and Outlook do not show at all, or a
  * picture far bigger than an email needs. Every email pays for that again on
- * somebody's phone. Drawn here, what is stored is always a small PNG.
+ * somebody's phone. Drawn here, what is stored is always a small PNG, with its
+ * background painted in (see LOGO_PAPER).
  */
 export const LOGO_ACCEPT = "image/png,image/jpeg,image/webp,image/svg+xml";
 
@@ -17,20 +19,29 @@ export type LogoFileResult =
 
 const UNREADABLE = "That file couldn’t be read as a picture. Try a PNG or a JPG.";
 
-export async function readLogoFile(file: File): Promise<LogoFileResult> {
+/** The room for the logo itself, inside its edge. */
+const ROOM = {
+  width: LOGO_PIXELS.width - 2 * LOGO_EDGE,
+  height: LOGO_PIXELS.height - 2 * LOGO_EDGE,
+};
+
+export async function readLogoFile(file: File, ground: LogoGround): Promise<LogoFileResult> {
   const isSvg = file.type === "image/svg+xml";
   const source = isSvg ? sizedSvg(await file.text()) : file;
   const img = source && (await loadImage(source));
   if (!img) return { ok: false, error: UNREADABLE };
 
-  const size = fitWithin({ width: img.naturalWidth, height: img.naturalHeight }, LOGO_PIXELS);
+  const drawn = fitWithin({ width: img.naturalWidth, height: img.naturalHeight }, ROOM);
+  const size = { width: drawn.width + 2 * LOGO_EDGE, height: drawn.height + 2 * LOGO_EDGE };
   const canvas = document.createElement("canvas");
   canvas.width = size.width;
   canvas.height = size.height;
   const ctx = canvas.getContext("2d");
   if (!ctx) return { ok: false, error: UNREADABLE };
+  ctx.fillStyle = LOGO_PAPER[ground];
+  ctx.fillRect(0, 0, size.width, size.height);
   ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(img, 0, 0, size.width, size.height);
+  ctx.drawImage(img, LOGO_EDGE, LOGO_EDGE, drawn.width, drawn.height);
 
   const png = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/png"));
   if (!png) return { ok: false, error: UNREADABLE };
@@ -61,21 +72,24 @@ async function loadImage(source: Blob): Promise<HTMLImageElement | null> {
 function sizedSvg(text: string): Blob | null {
   const doc = new DOMParser().parseFromString(text, "image/svg+xml");
   const svg = doc.documentElement;
-  if (svg.localName !== "svg") return null;
+  if (!(svg instanceof SVGSVGElement)) return null;
 
   const box = (svg.getAttribute("viewBox") ?? "").trim().split(/[\s,]+/).map(Number);
   const hasBox = box.length === 4 && box[2]! > 0 && box[3]! > 0;
   const shape = hasBox
     ? { width: box[2]!, height: box[3]! }
-    : {
-        width: parseFloat(svg.getAttribute("width") ?? ""),
-        height: parseFloat(svg.getAttribute("height") ?? ""),
-      };
+    : { width: inSvgUnits(svg.width), height: inSvgUnits(svg.height) };
   if (!(shape.width > 0 && shape.height > 0)) return null;
 
-  const size = fitWithin(shape, LOGO_PIXELS, { grow: true });
+  const size = fitWithin(shape, ROOM, { grow: true });
   if (!hasBox) svg.setAttribute("viewBox", `0 0 ${shape.width} ${shape.height}`);
   svg.setAttribute("width", String(size.width));
   svg.setAttribute("height", String(size.height));
   return new Blob([new XMLSerializer().serializeToString(doc)], { type: "image/svg+xml" });
+}
+
+/** A width or height in the units the SVG is drawn in, whether it was written
+ *  in mm or px. 0 for a percentage, which says nothing without a page. */
+function inSvgUnits({ baseVal }: SVGAnimatedLength): number {
+  return baseVal.unitType === SVGLength.SVG_LENGTHTYPE_PERCENTAGE ? 0 : baseVal.value;
 }

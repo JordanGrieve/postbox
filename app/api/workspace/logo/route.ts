@@ -4,7 +4,6 @@ import { activeWorkspace } from "@/lib/viewer";
 import { isLogoGround, readLogoPng } from "@/lib/brand-logo";
 import { removeBrandLogo, saveBrandLogo } from "@/lib/brand-logo-store";
 import { recordOperatorAction } from "@/lib/operator-actions";
-import { rateLimitDurable } from "@/lib/rate-limit-store";
 
 /**
  * PUT /api/workspace/logo?ground=light  (authed)
@@ -23,15 +22,6 @@ export async function PUT(req: Request) {
   const ground = new URL(req.url).searchParams.get("ground");
   if (!isLogoGround(ground)) return json({ error: "Nothing to update." }, { status: 400 });
 
-  // Every logo is kept (see brand_logos), so how many can be added is bounded.
-  const limit = await rateLimitDurable(`logo:${workspace.id}`, {
-    max: 20,
-    windowMs: 60 * 60_000,
-  });
-  if (!limit.ok) {
-    return json({ error: "Too many changes at once. Try again in an hour." }, { status: 429 });
-  }
-
   const png = new Uint8Array(await req.arrayBuffer());
   const size = readLogoPng(png);
   if (!size) {
@@ -47,7 +37,12 @@ export async function PUT(req: Request) {
   if (unrecorded) return json({ error: unrecorded }, { status: 503 });
 
   const logo = await saveBrandLogo(workspace.id, ground, png, size);
-  if (!logo) return json({ error: "Workspace not found." }, { status: 404 });
+  if (!logo) {
+    return json(
+      { error: "That’s as many logos as Postbox can keep for you. Get in touch to add another." },
+      { status: 409 },
+    );
+  }
   return json({ ok: true });
 }
 
