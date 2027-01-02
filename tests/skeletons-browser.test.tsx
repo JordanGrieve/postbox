@@ -528,6 +528,14 @@ async function visit(pair: Laid, kind: "page" | "skeleton", viewport: { width: n
           sideways: [document.documentElement, main, ...main.querySelectorAll(".pb-scroll, .pba-main, .pba-content")]
             .filter((e) => e.scrollWidth > e.clientWidth + 1)
             .map((e) => `${e.tagName} ${e.className}: ${e.scrollWidth} in ${e.clientWidth}`),
+          // Signed in, the panes scroll and nothing round them ever does: text
+          // hidden for a screen reader got out of its pane and stretched the
+          // document, which then slid up behind the open menu (2 Jan 2027).
+          spilled: document.querySelector(".pb-shell")
+            ? [document.documentElement, ...document.querySelectorAll(".pb-shell, .pb-main")]
+                .filter((e) => e.scrollHeight > e.clientHeight + 1)
+                .map((e) => `${e.tagName} ${e.className}: ${e.scrollHeight} in ${e.clientHeight}`)
+            : null,
           showing,
           still,
           bars,
@@ -584,6 +592,9 @@ for (const pair of [...PAIRS, ...FALLBACKS]) {
         }
         expect.soft(apart).toEqual([]);
         expect.soft(skeleton.sideways, "it scrolls sideways").toEqual([]);
+        const signedIn = ["app", "settings", "slot", "cold"].includes(pair.inside);
+        expect.soft(page.spilled, "the page spills out of its pane").toEqual(signedIn ? [] : null);
+        expect.soft(skeleton.spilled, "the skeleton spills out of its pane").toEqual(signedIn ? [] : null);
       });
     }
 

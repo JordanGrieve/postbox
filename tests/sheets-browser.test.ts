@@ -154,6 +154,27 @@ describe("the shared modal as a sheet", () => {
     await page.touchscreen.touchEnd();
     await page.waitForFunction(() => !document.querySelector("dialog[open]"), { timeout: 2000 });
   });
+
+  // What an iPhone needs to hold the page still (lib/hold-page-still.ts).
+  it("cancels a swipe on the dimmed page, and lets one through that scrolls its body", async () => {
+    const page = await open();
+    await tapOpen(page);
+    const swipeUp = async (y: number) => {
+      await page.evaluate(() => {
+        const seen: boolean[] = [];
+        Object.assign(window, { seen });
+        window.addEventListener("touchmove", (e) => seen.push(e.defaultPrevented), { once: true });
+      });
+      await page.touchscreen.touchStart(150, y);
+      await page.touchscreen.touchMove(150, y - 40);
+      await page.touchscreen.touchEnd();
+      return page.evaluate(() => (window as unknown as { seen: boolean[] }).seen);
+    };
+    const dialog = await box(page, "dialog[open]");
+    expect(dialog.top).toBeGreaterThan(60);
+    expect(await swipeUp(dialog.top - 10)).toEqual([true]);
+    expect(await swipeUp((await box(page, ".pb-modal-inner")).y)).toEqual([false]);
+  });
 });
 
 describe("the contact sheet", () => {
