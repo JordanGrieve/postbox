@@ -117,6 +117,17 @@ describe("the From line carries the client, not the platform", () => {
     expect(header).toBe(`"The \\"Good\\" Shop" <${ADDRESS}>`);
   });
 
+  it("leaves out an angle bracket, which Resend refuses the whole email over", () => {
+    // Quoted or not: 422 "Invalid `from` field", tried on 1 Jan 2027.
+    expect(campaignFromHeader("Cakes <3 You", ADDRESS)).toBe(`Cakes 3 You <${ADDRESS}>`);
+    expect(campaignFromHeader("Shop <ceo@example.com>", ADDRESS)).toBe(`"Shop ceo@example.com" <${ADDRESS}>`);
+    expect(campaignFromHeader("<>", ADDRESS)).toBe(ADDRESS);
+  });
+
+  it("keeps a line break in the name from starting a header of its own", () => {
+    expect(campaignFromHeader("Shop\r\nBcc: everybody", ADDRESS)).toBe(`"Shop Bcc: everybody" <${ADDRESS}>`);
+  });
+
   it("falls back to the bare address when there is no name", () => {
     expect(campaignFromHeader("", ADDRESS)).toBe(ADDRESS);
     expect(campaignFromHeader("   ", ADDRESS)).toBe(ADDRESS);

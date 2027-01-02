@@ -246,6 +246,8 @@ describe("BusinessDetails — the two logos", () => {
     const shown = screen.getByRole("img", { name: "Open Door Bakery logo" });
     expect(shown.getAttribute("src")).toBe("data:image/png;base64,648");
     expect([shown.getAttribute("width"), shown.getAttribute("height")]).toEqual(["216", "50"]);
+    // A see-through one is shown on the background it is for, not the page's.
+    expect(shown.parentElement!.style.background).toBe(ground === "light" ? "#ffffff" : "#0b0b0b");
 
     await press("Save");
     expect(fetchMock).toHaveBeenCalledTimes(1);

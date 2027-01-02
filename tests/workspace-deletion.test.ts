@@ -66,15 +66,15 @@ describe("the keys", () => {
 
 describe("deleteWorkspace", () => {
   it("deletes the requests of the workspace's people in the same statement as the workspace", async () => {
-    db.execute.mockResolvedValueOnce({ rows: [{ id: 27, name: "Willow", requests_deleted: 1 }] });
-    expect(await deleteWorkspace(27)).toEqual({ id: 27, name: "Willow" });
+    db.execute.mockResolvedValueOnce({ rows: [{ id: 27, name: "Willow", requests_deleted: 1, sending_domain_id: "dom_1" }] });
+    expect(await deleteWorkspace(27)).toEqual({ id: 27, name: "Willow", sendingDomainId: "dom_1" });
     expect(db.execute).toHaveBeenCalledTimes(1);
     const { sql, params } = dialect.sqlToQuery(db.execute.mock.calls[0]![0] as SQL);
     const flat = sql.replace(/\s+/g, " ").trim();
     expect(flat).toMatch(
       /^WITH people_requests AS \( DELETE FROM access_requests WHERE workspace_id = \$1 OR clerk_user_id IN \(SELECT clerk_user_id FROM agents WHERE workspace_id = \$2\) RETURNING id \) DELETE FROM workspaces WHERE id = \$3 RETURNING/,
     );
-    expect(params).toEqual([27, 27, 27]);
+    expect(params).toEqual([27, 27, 27, 27]);
   });
 
   it("returns null for a workspace that does not exist", async () => {

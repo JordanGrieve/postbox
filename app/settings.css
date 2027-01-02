@@ -209,6 +209,7 @@
 }
 
 /* Editing takes the whole width; there is no Change column to keep. */
+.stg-biz-row--wide,
 .stg-biz-row[data-editing="true"] {
   grid-template-areas:
     "label label"
@@ -667,6 +668,107 @@
   font-size: var(--fs-xs);
   font-weight: var(--fw-semibold);
   color: var(--ok-fg);
+}
+
+/* ── Website & email: the records for a shop's own address ── */
+
+/* Addresses and records are long words with nowhere to break. */
+.stg-sending {
+  overflow-wrap: anywhere;
+}
+
+.stg-dns {
+  gap: var(--space-12);
+  padding-top: var(--space-4);
+}
+
+.stg-dns-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  /* So Copy is beside what it copies on a wide screen. */
+  max-width: 40rem;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+}
+
+.stg-dns-record {
+  padding: var(--space-12) var(--space-14);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-14);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
+}
+
+.stg-dns-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-12);
+  margin: 0 0 var(--space-8);
+  font-weight: var(--fw-bold);
+}
+
+.stg-dns-found {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--ok-fg);
+}
+
+.stg-dns-found svg {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.stg-dns-missing {
+  color: var(--muted);
+}
+
+.stg-dns-fields {
+  margin: 0;
+}
+
+.stg-dns-field {
+  display: grid;
+  grid-template-columns: 4rem minmax(0, 1fr) auto;
+  column-gap: var(--space-12);
+  align-items: center;
+  padding: var(--space-2) 0;
+}
+
+.stg-dns-field dt {
+  color: var(--muted);
+  font-weight: var(--fw-semibold);
+}
+
+.stg-dns-field dd {
+  margin: 0;
+}
+
+/* Ends where "Found" does; the 12px is the button's padding. */
+.stg-dns-field .stg-button {
+  margin-right: -12px;
+}
+
+/* What is copied goes under its name, as the rows of the page do. */
+@media (max-width: 560px) {
+  .stg-dns-field--copy {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .stg-dns-field--copy dd:last-child {
+    grid-row: 1 / 3;
+    grid-column: 2;
+  }
 }
 
 /* ── appearance: light or dark ─────────────────────────────────── */
@@ -1957,7 +2059,7 @@
   text-underline-offset: 3px;
 }
 
-/* Only a frame: the background is in the picture (lib/logo-file.ts). */
+/* Only a frame. LogoRow.tsx gives it the background the logo is for. */
 .stg-logo {
   display: inline-flex;
   max-width: 100%;

@@ -27,6 +27,8 @@ failing closed on its own:
    complaint cannot land on the domain carrying every tenant's ticket replies.
    The workspace's name is put in front of the address per send
    (`campaignFromHeader`), because a subscriber signed up to a shop, not to us.
+   A workspace with its own address sends from that, and this is the one behind
+   it if Resend refuses theirs (`lib/sender.ts`).
 3. **`CAMPAIGN_DELIVERY_MODE=resend`** — anything else, including the stale
    `ses`, selects the log deliverer, which records what would have been sent
    and contacts nobody.
@@ -299,12 +301,14 @@ verified addresses. On 11 September campaigns were routed through Resend's
 docs were deleted rather than maintained against an API nothing would call.
 
 What that leaves true: every tenant shares one Resend team, one monthly
-allowance, one daily cap and one sending reputation. The controls are the
+allowance and one daily cap, and every tenant without its own address shares
+one sending reputation. The controls are the
 500-email trial ceiling, a 25-a-day cap on a trial's tenant-authored mail,
 suppression on bounce and complaint, the welcome email's unsubscribe link,
 the operator's double opt-in switch, the operator's per-workspace sending
-pause, and the plan email allowances. Per-tenant verified sending domains remain the better
-answer and are an open decision. Gmail counts its
+pause, and the plan email allowances. The better answer is a tenant's own
+address, which each can set up for itself since 1 January 2027 (Settings,
+Website & email; DEPLOYMENT.md, "A client's own address"). Gmail counts its
 5,000-a-day bulk-sender threshold across subdomains of a primary domain, and
 bulk-sender status never expires, so a marketing subdomain gives observability
 rather than a firewall.

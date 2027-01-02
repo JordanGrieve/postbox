@@ -90,6 +90,7 @@ const base = {
   apiKey: "cli_test",
   inboundEmail: "tester@inbound.postbox.test",
   sendingEmail: "hello@tester.test",
+  senderEmail: null,
   accent: "light",
   legalName: null,
   postalAddress: null,

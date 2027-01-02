@@ -44,14 +44,15 @@ vi.mock("@/lib/data", () => ({
   upsertContact: vi.fn(),
   backfillOutboundMessageId: vi.fn(),
   messageIdExists: vi.fn(),
+  findTicketByReferencedMessageIds: vi.fn(async () => null),
 }));
 
 const { POST } = await import("@/app/api/inbound/route");
 const { rateLimitDurable } = await import("@/lib/rate-limit-store");
 const data = await import("@/lib/data");
 
-const bakery = { id: 42, name: "Bakery", inboundEmail: "bakery@inbound.test" } satisfies Partial<Workspace> as Workspace;
-const florist = { id: 43, name: "Florist", inboundEmail: "florist@inbound.test" } satisfies Partial<Workspace> as Workspace;
+const bakery = { id: 42, name: "Bakery", inboundEmail: "bakery@inbound.test", senderEmail: null } satisfies Partial<Workspace> as Workspace;
+const florist = { id: 43, name: "Florist", inboundEmail: "florist@inbound.test", senderEmail: null } satisfies Partial<Workspace> as Workspace;
 
 const allowed = { ok: true, remaining: 5, limit: 60, retryAfterSeconds: 0 } satisfies RateLimitResult;
 

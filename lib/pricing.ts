@@ -232,6 +232,15 @@ export function isUnpaid(plan: PlanState): boolean {
   return UNPAID[plan];
 }
 
+/**
+ * May this workspace send from its own address? Everybody but a trial: each
+ * domain takes one of the places the mail provider's plan allows. Asked when one
+ * is added. One that is already working carries on, whatever happens to the plan.
+ */
+export function hasOwnAddress(plan: PlanState): boolean {
+  return plan !== "trial";
+}
+
 /** Are newsletters part of what this workspace has? */
 export function hasNewsletters(plan: PlanState): boolean {
   if (plan === "trial" || plan === "beta") return true;

@@ -106,7 +106,7 @@ export default async function TicketThreadSlot({
       ticket={toTicketDTO(ticket, now)}
       messages={messages.map(toMessageDTO)}
       hasOlderMessages={hasMore}
-      fromAddress={`${workspace.name} <${EMAIL_FROM_ADDRESS}>`}
+      fromAddress={`${workspace.name} <${workspace.senderEmail ?? EMAIL_FROM_ADDRESS}>`}
       contact={{
         name: ticket.customerName,
         email: ticket.customerEmail,

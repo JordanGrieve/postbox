@@ -1,3 +1,4 @@
+import { setTimeout } from "node:timers/promises";
 import * as Sentry from "@sentry/nextjs";
 import { json } from "@/lib/http";
 import { authorizeCronRequest, CRON_SECRET_ENV } from "@/lib/campaign-cron";
@@ -24,6 +25,7 @@ import {
 import { POSTBOX_CONTACT_KEY } from "@/lib/config";
 import { contactFormAlert, contactFormState, type ContactFormState } from "@/lib/forms";
 import { sendTrialReminders, type TrialReminderRun } from "@/lib/trial-reminder-store";
+import { dropAbandonedDomains, refreshSendingDomains, type RefreshResult } from "@/lib/sending-domain-store";
 
 /**
  * GET /api/cron/health — the daily "is anything broken?" sweep.
@@ -294,6 +296,9 @@ async function runHealthCheck(): Promise<Response> {
     console.info("[cron/health] pruned %d expired rate-limit window(s)", pruned);
   }
 
+  // Last, because it waits on Resend, and every alert above is already raised.
+  const ownDomains = await lookAfterDomains();
+
   /*
     ── COUNTS ONLY: THIS IS PRINTED IN PUBLIC ──
     .github/workflows/health-check.yml echoes this body, and the repository is
@@ -313,8 +318,33 @@ async function runHealthCheck(): Promise<Response> {
     purgedFromTrash: purgedTrash.purged,
     contactForm,
     trialReminders,
+    ownDomains,
     alerts,
   });
+}
+
+/** A third of the sixty seconds. The work is not stopped after this, only no
+ *  longer waited for. */
+const DOMAINS_WAIT_MS = 20_000;
+
+/**
+ * Clients' own sending domains: notice one that stopped or started working, then
+ * give up the ones nobody finished setting up. In that order, so that one
+ * finished today is normally seen before it can be given up. Never throws.
+ */
+async function lookAfterDomains(): Promise<(RefreshResult & { dropped: number }) | "unchecked"> {
+  const look = async () => ({
+    ...(await refreshSendingDomains("all")),
+    dropped: await dropAbandonedDomains(),
+  });
+  try {
+    const done = await Promise.race([look(), setTimeout(DOMAINS_WAIT_MS, null, { ref: false })]);
+    if (done) return done;
+    console.error("[sending-domain] the daily look took too long");
+  } catch (err) {
+    console.error("[sending-domain] the daily look failed:", err);
+  }
+  return "unchecked";
 }
 
 function raiseChainAlert(kind: string, alert: ChainAlert): void {

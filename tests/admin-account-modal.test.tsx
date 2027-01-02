@@ -47,6 +47,7 @@ const workspace = (over: Partial<WorkspaceSummary> = {}): WorkspaceSummary =>
     apiKey: "cli_abc123",
     inboundEmail: "bakery@inbound.postbox.help",
     sendingEmail: "hello@opendoorbakery.co.uk",
+    senderEmail: null,
     accent: "terracotta",
     legalName: "Open Door Bakery Ltd",
     postalAddress: "12 Mill Lane, Stroud, GL5 1AB",

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import type { Workspace } from "@/db/schema";
 
 /*
   Sending a reply moves the conversation to Done (19 Nov 2026, Jordan's
@@ -12,7 +13,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 */
 
 const h = vi.hoisted(() => ({
-  sendReplyEmail: vi.fn(),
+  sendReplyEmail: vi.fn<typeof import("@/lib/email").sendReplyEmail>(),
   addMessage: vi.fn(async (m: unknown) => m),
   checkOutbound: vi.fn(),
   ticket: { id: 5, status: "open", subject: "Hello", customerEmail: "c@example.com", replyToken: "t" },
@@ -22,7 +23,11 @@ vi.mock("@/lib/outbound-gate-store", () => ({ checkOutbound: h.checkOutbound }))
 
 vi.mock("@clerk/nextjs/server", () => ({ auth: async () => ({ userId: "u1" }) }));
 vi.mock("@/lib/viewer", () => ({
-  activeWorkspace: async () => ({ id: 3, name: "Open Door Bakery" }),
+  activeWorkspace: async () => ({
+    id: 3,
+    name: "Open Door Bakery",
+    senderEmail: "hello@bakery.example",
+  } satisfies Partial<Workspace>),
   // A client replying, not an operator: lib/operator-actions records nothing.
   currentImpersonation: async () => null,
 }));
@@ -82,6 +87,15 @@ describe("replying", () => {
     h.sendReplyEmail.mockResolvedValue({ sent: true, id: "re_1" });
     await reply();
     expect(h.checkOutbound).toHaveBeenCalledWith(3, "reply");
+  });
+
+  it("is from the business's own address, with ours behind it", async () => {
+    h.sendReplyEmail.mockResolvedValue({ sent: true, id: "re_1" });
+    await reply();
+    expect(h.sendReplyEmail.mock.calls[0]![0]).toMatchObject({
+      from: "Open Door Bakery <hello@bakery.example>",
+      backupFrom: "Open Door Bakery <replies@postbox.help>",
+    });
   });
 });
 

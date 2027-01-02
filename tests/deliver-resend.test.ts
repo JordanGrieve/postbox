@@ -30,6 +30,7 @@ function outbound(
   return {
     to: "sam@example.com",
     from: "Acme <news@news.postbox.help>",
+    backupFrom: null,
     replyTo: null,
     subject: "This week at Acme",
     text: "Body text",
@@ -561,6 +562,139 @@ describe("a throttle is retried; nothing else is", () => {
     await expect(deliver(outbound())).rejects.toThrow(
       /\[transient\] Resend request failed before a response: fetch failed/,
     );
+  });
+});
+
+/**
+ * One shop's DNS is not the mail provider. Resend answers a domain it can no
+ * longer verify with the same 403 as a broken Postbox one, which is `paused`,
+ * and `paused` stops every workspace's newsletters (lib/campaign-sweep-run.ts).
+ */
+describe("a workspace's own address that Resend refuses", () => {
+  const SHOP = "Acme <hello@shop.example.com>";
+  const OURS = "Acme <news@news.postbox.help>";
+
+  /** Refuses every email from one of these, and takes the rest. */
+  function refusing(...domains: string[]) {
+    const { send: accept, calls } = recordingSend();
+    const send: ResendSendFn = async (payload, options) => {
+      const accepted = await accept(payload, options);
+      const broken = domains.find((d) => payload.from.endsWith(`@${d}>`));
+      if (!broken) return accepted;
+      return {
+        data: null,
+        error: {
+          statusCode: 403,
+          name: "validation_error",
+          message: `The ${broken} domain is not verified. Please, add and verify your domain`,
+        },
+      };
+    };
+    return { send, calls, from: () => calls.map((c) => c.payload.from) };
+  }
+
+  it("sends the same email from ours, under the same key, and counts it once", async () => {
+    const { send, calls } = refusing("shop.example.com");
+    const onSent = vi.fn();
+    const deliver = createResendDeliverer({ apiKey: "re_test", send, onSent, minIntervalMs: 0 });
+
+    await expect(deliver(outbound({ from: SHOP, backupFrom: OURS }))).resolves.toEqual({
+      id: "re_123",
+    });
+
+    const [first, second] = calls;
+    expect(calls).toHaveLength(2);
+    expect(first!.payload.from).toBe(SHOP);
+    expect(first!.payload.headers).toMatchObject({ "X-Postbox-From": "hello@shop.example.com" });
+    expect(second!.payload).toEqual({
+      ...first!.payload,
+      from: OURS,
+      headers: { ...first!.payload.headers, "X-Postbox-From": "news@news.postbox.help" },
+    });
+    expect(second!.options.idempotencyKey).toBe(first!.options.idempotencyKey);
+    expect(onSent).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks about a refused address once, and says so once, for the whole batch", async () => {
+    const { send, from } = refusing("shop.example.com");
+    const onSenderRefused = vi.fn(async () => {});
+    const deliver = createResendDeliverer({
+      apiKey: "re_test",
+      send,
+      onSenderRefused,
+      minIntervalMs: 0,
+    });
+
+    for (const to of ["a@example.com", "b@example.com", "c@example.com"]) {
+      await deliver(outbound({ to, from: SHOP, backupFrom: OURS }));
+    }
+    // The next workspace's own address works, and is not tarred with it.
+    const other = "Bakery <hello@bakery.example>";
+    await deliver(outbound({ from: other, backupFrom: "Bakery <news@news.postbox.help>" }));
+
+    expect(from()).toEqual([SHOP, OURS, OURS, OURS, other]);
+    expect(onSenderRefused.mock.calls).toEqual([[SHOP]]);
+  });
+
+  it("paces the second try like any other call", async () => {
+    const clock = fakeClock();
+    const { send } = refusing("shop.example.com");
+    const deliver = createResendDeliverer({
+      apiKey: "re_test",
+      send,
+      minIntervalMs: 250,
+      now: clock.now,
+      sleep: clock.sleep,
+    });
+    await deliver(outbound({ from: SHOP, backupFrom: OURS }));
+    expect(clock.slept).toEqual([250]);
+  });
+
+  it("settles nothing when ours is throttled, and reaches them on the next try", async () => {
+    const onSenderRefused = vi.fn(async () => {});
+    const provider = refusing("shop.example.com");
+    let throttled = false;
+    const deliver = createResendDeliverer({
+      apiKey: "re_test",
+      onSenderRefused,
+      minIntervalMs: 0,
+      sleep: async () => {},
+      send: async (payload, options) => {
+        const answer = await provider.send(payload, options);
+        if (payload.from !== OURS || throttled) return answer;
+        expect(onSenderRefused).not.toHaveBeenCalled();
+        throttled = true;
+        return {
+          data: null,
+          error: { statusCode: 429, name: "rate_limit_exceeded", message: "Too many requests." },
+        };
+      },
+    });
+    await expect(deliver(outbound({ from: SHOP, backupFrom: OURS }))).resolves.toEqual({
+      id: "re_123",
+    });
+    expect(provider.from()).toEqual([SHOP, OURS, SHOP, OURS]);
+    expect(onSenderRefused).toHaveBeenCalledExactlyOnceWith(SHOP);
+  });
+
+  it("is still everybody's problem when the refused address is ours", async () => {
+    for (const email of [
+      // A workspace with no address of its own, and one whose backup fails too.
+      { from: OURS, backupFrom: null },
+      { from: SHOP, backupFrom: OURS },
+    ]) {
+      const onSenderRefused = vi.fn(async () => {});
+      const { send, from } = refusing("shop.example.com", "news.postbox.help");
+      const deliver = createResendDeliverer({
+        apiKey: "re_test",
+        send,
+        onSenderRefused,
+        minIntervalMs: 0,
+      });
+      await expect(deliver(outbound(email))).rejects.toMatchObject({ kind: "paused" });
+      expect(from().filter((f) => f === OURS)).toHaveLength(1);
+      expect(onSenderRefused).not.toHaveBeenCalled();
+    }
   });
 });
 

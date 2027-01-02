@@ -1,5 +1,5 @@
 import type { LogoGround } from "@/db/schema";
-import { LOGO_EDGE, LOGO_PAPER, LOGO_PIXELS, fitWithin } from "./brand-logo";
+import { LOGO_EDGE, LOGO_PAPER, LOGO_PIXELS, fitWithin, readsOnEveryPaper } from "./brand-logo";
 
 /**
  * Turn the logo file somebody chose into the PNG an email carries. Browser
@@ -9,7 +9,7 @@ import { LOGO_EDGE, LOGO_PAPER, LOGO_PIXELS, fitWithin } from "./brand-logo";
  * Most logos are an SVG, which Gmail and Outlook do not show at all, or a
  * picture far bigger than an email needs. Every email pays for that again on
  * somebody's phone. Drawn here, what is stored is always a small PNG, with its
- * background painted in (see LOGO_PAPER).
+ * background painted in where it would be lost without it (see LOGO_PAPER).
  */
 export const LOGO_ACCEPT = "image/png,image/jpeg,image/webp,image/svg+xml";
 
@@ -49,10 +49,14 @@ async function draw(file: File, ground: LogoGround): Promise<LogoFileResult | nu
   canvas.height = size.height;
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
-  ctx.fillStyle = LOGO_PAPER[ground];
-  ctx.fillRect(0, 0, size.width, size.height);
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(img, LOGO_EDGE, LOGO_EDGE, drawn.width, drawn.height);
+  if (!readsOnEveryPaper(ctx.getImageData(0, 0, size.width, size.height).data)) {
+    // Behind what is already drawn.
+    ctx.globalCompositeOperation = "destination-over";
+    ctx.fillStyle = LOGO_PAPER[ground];
+    ctx.fillRect(0, 0, size.width, size.height);
+  }
 
   const png = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/png"));
   if (!png) return null;

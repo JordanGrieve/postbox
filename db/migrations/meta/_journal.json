@@ -288,6 +288,27 @@
       "when": 1798826701237,
       "tag": "0040_brand_logo",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1798837686863,
+      "tag": "0041_own_sending_domain",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1798837687833,
+      "tag": "0042_sending_domains_drop_unused",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1798846462706,
+      "tag": "0043_sending_domain_owners",
+      "breakpoints": true
     }
   ]
 }

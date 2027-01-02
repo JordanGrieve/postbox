@@ -31,6 +31,10 @@ import InstallLoading from "../app/(dashboard)/settings/install/loading";
 import { DEFAULT_CONFIG } from "../lib/auto-reply";
 import { LOGO_PAPER } from "../lib/brand-logo";
 import type { LogoGround } from "../db/schema";
+import type { SendingDomainView } from "../lib/sending-domain";
+import SendingDetails from "../app/(dashboard)/settings/website/SendingDetails";
+import { SettingsHeader } from "../app/(dashboard)/settings/rows";
+import { foundFirst, sendingDomain } from "./sending-domain-view";
 
 /**
  * Every settings view renders.
@@ -68,7 +72,32 @@ const logo = (ground: LogoGround, fill: string) => ({
   height: 66,
 });
 
+/** Website & email's Sending group, under the page's own header. */
+const sending = (stored: SendingDomainView | null, { name = "Open Door Bakery", mayAdd = true } = {}) => (
+  <>
+    <SettingsHeader title="Website & email" sub="How messages get to you, and where your emails come from." />
+    <SendingDetails name={name} postboxAddress="replies@postbox.help" mayAdd={mayAdd} stored={stored} />
+  </>
+);
+
 const views: Record<string, React.ReactElement> = {
+  "sending-none": sending(null),
+  "sending-trial": sending(null, { mayAdd: false }),
+  "sending-waiting": sending(sendingDomain({ records: foundFirst(1) })),
+  "sending-waiting-connect": sending(sendingDomain({ dnsProvider: "godaddy" })),
+  // Reloaded before the provider had answered with any.
+  "sending-no-records": sending(sendingDomain({ records: [] })),
+  "sending-working": sending(sendingDomain({ status: "verified", records: foundFirst(4), workedBefore: true })),
+  "sending-stopped": sending(sendingDomain({ status: "failed", records: foundFirst(2), workedBefore: true })),
+  "sending-never-found": sending(sendingDomain({ status: "failed" })),
+  // The longest a name and an address are likely to be, at 320px too.
+  "sending-long": sending(
+    sendingDomain({
+      address: "customer.service.and.orders@the-open-door-bakery-of-stroud.example.com",
+      domain: "the-open-door-bakery-of-stroud.example.com",
+    }),
+    { name: "The Open Door Bakery, Coffee House and Garden Room of Stroud" },
+  ),
   themes: <ThemePicker value="dark" />,
   // Your business, read mode. Nothing optional filled in — the state every new
   // workspace is in, and the one that shows the postal-address warning.
@@ -193,7 +222,7 @@ const views: Record<string, React.ReactElement> = {
     <InstallView
       apiKey="cli_abc123def456"
       inboundEmail="bakery@inbound.postbox.help"
-      replyFrom={'"Open Door Bakery" <replies@postbox.help>'}
+      replyFrom="Open Door Bakery <replies@postbox.help>"
       workspaceName="Open Door Bakery"
       appUrl="https://postbox.help"
       subscribeEndpoint="https://postbox.help/api/subscribe/cli_abc123def456"
