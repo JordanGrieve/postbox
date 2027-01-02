@@ -30,9 +30,9 @@ import { throwawayWorkspace, type ThrowawayWorkspace } from "./throwaway-workspa
  * Resend that exists only here (tests/db/setup.ts makes the real one throw).
  *
  * Two workspaces throughout. The scheduled half looks at every row there is and
- * this database is shared, so the pretend account also says "no news" of every
- * domain that is not from this file, and no check changes those. The daily
- * tidy-up does to them what it would on any other day.
+ * this database is shared, so the pretend account also says what we already
+ * think of every domain that is not from this file, and no check changes those.
+ * The daily tidy-up does to them what it would on any other day.
  */
 
 let mine: ThrowawayWorkspace;
@@ -68,12 +68,7 @@ function pretendResend() {
     }),
     list: vi.fn<DomainProvider["list"]>(async () => [
       ...[...account].map(([id, domain]) => ({ id, ...domain })),
-      ...(await notOurs()).map((id) => ({
-        id,
-        name: "another.example.com",
-        status: "temporary_failure",
-        createdAt: new Date(0),
-      })),
+      ...(await notOurs()).map((d) => ({ ...d, name: "another.example.com", createdAt: new Date(0) })),
     ]),
     // One that has gone already counts as removed.
     remove: vi.fn<DomainProvider["remove"]>(async (id) => {
@@ -100,12 +95,12 @@ function pretendResend() {
   };
 }
 
-async function notOurs(): Promise<string[]> {
+async function notOurs(): Promise<{ id: string; status: string }[]> {
   const rows = await db
-    .select({ id: sendingDomains.providerId })
+    .select({ id: sendingDomains.providerId, status: sendingDomains.status })
     .from(sendingDomains)
     .where(notInArray(sendingDomains.workspaceId, [mine.id, theirs.id]));
-  return rows.flatMap((r) => r.id ?? []);
+  return rows.flatMap(({ id, status }) => (id === null ? [] : { id, status }));
 }
 
 /** Nobody else's, in a database that is shared. */
@@ -1024,10 +1019,25 @@ describe("keeping up with everybody's", () => {
     expect(await senderOf(theirs)).toBe(`hello@${fine}`);
   });
 
-  it("changes nothing over records that are missing for now", async () => {
+  it("stops using one that lost its key while Resend still looks for it, and uses it again after", async () => {
+    const domain = await working(mine);
+    resend.says(domain, "temporary_failure", false);
+    expect(await refresh("all")).toMatchObject({ changed: 1 });
+    expect(await senderOf(mine)).toBeNull();
+    expect(await getSendingDomain(mine.id)).toMatchObject({
+      status: "pending",
+      workedBefore: true,
+      records: records(false),
+    });
+    resend.says(domain, "verified");
+    await refresh("pending");
+    expect(await senderOf(mine)).toBe(`hello@${domain}`);
+  });
+
+  it("changes nothing over a missing record that is not the key", async () => {
     const domain = await working(mine);
     const before = (await rowOf(mine))!;
-    resend.says(domain, "temporary_failure");
+    resend.says(domain, "temporary_failure", true);
     expect(await refresh("all")).toMatchObject({ changed: 0 });
     const after = (await rowOf(mine))!;
     expect(after).toEqual({ ...before, lastCheckedAt: after.lastCheckedAt });

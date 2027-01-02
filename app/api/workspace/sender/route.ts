@@ -67,13 +67,6 @@ export async function PUT(req: Request) {
     );
   }
 
-  // Each new domain is a call to Resend and takes one of the places our plan
-  // there allows.
-  const limit = await rateLimitDurable(`sender:${workspace.id}`, { max: 10, windowMs: 60 * 60_000 });
-  if (!limit.ok) {
-    return json({ error: "Too many changes at once. Try again in an hour." }, { status: 429 });
-  }
-
   let body: { address?: unknown } = {};
   try {
     const parsed: unknown = await req.json();
@@ -83,6 +76,13 @@ export async function PUT(req: Request) {
   }
   const address = parseSenderAddress(body.address, OWN_DOMAINS);
   if (!address.ok) return json({ error: address.error }, { status: 400 });
+
+  // Each new domain is a call to Resend and takes one of the places our plan
+  // there allows. A typing mistake is neither.
+  const limit = await rateLimitDurable(`sender:${workspace.id}`, { max: 10, windowMs: 60 * 60_000 });
+  if (!limit.ok) {
+    return json({ error: "Too many changes at once. Try again in an hour." }, { status: 429 });
+  }
 
   // A Postbox operator changing this as the client is recorded first, or
   // refused (lib/operator-actions.ts).

@@ -496,9 +496,9 @@ export async function refreshSendingDomains(
     const providerId = row.providerId!;
     const said = listed.get(providerId);
     const status = said === undefined ? "failed" : statusFromProvider(said);
-    // The list has no records in it, and half of them is enough for this word.
-    // The half that matters may be the one that has gone.
-    const unclear = said === "partially_verified" || notLookedAt(row);
+    // The list has no records in it, and with some of Resend's words one is
+    // missing. It may be the one that matters.
+    const unclear = said === "partially_verified" || status === null || notLookedAt(row);
     const stillShown = said === undefined && row.records.length > 0;
     const read = unclear || stillShown || (status !== null && status !== row.status);
     // The look that adding it asks for never began. Or Resend gave up, as it

@@ -412,9 +412,9 @@ export default function PrivacyPage() {
         Before that, a client can download the workspace&rsquo;s conversations,
         messages, contacts, notes, subscribers and newsletters from Settings,
         Website &amp; email (see &ldquo;On export&rdquo; below). We keep one
-        thing: if the workspace was set up to send email from its own domain, a
-        note of that domain and when it was set up, so that nobody else can use
-        Postbox to send as it.
+        thing: a note of any domain of its own the workspace asked to send email
+        from, and when, so that nobody else can use Postbox to send as it. We
+        drop the note after 90 days if the domain was never used.
       </p>
       <p>
         Beyond that, the honest position is that the software has no

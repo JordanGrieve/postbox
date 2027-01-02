@@ -122,11 +122,10 @@ export function addressIn(from: string): string {
  * partially_verified can send: we only ever ask for sending, and it then means
  * the records for one of Resend's two sending servers have been found.
  *
- * Two change nothing here. temporary_failure is a domain that worked and whose
- * records have gone missing, for the three days Resend goes on looking.
- * partially_failed is "verified, but one of the features is not", and so says
- * neither that it can send nor that it cannot. If Resend refuses a send from
- * either, sendFrom in lib/sender.ts deals with it.
+ * Two do not say by themselves. temporary_failure is a domain that worked and
+ * has lost a record, for the three days Resend goes on looking.
+ * partially_failed is "verified, but one of the features is not". domainStatus
+ * then goes by whether the signing key is there.
  */
 export function statusFromProvider(status: string): SendingDomainStatus | null {
   switch (status) {
@@ -152,14 +151,16 @@ export function signingKey(records: readonly DnsRecord[]): DnsRecord | undefined
  * The same, for a domain whose records we have as well. One is not working
  * until its signing key has been found, whatever Resend calls it. The key is
  * what shows the domain is theirs, and every other record is the same for all of
- * Resend's customers, so it may be there from some other service.
+ * Resend's customers, so it may be there from some other service. And it stops
+ * working when the key goes, as it does when a shop moves its DNS: without it
+ * their emails are taken for somebody else's, and go to spam.
  */
 export function domainStatus(domain: {
   status: string;
   records: readonly DnsRecord[];
 }): SendingDomainStatus | null {
   const status = statusFromProvider(domain.status);
-  return status === "verified" && !signingKey(domain.records)?.found ? "pending" : status;
+  return status === "failed" || signingKey(domain.records)?.found ? status : "pending";
 }
 
 /** How far Resend's clock may be behind ours. The two were a quarter of a second

@@ -111,7 +111,7 @@ describe("what Resend calls a domain", () => {
     ["not_started", "pending"],
     ["pending", "pending"],
     ["failed", "failed"],
-    // No news: what was there stays.
+    // Neither one nor the other, so the signing key decides.
     ["temporary_failure", null],
     ["partially_failed", null],
     ["a word it has not used yet", null],
@@ -135,7 +135,11 @@ it("is not working until its signing key has been found, whatever Resend calls i
     expect(domainStatus({ status, records: [spf] }), status).toBe("pending");
   }
   expect(domainStatus({ status: "failed", records: [key(true)] })).toBe("failed");
-  expect(domainStatus({ status: "temporary_failure", records: [key(false)] })).toBeNull();
+  // A record has gone from one that worked, and it matters which.
+  for (const status of ["temporary_failure", "partially_failed", "a word it has not used yet"]) {
+    expect(domainStatus({ status, records: [spf, key(false)] }), status).toBe("pending");
+    expect(domainStatus({ status, records: [{ ...spf, found: false }, key(true)] }), status).toBeNull();
+  }
 });
 
 describe("one in our Resend account that there is no row for", () => {

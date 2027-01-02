@@ -105,6 +105,7 @@ describe("choosing an address", () => {
       expect(await res.json()).toEqual({ error: expect.stringMatching(/email address/) });
     }
     expect(h.set).not.toHaveBeenCalled();
+    expect(h.limit, "a typing mistake used up one of the ten").not.toHaveBeenCalled();
   });
 
   it("is never one of Postbox's own, wherever that is set", async () => {
