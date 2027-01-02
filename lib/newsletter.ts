@@ -1569,19 +1569,25 @@ function productsHtml(
   const gutter = (side: "left" | "right") =>
     side === "left" ? "padding:0 10px 18px 0;" : "padding:0 0 18px 10px;";
 
+  // The cells centre the photo, for Outlook; a name and a price go the way
+  // the rest of the look does.
+  const words = palette.centred ? "" : "text-align:left;";
+
   const card = (p: CampaignProduct): string => {
     // The photo fills its card (Jordan, 2 Jan 2027: "always center or taking
     // up more space"). It was capped at 216 from 11 Sep 2026, when it had no
     // card, and sat to the left of one with a gap beside it. Outlook ignores
     // the style and lays out to the attribute, which is narrower than every
-    // look's card, so the div centres it there.
+    // look's card, so its cell centres it there. Not a div round the photo:
+    // Outlook is unsure of a link round a block, and the photo is most of what
+    // people press.
     //
     // alt="" because the name is printed right under it, inside the same
     // link (WCAG technique H2). With the name as alt as well, a screen
     // reader read every product twice, "Sourdough loaf, Sourdough loaf,
     // £4.20, link", and with images blocked the name showed twice too.
     const img = p.imageUrl
-      ? `<div style="text-align:center;"><img src="${escapeHtml(p.imageUrl)}" alt="" width="200" style="display:block;width:100%;height:auto;border:0;border-radius:10px;margin:0 0 8px;" /></div>`
+      ? `<img src="${escapeHtml(p.imageUrl)}" alt="" width="200" style="display:block;width:100%;height:auto;border:0;border-radius:10px;margin:0 0 8px;" />`
       : "";
     /*
       Always a line, even with no price — a non-breaking space rather than
@@ -1589,7 +1595,7 @@ function productsHtml(
       same two lines high, so the names in a pair sit on the same line as each
       other and the prices under them do too.
     */
-    const price = `<div style="font:400 13px/1.4 Arial,sans-serif;color:${palette.priceInk};margin:2px 0 0;">${
+    const price = `<div style="font:400 13px/1.4 Arial,sans-serif;color:${palette.priceInk};margin:2px 0 0;${words}">${
       p.price ? escapeHtml(p.price) : "&nbsp;"
     }</div>`;
     /*
@@ -1605,7 +1611,7 @@ function productsHtml(
     const nameInk = p.url
       ? `color:${accent};text-decoration:underline;`
       : `color:${palette.inkStrong};`;
-    const name = `<div style="font:700 14px/1.4 Arial,sans-serif;${nameInk}">${escapeHtml(p.name)}</div>`;
+    const name = `<div style="font:700 14px/1.4 Arial,sans-serif;${nameInk}${words}">${escapeHtml(p.name)}</div>`;
     /*
       ── WHY BOTTOM, NOT TOP ──
       Top-aligned, a product with no photo had its name at the top of the cell
@@ -1648,12 +1654,12 @@ function productsHtml(
   };
 
   const cell = (p: CampaignProduct, side: "left" | "right", className: string): string =>
-    `<td${className} width="50%" valign="bottom" style="${gutter(side)}">${card(p)}</td>`;
+    `<td${className} width="50%" valign="bottom" style="${gutter(side)}text-align:center;">${card(p)}</td>`;
 
   // Half the row less the 10px a paired card gives to its gutter, so the two
   // are one width. A table, because Outlook centres those and not a div.
   const alone = (p: CampaignProduct, className: string): string =>
-    `<td colspan="2" style="padding:0 0 18px;"><table role="presentation"${className} width="50%" align="center" cellpadding="0" cellspacing="0" style="margin:0 auto;"><tbody><tr><td style="padding:0 5px;">${card(p)}</td></tr></tbody></table></td>`;
+    `<td colspan="2" style="padding:0 0 18px;"><table role="presentation"${className} width="50%" align="center" cellpadding="0" cellspacing="0" style="margin:0 auto;"><tbody><tr><td style="padding:0 5px;text-align:center;">${card(p)}</td></tr></tbody></table></td>`;
 
   const rows: string[] = [];
   for (let i = 0; i < products.length; i += 2) {
@@ -1922,7 +1928,8 @@ function emailHead(m: MessageParts): string {
       @media only screen and (max-width: 480px) {
         .pb-col { display: block !important; width: 100% !important; max-width: 100% !important; }
         .pb-grid { table-layout: fixed !important; }
-        .pb-grid td { text-align: center !important; overflow-wrap: break-word !important; }
+        .pb-grid td { overflow-wrap: break-word !important; }
+        .pb-grid td, .pb-grid td div { text-align: center !important; }
         .pb-grid .pb-top { vertical-align: top !important; }
         .pb-one { width: 100% !important; }
         .pb-one td { padding: 0 !important; }

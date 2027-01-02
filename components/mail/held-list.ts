@@ -42,6 +42,12 @@ export type HeldListProps = {
   page: number;
   pageCount: number;
   total: number;
+  /**
+   * The setup strip above the cards on a phone. Null is "there isn't one";
+   * undefined is "this list can't say", which is the one beside a
+   * conversation.
+   */
+  intro?: React.ReactNode;
 };
 
 let held: HeldListProps | null = null;
@@ -53,7 +59,7 @@ const HOLD_AFTER_UNMOUNT_MS = 1000;
 
 /** Called from MessageList's effect; the return value is its cleanup. */
 export function holdList(props: HeldListProps): () => void {
-  held = props;
+  held = props.intro === undefined ? { ...props, intro: heldList()?.intro } : props;
   return keepHeldList();
 }
 
@@ -85,6 +91,26 @@ export function noteSearch(value: string) {
 /** The search to start with: "" unless a list is held. */
 export function heldSearch(now = Date.now()): string {
   return heldList(now) ? search : "";
+}
+
+/**
+ * Which control in the list had the focus as it was replaced, so its copy in
+ * the next one gets it back. Without it, somebody typing in the search box, or
+ * moving through the list with Tab, was dropped at the top of the page when
+ * the loaded list arrived.
+ */
+let focused: string | null = null;
+
+export function noteFocus(list: HTMLElement | null) {
+  const at = document.activeElement;
+  focused = at && list?.contains(at) ? at.getAttribute("data-held-focus") : null;
+}
+
+export function restoreFocus(list: HTMLElement | null) {
+  const name = focused;
+  focused = null;
+  if (!name || !heldList()) return;
+  list?.querySelector<HTMLElement>(`[data-held-focus="${name}"]`)?.focus({ preventScroll: true });
 }
 
 /** The list to hold, or null when nothing current is on screen. */
@@ -124,5 +150,6 @@ export function resetHeldList() {
   mounted = 0;
   unmountedAt = 0;
   search = "";
+  focused = null;
   tabMove = null;
 }

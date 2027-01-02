@@ -3,6 +3,7 @@
 import { useParams, useSearchParams } from "next/navigation";
 import MailListSkeleton from "@/components/skeletons/MailListSkeleton";
 import { parseId } from "@/lib/ids";
+import { useMediaQuery } from "@/lib/use-media-query";
 import MessageList from "./MessageList";
 import { heldList } from "./held-list";
 import { parseInboxView } from "./types";
@@ -27,6 +28,7 @@ export default function HeldMessageList({ hideOnMobile = false }: { hideOnMobile
   const params = useParams<{ id?: string }>();
   const search = useSearchParams();
   const held = heldList();
+  const phone = useMediaQuery("(max-width: 768px)");
 
   const view = parseInboxView(search.get("folder"));
   if (!held) return <MailListSkeleton view={view} hideOnMobile={hideOnMobile} />;
@@ -36,7 +38,10 @@ export default function HeldMessageList({ hideOnMobile = false }: { hideOnMobile
   // A page past the end is clamped by the server, so a held page that is
   // the last one still counts as the same page.
   const samePage = page === held.page || (page > held.pageCount && held.page === held.pageCount);
-  const pending = view !== held.view || !samePage;
+  // On a phone the setup strip goes above the cards. Until it is known
+  // whether there is one, cards would move under the thumb as it arrived.
+  const unsettled = phone && !hideOnMobile && held.intro === undefined;
+  const pending = view !== held.view || !samePage || unsettled;
 
   return (
     <MessageList

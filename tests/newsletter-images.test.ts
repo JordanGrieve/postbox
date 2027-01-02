@@ -340,12 +340,15 @@ describe("the products grid", () => {
   it("lets the photo fill its card, and centres it where Outlook cannot", () => {
     // Outlook ignores the style and lays out to the width ATTRIBUTE, so that
     // has to fit the narrowest card (Postcard's, 203) and sit in the middle.
-    const out = renderCampaign({ ...base, products: [sourdough] });
-    const photo = out.html.match(/<div style="text-align:center;"><img [^>]*sd\.jpg[^>]*>/)?.[0];
-    expect(photo, "the photo has lost the div that centres it").toBeDefined();
-    expect(photo).toContain('width="200"');
-    expect(photo).toContain("width:100%");
-    expect(photo).not.toContain("max-width");
+    const out = renderCampaign({ ...base, products: [sourdough, sourdough, sourdough] });
+    // Straight inside the link: Outlook is unsure of one round a block.
+    const photos = out.html.match(/<td[^>]*text-align:center;"><a [^>]*><img [^>]*sd\.jpg[^>]*>/g);
+    expect(photos, "a photo is not straight inside its link, in a cell that centres it").toHaveLength(3);
+    for (const photo of photos!) {
+      expect(photo).toContain('width="200"');
+      expect(photo).toContain("width:100%");
+      expect(photo).not.toContain("max-width");
+    }
   });
 
   it("gives a product with no price the same two lines as one with a price", () => {

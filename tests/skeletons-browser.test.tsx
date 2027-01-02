@@ -26,11 +26,12 @@ import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import type { Browser } from "puppeteer-core";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup, renderToString } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const nav = vi.hoisted(() => ({ pathname: "/", search: "" }));
 vi.mock("next/navigation", () => ({
+  useParams: () => ({}),
   usePathname: () => nav.pathname,
   useSearchParams: () => new URLSearchParams(nav.search),
 }));
@@ -121,6 +122,7 @@ const LIST: Block[] = [
   ".pbm-list xywh",
   ".pbm-list-title xyh",
   ".pbm-tabs xywh",
+  ".pbm-tab-count xy",
   ".pbm-search xywh",
   ".pbm-card xywh",
 ];
@@ -568,6 +570,15 @@ describe("the pairs", () => {
 
   it("each measures something", () => {
     for (const pair of PAIRS) expect(pair.blocks.length, pair.file).toBeGreaterThan(0);
+  });
+
+  it("each draws its own skeleton, not what stands in when that fails", () => {
+    // The inbox's read the URL with a hook this file had not mocked. Suspense
+    // caught it, and the wrong list was measured and passed (2 Jan 2027).
+    for (const pair of PAIRS) {
+      nav.pathname = pair.at ?? "/";
+      expect(renderToString(pair.skeleton), pair.file).not.toContain("<!--$!-->");
+    }
   });
 });
 

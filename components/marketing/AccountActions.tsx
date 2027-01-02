@@ -7,9 +7,9 @@ import { useSignedIn } from "@/lib/use-signed-in";
  * The public navigation's buttons, in the bar and in the phone menu: Sign in
  * and the trial, or the way back for somebody who already has an account.
  *
- * Help, pricing and contact are public pages, reached from the signed-in menu
- * too. Jordan, 2 Jan 2027: "the nav bar should change to say dashboard because
- * they are already logged in".
+ * The signed-in menu links to the help page, and its bar to the others.
+ * Jordan, 2 Jan 2027: "the nav bar should change to say dashboard because they
+ * are already logged in".
  *
  * The trial's words are passed in, as in MarketingMenu: lib/marketing-copy is
  * server-only.
@@ -25,7 +25,7 @@ export default function AccountActions({
 }) {
   if (useSignedIn()) {
     return (
-      <ButtonLink href="/inbox" onClick={onClick}>
+      <ButtonLink href="/inbox" reload onClick={onClick}>
         Dashboard
       </ButtonLink>
     );

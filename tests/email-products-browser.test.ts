@@ -155,7 +155,7 @@ describe("products in an email on a phone", () => {
     const { cards } = await layOut("journal", 481, [loaf, { ...buns, imageUrl: photo(600, 900) }]);
     expect(cards[0]!.photo!.top, "the photos are one shape, so this proves nothing").not.toBe(cards[1]!.photo!.top);
     expect(cards[1]!.nameTop).toBe(cards[0]!.nameTop);
-    expect(cards.map((c) => c.align)).toEqual(["start", "start"]);
+    expect(cards.map((c) => c.align)).toEqual(["left", "left"]);
     expect(cards.map((c) => c.box)).toEqual(["10px 1px rgb(255, 255, 255)", "10px 1px rgb(255, 255, 255)"]);
   });
 });

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
 import { signedInHint } from "../lib/use-signed-in";
@@ -8,9 +8,16 @@ import MarketingMenu from "../components/marketing/MarketingMenu";
 
 /**
  * The public pages' buttons for somebody already signed in (2 Jan 2027).
- * Help, pricing and contact are reached from the signed-in menu, and the bar
- * there went on offering "Sign in" and a free trial.
+ * The signed-in menu links to the help page, and the bar there, on pricing and
+ * on contact went on offering "Sign in" and a free trial.
  */
+
+// Says which links the router handles, rather than the browser.
+vi.mock("next/link", () => ({
+  default: ({ prefetch, ...rest }: React.ComponentProps<"a"> & { prefetch?: boolean }) => (
+    <a {...rest} data-router={String(prefetch)} />
+  ),
+}));
 
 const TRIAL = { trialHref: "/sign-up", trialLabel: "Start free trial" };
 const SIGNED_IN = "__client_uat=1767350000";
@@ -50,6 +57,17 @@ describe("the buttons", () => {
     setCookie(SIGNED_IN);
     const { container } = render(<AccountActions {...TRIAL} />);
     expect(buttons(container)).toEqual([["Dashboard", "/inbox"]]);
+  });
+
+  it("the way back is a real page load, where Clerk can renew a session", () => {
+    // The router's own request can't, and was answered with the sign-in page.
+    setCookie(SIGNED_IN);
+    const { container } = render(<AccountActions {...TRIAL} />);
+    expect(container.querySelector("a")!.hasAttribute("data-router")).toBe(false);
+    cleanup();
+    setCookie("__client_uat=0");
+    const signedOut = render(<AccountActions {...TRIAL} />).container;
+    expect(signedOut.querySelectorAll("a[data-router]")).toHaveLength(2);
   });
 
   it("are Sign in and the trial when signed out", () => {

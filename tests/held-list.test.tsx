@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { Suspense, use } from "react";
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
-import { render, cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, render, cleanup, fireEvent, screen } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import MessageList from "../components/mail/MessageList";
@@ -62,12 +63,25 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+/** The window's width, for what asks with matchMedia. */
+function atWidth(px: number) {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: px <= Number(/max-width: (\d+)px/.exec(query)![1]),
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+}
+
 beforeEach(() => {
+  atWidth(1280);
   resetHeldList();
   nav.params = {};
   nav.search = new URLSearchParams();
 });
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 const row = {
   id: 7,
@@ -142,11 +156,112 @@ describe("/inbox while it loads", () => {
     const { container } = render(<InboxLoading />);
     const head = container.querySelector(".pbm-list-head")!;
     expect(head.querySelector(".pbk-fill, .pbk-text")).toBeNull();
+    // Room for the counts, which nobody knows yet.
+    const counts = [...head.querySelectorAll<HTMLElement>(".pbm-tab-count")];
+    expect(counts.map((el) => el.style.visibility)).toEqual(["hidden", "hidden"]);
+    for (const count of counts) count.remove();
     expect([...head.querySelectorAll(".pbm-tab")].map((t) => [t.textContent, t.hasAttribute("data-on")])).toEqual([
       ["To reply", false],
       ["Done", true],
     ]);
     expect(head.querySelector(".pbm-search")!.textContent).toBe("Search messages…");
+  });
+});
+
+/*
+  The setup strip is some 330px tall at the top of a phone's list. Without it
+  the stand-in's cards moved down as the page arrived, and a tap meant for a
+  conversation landed on a setup step (found in review, 2 Jan 2027).
+*/
+describe("the setup strip on a phone, while /inbox loads", () => {
+  const strip = <p>Get set up</p>;
+  const back = () => render(<InboxLoading />).container.querySelector(".pbm-list-scroll")!;
+  const openOne = () => render(<MessageList {...list} view="inbox" selectedId={7} hideOnMobile />).unmount();
+
+  beforeEach(() => atWidth(375));
+
+  it("is there from the start, coming back to an inbox that had it", () => {
+    render(<MessageList {...list} view="inbox" intro={strip} />).unmount();
+    openOne();
+    const column = back();
+    expect(column.firstElementChild!.textContent).toBe("Get set up");
+    expect(screen.getByRole("link", { name: /Lesley/ })).toBeTruthy();
+  });
+
+  it("is not drawn for an inbox that had none, and the conversations are", () => {
+    render(<MessageList {...list} view="inbox" intro={null} />).unmount();
+    openOne();
+    expect(back().textContent).not.toContain("Get set up");
+    expect(screen.getByRole("link", { name: /Lesley/ })).toBeTruthy();
+  });
+
+  it("holds the cards back when a conversation was opened first, so there's nothing to mis-tap", () => {
+    openOne();
+    back();
+    expect(screen.queryByRole("link", { name: /Lesley/ })).toBeNull();
+    expect(screen.getByRole("searchbox", { name: "Search messages" })).toBeTruthy();
+  });
+
+  it("does not hold them back on a wide screen, which has no strip", () => {
+    atWidth(1280);
+    openOne();
+    back();
+    expect(screen.getByRole("link", { name: /Lesley/ })).toBeTruthy();
+  });
+});
+
+/*
+  The stand-in is replaced by the page when it arrives, and the focus in it
+  went to the top of the page, so somebody typing lost the rest of the word.
+*/
+describe("the focus, as the page replaces the stand-in", () => {
+  /** /inbox arriving: its loading.tsx, then its list. */
+  async function arrive(during: () => HTMLElement) {
+    render(<MessageList {...list} view="inbox" intro={null} />).unmount();
+    let land = () => {};
+    const waiting = new Promise<void>((done) => (land = done));
+    function Page() {
+      use(waiting);
+      return <MessageList {...list} view="inbox" intro={null} />;
+    }
+    await act(async () => {
+      render(
+        <Suspense fallback={<InboxLoading />}>
+          <Page />
+        </Suspense>,
+      );
+    });
+    const before = during();
+    before.focus();
+    await act(async () => land());
+    return before;
+  }
+
+  it.each([
+    ["the search box", () => screen.getByRole("searchbox", { name: "Search messages" })],
+    ["a tab", () => screen.getByRole("link", { name: /Done/ })],
+    ["a conversation", () => screen.getByRole("link", { name: /Lesley/ })],
+  ])("stays on %s", async (_, find) => {
+    const before = await arrive(find);
+    expect(before.isConnected, "the stand-in was not replaced").toBe(false);
+    expect(document.activeElement).toBe(find());
+  });
+
+  it("is left alone when it has gone somewhere else", async () => {
+    const elsewhere = document.body.appendChild(document.createElement("button"));
+    await arrive(() => elsewhere);
+    expect(document.activeElement).toBe(elsewhere);
+    elsewhere.remove();
+  });
+
+  it("is not given to a list opened later", () => {
+    const { unmount } = render(<MessageList {...list} view="inbox" />);
+    screen.getByRole("searchbox").focus();
+    unmount();
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 1500 });
+    render(<MessageList {...list} view="inbox" />);
+    vi.useRealTimers();
+    expect(document.activeElement).toBe(document.body);
   });
 });
 
