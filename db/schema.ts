@@ -196,6 +196,21 @@ export const workspaces = pgTable("workspaces", {
   sendingPausedAt: timestamp("sending_paused_at", { withTimezone: true }),
   sendingPausedReason: text("sending_paused_reason"),
 
+  /*
+   * ── THE SETUP QUESTIONS (2 Jan 2027) ──
+   *
+   * setupAskedAt is when they were answered, by anybody, or the owner skipped
+   * them. Null opens /getting-started/business from the owner's inbox
+   * (needsSetupQuestions in lib/setup-answers.ts). Migration 0044 filled it in
+   * for every workspace whose owner already had an account, so nobody at work
+   * was interrupted.
+   *
+   * siteBuilder opens the setup steps on their own website builder. Null is
+   * "never said", which those steps treat as "Other or not sure".
+   */
+  setupAskedAt: timestamp("setup_asked_at", { withTimezone: true }),
+  siteBuilder: text("site_builder").$type<SiteBuilder>(),
+
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -213,6 +228,15 @@ export const workspaces = pgTable("workspaces", {
  * ids here have to stay in step with PLANS, which is checked by a test.
  */
 export type PlanState = "trial" | "beta" | "starter" | "growth" | "business";
+
+/** What a client's website is built with. Each has its own steps in lib/form-platforms.ts. */
+export type SiteBuilder =
+  | "shopify"
+  | "wix"
+  | "squarespace"
+  | "wordpress"
+  | "webflow"
+  | "other";
 
 export const tickets = pgTable(
   "tickets",

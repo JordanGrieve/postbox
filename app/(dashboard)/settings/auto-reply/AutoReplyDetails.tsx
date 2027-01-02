@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { AutoReplySchedule, BusinessHours } from "@/db/schema";
 import {
   DEFAULT_OUT_OF_HOURS_BODY,
@@ -11,7 +11,6 @@ import {
   type AutoReplyConfig,
 } from "@/lib/auto-reply";
 import {
-  DAY_SHORT,
   DEFAULT_BUSINESS_HOURS,
   describeOpeningHours,
   evaluateSchedule,
@@ -21,6 +20,7 @@ import {
 // Not "@/lib/tickets": that reaches lib/config, which is server-only.
 import { previewText } from "@/lib/ticket-format";
 import { EditorActions, SettingRow, escapeCloses, useFieldError, useSave, type Done } from "../SettingRow";
+import HoursFields, { type HoursValue } from "./HoursFields";
 import { Button } from "@/components/Button";
 import LiveRegion from "@/components/LiveRegion";
 
@@ -60,25 +60,6 @@ const SEND_TO: { value: AutoReplySchedule; label: string; hint: string }[] = [
     hint: "During opening hours nothing is sent — you’re there to answer.",
   },
 ];
-
-/** Fallback when the browser cannot list time zones. */
-const FALLBACK_ZONES = [
-  "UTC", "Europe/London", "Europe/Dublin", "Europe/Paris", "Europe/Berlin",
-  "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles",
-  "Asia/Kolkata", "Asia/Singapore", "Australia/Sydney", "Pacific/Auckland",
-];
-
-function timeZones(): string[] {
-  try {
-    const list = (
-      Intl as unknown as { supportedValuesOf?: (k: string) => string[] }
-    ).supportedValuesOf?.("timeZone");
-    if (list?.length) return list;
-  } catch {
-    // Older engine.
-  }
-  return FALLBACK_ZONES;
-}
 
 /** "{first_name}" → "{First name}": how the design writes tokens for reading. */
 function readable(template: string): string {
@@ -404,91 +385,27 @@ function HoursEditor({
   onSaved: OnSaved;
   done: Done;
 }) {
-  const [days, setDays] = useState<number[]>(hours.days);
-  const [start, setStart] = useState(hours.start);
-  const [end, setEnd] = useState(hours.end);
-  const [zone, setZone] = useState(timezone);
-  const zones = useMemo(() => timeZones(), []);
+  const [value, setValue] = useState<HoursValue>({ hours, timezone });
   const { save, saving, error } = useAutoReplySave(onSaved);
   // The route's refusals here are about the hours (closing before opening),
   // so the two times carry the error and the first takes focus.
   const { errorId, fieldProps } = useFieldError(error);
 
-  // Monday first, as people read a week.
-  const order = [1, 2, 3, 4, 5, 6, 0];
-
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    const ok = await save({
-      businessHours: { days: [...days].sort((a, b) => a - b), start, end },
-      timezone: zone,
-    });
-    if (ok) done(true);
+    if (await save({ businessHours: value.hours, timezone: value.timezone })) done(true);
   }
 
   return (
     <form className="stg-biz-editor" onSubmit={submit}>
-      <div className="stg-biz-days" role="group" aria-labelledby={labelId}>
-        {order.map((d, i) => {
-          const on = days.includes(d);
-          return (
-            <button
-              key={d}
-              type="button"
-              className="stg-biz-day"
-              aria-pressed={on}
-              autoFocus={i === 0}
-              onKeyDown={escapeCloses(done)}
-              onClick={() =>
-                setDays((cur) => (cur.includes(d) ? cur.filter((x) => x !== d) : [...cur, d]))
-              }
-            >
-              {DAY_SHORT[d]}
-            </button>
-          );
-        })}
-      </div>
-      <div className="stg-biz-times">
-        <label className="stg-field">
-          <span className="stg-field-label">Opens</span>
-          <input
-            type="time"
-            name="opens"
-            className="stg-input"
-            value={start}
-            {...fieldProps}
-            onChange={(e) => setStart(e.target.value)}
-            onKeyDown={escapeCloses(done)}
-          />
-        </label>
-        <label className="stg-field">
-          <span className="stg-field-label">Closes</span>
-          <input
-            type="time"
-            name="closes"
-            className="stg-input"
-            value={end}
-            {...fieldProps}
-            onChange={(e) => setEnd(e.target.value)}
-            onKeyDown={escapeCloses(done)}
-          />
-        </label>
-      </div>
-      <label className="stg-field">
-        <span className="stg-field-label">Time zone</span>
-        <select
-          className="stg-input"
-          value={zone}
-          onChange={(e) => setZone(e.target.value)}
-          onKeyDown={escapeCloses(done)}
-        >
-          {zones.map((z) => (
-            <option key={z} value={z}>
-              {z}
-            </option>
-          ))}
-        </select>
-      </label>
+      <HoursFields
+        labelId={labelId}
+        value={value}
+        onChange={setValue}
+        fieldProps={fieldProps}
+        autoFocus
+        onKeyDown={escapeCloses(done)}
+      />
       <EditorActions saving={saving} onCancel={() => done(false)} error={error} errorId={errorId} />
     </form>
   );

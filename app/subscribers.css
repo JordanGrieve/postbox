@@ -722,11 +722,6 @@ p.psb-imp-step {
   padding: 0;
 }
 
-.psb-imp-select,
-.psb-imp-file {
-  min-height: var(--tap-min, 44px);
-}
-
 /* Both classes named, so these win over .stg-input's padding and
    .stg-error's margin (settings.css) whichever sheet loaded last. That
    depends on the way in: the People tab of /newsletters loads this sheet

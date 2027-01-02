@@ -8,12 +8,8 @@ import {
 } from "@/lib/auto-reply";
 import { getAutoReplyConfig, saveAutoReplyConfig } from "@/lib/auto-reply-send";
 import { recordOperatorAction } from "@/lib/operator-actions";
-import { isValidBusinessHours, isValidTimeZone } from "@/lib/business-hours";
-import type {
-  AutoReplyDelay,
-  AutoReplySchedule,
-  BusinessHours,
-} from "@/db/schema";
+import { BUSINESS_HOURS_RULE, isValidTimeZone, parseBusinessHours } from "@/lib/business-hours";
+import type { AutoReplyDelay, AutoReplySchedule } from "@/db/schema";
 
 /**
  * GET  /api/auto-reply   (authed) → the caller's workspace config
@@ -153,15 +149,7 @@ export async function PATCH(req: Request) {
       next.businessHours = null;
     } else {
       const parsed = parseBusinessHours(raw);
-      if (!parsed || !isValidBusinessHours(parsed)) {
-        return json(
-          {
-            error:
-              "Business hours need at least one day and a start time different from the end time (HH:MM).",
-          },
-          { status: 400 },
-        );
-      }
+      if (!parsed) return json({ error: BUSINESS_HOURS_RULE }, { status: 400 });
       next.businessHours = parsed;
     }
   }
@@ -195,18 +183,4 @@ export async function PATCH(req: Request) {
 
   const saved = await saveAutoReplyConfig(workspace.id, next);
   return json({ ok: true, config: saved });
-}
-
-function parseBusinessHours(raw: unknown): BusinessHours | null {
-  if (!raw || typeof raw !== "object") return null;
-  const o = raw as Record<string, unknown>;
-  if (!Array.isArray(o.days)) return null;
-  const days = [...new Set(o.days.map((d) => Number(d)))].sort((a, b) => a - b);
-  if (days.some((d) => !Number.isInteger(d) || d < 0 || d > 6)) return null;
-  if (days.length === 0) return null;
-  return {
-    days,
-    start: String(o.start ?? ""),
-    end: String(o.end ?? ""),
-  };
 }

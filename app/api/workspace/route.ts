@@ -6,6 +6,7 @@ import { recordOperatorAction } from "@/lib/operator-actions";
 import { THEMES } from "@/lib/theme";
 import { normalizeSignOff } from "@/lib/newsletter";
 import { parseHex, toHex } from "@/lib/email-colour";
+import { cleanPostalAddress, cleanWorkspaceName } from "@/lib/workspace-fields";
 
 /**
  * PATCH /api/workspace  (authed)
@@ -39,8 +40,9 @@ export async function PATCH(req: Request) {
     brandSignOff?: string | null;
   } = {};
 
-  if (typeof body.name === "string" && body.name.trim()) {
-    patch.name = body.name.trim().slice(0, 80);
+  if (typeof body.name === "string") {
+    const name = cleanWorkspaceName(body.name);
+    if (name) patch.name = name;
   }
 
   // The CAN-SPAM identity. Both accept "" as an explicit CLEAR, which is why
@@ -54,8 +56,7 @@ export async function PATCH(req: Request) {
     patch.legalName = trimmed || null;
   }
   if (typeof body.postalAddress === "string") {
-    const trimmed = body.postalAddress.trim().slice(0, 500);
-    patch.postalAddress = trimmed || null;
+    patch.postalAddress = cleanPostalAddress(body.postalAddress);
   }
   /*
     Newsletter branding. Same "" means clear rule as the identity above, and

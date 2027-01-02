@@ -56,6 +56,8 @@ const account = (over: Partial<WorkspaceSummary>): WorkspaceSummary =>
     trialStartedAt: ago(5),
     sendingPausedAt: null,
     sendingPausedReason: null,
+    setupAskedAt: null,
+    siteBuilder: null,
     createdAt: ago(5),
     openCount: 0,
     totalCount: 0,

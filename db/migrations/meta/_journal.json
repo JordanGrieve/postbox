@@ -309,6 +309,13 @@
       "when": 1798846462706,
       "tag": "0043_sending_domain_owners",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1798904706248,
+      "tag": "0044_setup_questions",
+      "breakpoints": true
     }
   ]
 }

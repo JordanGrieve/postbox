@@ -51,6 +51,7 @@ export async function updateWorkspace(
       | "postalAddress"
       | "brandAccentHex"
       | "brandSignOff"
+      | "setupAskedAt"
     >
   >,
 ) {

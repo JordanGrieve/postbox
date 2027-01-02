@@ -362,7 +362,7 @@ export default function ImportFlow({
                   </label>
                   <select
                     id={selectId}
-                    className="stg-input psb-imp-select"
+                    className="stg-input"
                     value={value === undefined ? "" : String(value)}
                     onChange={(e) => changeColumn(f.id, e.target.value)}
                   >
@@ -394,7 +394,7 @@ export default function ImportFlow({
               </label>
               <select
                 id={ids.source}
-                className="stg-input psb-imp-select"
+                className="stg-input"
                 value={source}
                 aria-invalid={errors.source ? true : undefined}
                 aria-describedby={describe(errors.source && ids.sourceError)}

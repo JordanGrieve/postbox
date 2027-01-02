@@ -106,6 +106,8 @@ const base = {
   requireSignupConfirmation: false,
   sendingPausedAt: null,
   sendingPausedReason: null,
+  setupAskedAt: null,
+  siteBuilder: null,
   createdAt: new Date(NOW.getTime() - 25 * DAY),
 } satisfies Workspace;
 

@@ -78,6 +78,7 @@ const PATHS: [file: string, kind: string, write: string][] = [
   ["app/api/auto-reply/route.ts", "operator_settings_changed", "saveAutoReplyConfig(workspace.id"],
   ["app/api/welcome/route.ts", "operator_settings_changed", "upsertWelcomeEmail(workspace.id"],
   ["app/(dashboard)/settings/team/actions.ts", "operator_settings_changed", "await addInviteWithinSeats("],
+  ["app/(dashboard)/getting-started/business/actions.ts", "operator_settings_changed", "await saveSetupAnswers(workspace.id"],
   ["app/api/subscribers/import/route.ts", "operator_subscribers_imported", "await runImport("],
   ["app/api/subscribers/export/route.ts", "operator_subscribers_exported", "await subscriberExportCsv("],
 ];

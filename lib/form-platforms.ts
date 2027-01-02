@@ -1,3 +1,5 @@
+import type { SiteBuilder } from "@/db/schema";
+
 /**
  * Connecting a website builder's contact form, one builder at a time.
  *
@@ -43,16 +45,8 @@
  * connected looks exactly like a quiet week.
  */
 
-export type FormPlatformId =
-  | "shopify"
-  | "wix"
-  | "squarespace"
-  | "wordpress"
-  | "webflow"
-  | "other";
-
 export type FormPlatform = {
-  id: FormPlatformId;
+  id: SiteBuilder;
   /** The words on the toggle. */
   label: string;
   /** What to do, in order. Short, one action each. */

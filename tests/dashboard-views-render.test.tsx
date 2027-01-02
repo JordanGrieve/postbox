@@ -66,6 +66,9 @@ const WORKSPACE = {
   brandSignOff: null,
   brandLogo: null,
   inboundEmail: "open-door-bakery-k3f9@inbound.postbox.help",
+  // An owner who has not been asked the setup questions.
+  setupAskedAt: null as Date | null,
+  siteBuilder: null,
 };
 
 vi.mock("@/lib/viewer", () => ({
@@ -196,6 +199,8 @@ import YourBusinessPage from "../app/(dashboard)/settings/page";
 import WebsitePage from "../app/(dashboard)/settings/website/page";
 import AutoReplyPage from "../app/(dashboard)/settings/auto-reply/page";
 import GettingStartedPage from "../app/(dashboard)/getting-started/page";
+import SetupQuestionsPage from "../app/(dashboard)/getting-started/business/page";
+import { DEFAULT_CONFIG, type AutoReplyConfig } from "../lib/auto-reply";
 import { onboardingSteps, type OnboardingFacts, type OnboardingProgress } from "../lib/onboarding";
 import TrialBanner from "../components/TrialBanner";
 import ImpersonationBanner from "../app/(admin)/ImpersonationBanner";
@@ -1015,6 +1020,55 @@ describe("the signed-in screens that had no harness", () => {
     expect(html).toContain(WORKSPACE.inboundEmail);
     expect(html).toContain('aria-label="Copy your Postbox address"');
     expect(html).not.toMatch(/snippet/i);
+    expect(html).toContain('href="/getting-started/business"');
+  });
+
+  it("/getting-started/business — the setup questions, never answered", async () => {
+    h.getAutoReplyConfig.mockResolvedValue(null);
+    // As it is once its script has run: until then the form is inert, and the
+    // probes would find nothing to press.
+    const html = record("setup-questions", renderToStaticMarkup(await SetupQuestionsPage()).replace(' inert=""', ""));
+    expect(html.match(/<h1[\s>]/g)?.length ?? 0).toBe(1);
+    expect(html.match(/<h2[\s>]/g)).toHaveLength(5);
+    expect(html).toContain('value="Open Door Bakery"');
+    expect(html).toContain("— Open Door Bakery");
+    expect(html).toContain("While you’re closed, it says");
+    expect(html).toContain("Skip for now");
+  });
+
+  /*
+    Somebody who came back to change one thing must not turn the automatic
+    reply on by saving, nor be told it sends something it does not.
+  */
+  it("/getting-started/business — come back to, with the automatic reply as Settings has it", async () => {
+    const choices = async (stored: Partial<AutoReplyConfig> | null) => {
+      h.getAutoReplyConfig.mockResolvedValue(stored && ({ ...DEFAULT_CONFIG, ...stored } satisfies AutoReplyConfig));
+      const html = renderToStaticMarkup(await SetupQuestionsPage());
+      const [yes, no] = html.match(/<input type="radio"[^>]*>/g)!;
+      expect(yes!.includes("checked")).not.toBe(no!.includes("checked"));
+      return { on: yes!.includes("checked"), html };
+    };
+    WORKSPACE.setupAskedAt = at(0);
+    try {
+      const never = await choices(null);
+      expect(never.on).toBe(false);
+      expect(never.html).not.toContain("Skip for now");
+      expect((await choices({ enabled: false })).on).toBe(false);
+      expect((await choices({ enabled: true })).on).toBe(true);
+
+      // Held until they open: nothing goes out while they are closed.
+      const open = await choices({ enabled: true, scheduleMode: "business_hours" });
+      expect(open.html).toContain("your message has reached us");
+      expect(open.html).not.toContain("While you’re closed");
+
+      // Only while they are closed: the closed message is the one that goes.
+      const closed = await choices({ enabled: true, scheduleMode: "out_of_hours" });
+      expect(closed.html).toContain("outside our normal hours");
+      expect(closed.html).not.toContain("your message has reached us");
+      expect(closed.html).not.toContain("While you’re closed");
+    } finally {
+      WORKSPACE.setupAskedAt = null;
+    }
   });
 
   it("writes the browser harness when asked", () => {

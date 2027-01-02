@@ -35,6 +35,7 @@ export default async function InstallPage() {
       hostedSignupUrl={hostedSignupUrl(appUrl, workspace.apiKey)}
       honeypotFields={HONEYPOT_FIELDS}
       requireSignupConfirmation={workspace.requireSignupConfirmation}
+      siteBuilder={workspace.siteBuilder}
     />
   );
 }

@@ -114,6 +114,7 @@ function show(requireSignupConfirmation = false) {
       hostedSignupUrl="https://postbox.help/s/cli_testkey"
       honeypotFields={["website", "company"]}
       requireSignupConfirmation={requireSignupConfirmation}
+      siteBuilder={null}
     />,
   );
 }

@@ -39,6 +39,7 @@ vi.mock("next/navigation", () => ({
 import AdminLoading from "../app/(admin)/loading";
 import DashboardLoading from "../app/(dashboard)/loading";
 import GettingStartedLoading from "../app/(dashboard)/getting-started/loading";
+import SetupQuestionsLoading from "../app/(dashboard)/getting-started/business/loading";
 import InboxLoading from "../app/(dashboard)/inbox/loading";
 import NewslettersLoading from "../app/(dashboard)/newsletters/loading";
 import ImportLoading from "../app/(dashboard)/newsletters/import/loading";
@@ -156,6 +157,30 @@ const PAIRS: Pair[] = [
     page: "dash/getting-started",
     inside: "app",
     blocks: [".pbo-card xyw", ".pbo-title xyh", ".pbo-bar xywh", ".pbo-step xyw", ".pbo-do xwh"],
+  },
+  {
+    file: `${DASH}/getting-started/business`,
+    skeleton: <SetupQuestionsLoading />,
+    page: "dash/setup-questions",
+    inside: "app",
+    blocks: [
+      ".stg-head xywh",
+      ".stg-title xyh",
+      ".stg-sub xyh",
+      ".stg-ask-form xyw",
+      // One question after another: a block off in any of them moves the next.
+      ...[1, 2, 3, 4].map((n): Block => `.stg-ask:nth-child(${n}) .stg-ask-title xyh`),
+      ".stg-ask:nth-child(1) xywh",
+      ".stg-ask:nth-child(2) xywh",
+      ".stg-ask:nth-child(2) .stg-field-hint xyh",
+      ".stg-biz-days xywh",
+      ".stg-biz-day xywh",
+      ".stg-biz-times xywh",
+      ".stg-ask:nth-child(3) xywh",
+      ".stg-biz-choices xywh",
+      ".stg-biz-choice xywh",
+      ".st-email xyw",
+    ],
   },
   {
     file: `${DASH}/search`,

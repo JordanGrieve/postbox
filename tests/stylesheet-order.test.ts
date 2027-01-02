@@ -273,12 +273,10 @@ describe("no element's look depends on which stylesheet loaded last", () => {
     // And the rules with a pseudo or an attribute after the class.
     expect(props("nw-chip", "app/newsletter.css", "::after")).toEqual(expect.arrayContaining(["top", "bottom"]));
     expect(props("nw-chip", "app/newsletter.css", ":hover:not(:disabled)")).toEqual(["border-top-color", "border-right-color", "border-bottom-color", "border-left-color"]);
-    // Pairs the fixes left in view: each still meets on one element, with
-    // one-class rules on both sides that now set different properties. The
-    // tied properties moved to rules naming both classes, which this scan
-    // does not count.
+    // Pairs there are to find: each meets on one element, with one-class
+    // rules on both sides that set different properties.
     expect(pairs.map((p) => `${p.a} ${p.b}`)).toEqual(
-      expect.arrayContaining(["stg-input psb-imp-file", "home-h2 prc-title", "home-h2 gd-title"]),
+      expect.arrayContaining(["stg-identity-warn psb-imp-step","home-h2 prc-title", "home-h2 gd-title"]),
     );
   });
 

@@ -108,6 +108,9 @@ how the send path and the sweep path drift apart.
 | Steps to connect a Wix / Squarespace / Shopify / WordPress / Webflow form | `FORM_PLATFORMS` in `lib/form-platforms.ts` (the setup page renders it) | copy typed into `InstallView.tsx` |
 | Send a "once per X" notice durably | a claimed row in `usage_counters` (unique on workspace, metric, period), as `claimTrialReminder` in `lib/trial-reminder-store.ts` does with the trial's end date as the period | a `rate_limits` key: the daily job prunes them after 24 hours |
 | The setup checklist outside the inbox pane | `/getting-started` (always shown, `OnboardingRestore` undoes "Don't show this again"); `OnboardingNext` is the phone's swipeable strip of the steps left, at the top of the list; `StepAddress` for the Postbox address with a copy button | a second checklist component |
+| Ask a new owner about their business | The setup questions at `/getting-started/business` (2 Jan 2027): `parseSetupAnswers` and `needsSetupQuestions` in `lib/setup-answers.ts` (pure), `saveSetupAnswers` / `skipSetupQuestions` in `lib/setup-store.ts`. `/inbox` opens them until they are answered or skipped. A new question is a field on `SetupAnswers` | a second first-run screen, or reading `setup_asked_at` in a page |
+| Opening hours: check what was sent, or draw the boxes | `parseBusinessHours` and `BUSINESS_HOURS_RULE` in `lib/business-hours.ts`; `HoursFields` in `app/(dashboard)/settings/auto-reply/HoursFields.tsx` (Auto-reply and the setup questions both draw it) | checking days and times in a route, or another row of day buttons |
+| Tidy a typed business name or postal address | `cleanWorkspaceName` / `cleanPostalAddress` and their limits in `lib/workspace-fields.ts` | `.trim().slice(0, 80)` beside the write, or a second 500 |
 
 ## If a near-match exists
 

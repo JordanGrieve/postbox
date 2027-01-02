@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import InstallView from "../components/InstallView";
 import { FORM_PLATFORMS } from "../lib/form-platforms";
+import type { SiteBuilder } from "../db/schema";
 
 /**
  * Connecting a website builder's form (28 Nov 2026).
@@ -15,7 +16,7 @@ import { FORM_PLATFORMS } from "../lib/form-platforms";
 
 afterEach(cleanup);
 
-function show() {
+function show(siteBuilder: SiteBuilder | null = null) {
   render(
     <InstallView
       apiKey="cli_testkey"
@@ -27,6 +28,7 @@ function show() {
       hostedSignupUrl="https://postbox.help/s/cli_testkey"
       honeypotFields={["website", "company"]}
       requireSignupConfirmation={false}
+      siteBuilder={siteBuilder}
     />,
   );
 }
@@ -80,6 +82,12 @@ describe("the setup page", () => {
       screen.getByRole("button", { name: /^Other or not sure/ }).getAttribute("aria-pressed"),
     ).toBe("true");
     expect(screen.getByRole("button", { name: /^AI prompt \(recommended\) — for your contact form/ })).toBeTruthy();
+  });
+
+  it("opens on the builder named in the setup questions", () => {
+    show("wix");
+    expect(screen.getByRole("button", { name: /^Wix — / }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText(/Dynamic reply-to email/)).toBeTruthy();
   });
 
   it("shows a builder's own steps when it is chosen", () => {
