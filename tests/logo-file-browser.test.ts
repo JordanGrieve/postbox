@@ -12,7 +12,11 @@ import { launchChrome, serveHarness, type Served } from "./browser/harness";
 import { pngOf } from "./png";
 
 const SVG = "image/svg+xml";
+/** Reads on white and on black, so a logo in it stays see-through. */
 const GOLD = [184, 155, 106, 255];
+/** Reads on white only. */
+const BROWN = [43, 26, 12, 255];
+const CLEAR = [0, 0, 0, 0];
 const WHITE = [255, 255, 255, 255];
 const BLACK = [11, 11, 11, 255];
 const UNREADABLE = "That file couldn’t be read as a picture. Try a PNG or a JPG.";
@@ -66,12 +70,18 @@ describe("a logo file, made ready for an email", () => {
   it.each([
     ["light", WHITE],
     ["dark", BLACK],
-  ] as const)("paints the %s background in, with an edge of it all round", async (ground, paper) => {
-    const filled = await read("image/png", pngOf(90, 30, { rgba: GOLD }), ground);
+  ] as const)("paints the %s background behind one that could be lost, edge and all", async (ground, paper) => {
+    const filled = await read("image/png", pngOf(90, 30, { rgba: BROWN }), ground);
     expect(filled.corners).toEqual([paper, paper]);
-    expect(filled.middle).toEqual(GOLD);
-    const clear = await read("image/png", pngOf(90, 30, { rgba: [0, 0, 0, 0] }), ground);
+    expect(filled.middle).toEqual(BROWN);
+    const clear = await read("image/png", pngOf(90, 30, { rgba: CLEAR }), ground);
     expect(clear.middle, "it can still be seen through").toEqual(paper);
+  });
+
+  it.each(["light", "dark"] as const)("leaves a gold one see-through, for %s backgrounds", async (ground) => {
+    const logo = await read(SVG, svg('viewBox="0 0 40 20"'), ground);
+    expect(logo.corners).toEqual([CLEAR, CLEAR]);
+    expect(logo.middle).toEqual(GOLD);
   });
 
   it.each([
@@ -95,7 +105,7 @@ describe("a logo file, made ready for an email", () => {
     const half = `<rect x="${20 * unit}" width="${20 * unit}" height="${20 * unit}" fill="rgb(184,155,106)"/>`;
     const logo = await read(SVG, `<svg xmlns="http://www.w3.org/2000/svg" ${attributes}>${half}</svg>`);
     expect([logo.width, logo.height]).toEqual([480, LOGO_PIXELS.height]);
-    expect(logo.quarters).toEqual([WHITE, GOLD]);
+    expect(logo.quarters).toEqual([CLEAR, GOLD]);
   });
 
   it("reads an SVG from Illustrator, with its editing data still in it", async () => {
