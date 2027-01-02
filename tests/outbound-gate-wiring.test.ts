@@ -163,7 +163,10 @@ describe("the welcome email", () => {
   it("starts with the workspace's logo, when it has one", async () => {
     const key = "0123456789abcdef0123456789abcdef";
     h.selectResults.push([], [
-      { ...mailableWorkspace, brandLogo: { light: { key, width: 648, height: 198 } } },
+      {
+        ...mailableWorkspace,
+        brandLogo: { light: { key, width: 648, height: 198 } },
+      } satisfies Partial<Workspace>,
     ]);
     h.checkOutbound.mockResolvedValue(allowed);
     await sendWelcomeEmail(subscriber);
@@ -171,7 +174,9 @@ describe("the welcome email", () => {
   });
 
   it("comes from the workspace's own address, with ours behind it, when it has one", async () => {
-    h.selectResults.push([], [{ ...mailableWorkspace, senderEmail: "hello@bakery.example" }]);
+    h.selectResults.push([], [
+      { ...mailableWorkspace, senderEmail: "hello@bakery.example" } satisfies Partial<Workspace>,
+    ]);
     h.checkOutbound.mockResolvedValue(allowed);
     await sendWelcomeEmail(subscriber);
     expect(h.sendReplyEmail.mock.calls[0][0]).toMatchObject({

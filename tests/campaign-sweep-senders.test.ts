@@ -3,6 +3,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
 import type { Campaign } from "@/db/schema";
 import type { DueCampaign } from "@/lib/campaign-send";
+import type { OutboundVerdict } from "@/lib/outbound-gate-store";
 
 /**
  * One shop's broken domain must not stop another shop's newsletter.
@@ -49,7 +50,7 @@ vi.mock("resend", () => ({
 }));
 vi.mock("@/lib/sending-domain-store", () => ({ retireSender: h.retireSender }));
 vi.mock("@/lib/outbound-gate-store", () => ({
-  checkOutbound: async () => ({ ok: true, monthlyRemaining: 400 }),
+  checkOutbound: async () => ({ ok: true, monthlyRemaining: 400 }) satisfies OutboundVerdict,
 }));
 vi.mock("@/lib/usage-store", () => ({ recordUsage: vi.fn() }));
 vi.mock("@/lib/email-quota-store", () => ({ recordTransactionalSend: vi.fn() }));

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import type { Workspace } from "@/db/schema";
 
 /*
   Sending a reply moves the conversation to Done (19 Nov 2026, Jordan's
@@ -12,7 +13,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 */
 
 const h = vi.hoisted(() => ({
-  sendReplyEmail: vi.fn(),
+  sendReplyEmail: vi.fn<typeof import("@/lib/email").sendReplyEmail>(),
   addMessage: vi.fn(async (m: unknown) => m),
   checkOutbound: vi.fn(),
   ticket: { id: 5, status: "open", subject: "Hello", customerEmail: "c@example.com", replyToken: "t" },
@@ -26,7 +27,7 @@ vi.mock("@/lib/viewer", () => ({
     id: 3,
     name: "Open Door Bakery",
     senderEmail: "hello@bakery.example",
-  }),
+  } satisfies Partial<Workspace>),
   // A client replying, not an operator: lib/operator-actions records nothing.
   currentImpersonation: async () => null,
 }));

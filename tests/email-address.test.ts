@@ -25,6 +25,17 @@ describe("looksLikeEmail", () => {
       expect(looksLikeEmail(bad), bad).toBe(false);
     }
   });
+
+  it("rejects one longer than any address can be, without reading it", () => {
+    const long = (length: number) => `${"a".repeat(length - "@example.com".length)}@example.com`;
+    expect(looksLikeEmail(long(254))).toBe(true);
+    expect(looksLikeEmail(long(255))).toBe(false);
+    // Read by the pattern, this takes seconds.
+    const slow = `a@${"a.".repeat(50_000)}@`;
+    const began = performance.now();
+    expect(looksLikeEmail(slow)).toBe(false);
+    expect(performance.now() - began).toBeLessThan(50);
+  });
 });
 
 describe("one copy of the pattern", () => {

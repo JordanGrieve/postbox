@@ -198,6 +198,22 @@ describe("waiting for the records", () => {
     expect(button("Use your own address")).toBeTruthy();
   });
 
+  it("stays removed when a check begun before that is answered after it", async () => {
+    show(sendingDomain());
+    let found: (res: Response) => void = () => {};
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => (found = resolve)));
+    await press(button("Check now"));
+    await press(button("Remove hello@shop.example.com"));
+    fetchMock.mockResolvedValueOnce(Response.json({ ok: true }));
+    await press(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }));
+    expect(calls()).toEqual(["POST /api/workspace/sender/check", "DELETE /api/workspace/sender"]);
+
+    await act(async () => found(answer(sendingDomain({ status: "verified", records: foundFirst(4) }))));
+    expect(screen.getByText(OURS)).toBeTruthy();
+    expect(screen.queryByText(THEIRS)).toBeNull();
+    expect(screen.getByText(/^Removed\./)).toBeTruthy();
+  });
+
   it("does not go on saying Saved of one that has been removed", async () => {
     show(null);
     await press(button("Use your own address"));
