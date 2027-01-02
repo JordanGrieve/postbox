@@ -71,8 +71,8 @@ const scrolled = (page: Page) =>
     menu: Math.round(document.querySelector(".pb-sidebar")!.scrollTop),
   }));
 
-/** A finger drawn up the screen at `x`. Returns how many of its moves the page cancelled. */
-async function swipeUp(page: Page, x: number, from: number): Promise<{ moves: number; cancelled: number }> {
+/** Runs a gesture. Returns how many of its moves the page heard, and how many it cancelled. */
+async function countMoves(page: Page, gesture: () => Promise<void>): Promise<{ moves: number; cancelled: number }> {
   await page.evaluate(() => {
     const seen = { moves: 0, cancelled: 0 };
     Object.assign(window, { seen });
@@ -81,12 +81,18 @@ async function swipeUp(page: Page, x: number, from: number): Promise<{ moves: nu
       if (e.defaultPrevented) seen.cancelled++;
     });
   });
-  await page.touchscreen.touchStart(x, from);
-  for (let up = 40; up <= 240; up += 40) await page.touchscreen.touchMove(x, from - up);
-  await page.touchscreen.touchEnd();
+  await gesture();
   await settled(page);
   return page.evaluate(() => (window as unknown as { seen: { moves: number; cancelled: number } }).seen);
 }
+
+/** A finger drawn up the screen at `x`. */
+const swipeUp = (page: Page, x: number, from: number) =>
+  countMoves(page, async () => {
+    await page.touchscreen.touchStart(x, from);
+    for (let up = 40; up <= 240; up += 40) await page.touchscreen.touchMove(x, from - up);
+    await page.touchscreen.touchEnd();
+  });
 
 const STILL = { document: 0, page: 0, menu: 0 };
 
@@ -158,8 +164,58 @@ it("a menu too long for the screen still scrolls, and takes nothing with it at i
 
   await page.$eval(".pb-sidebar", (el) => el.scrollTo(0, el.scrollHeight));
   const atEnd = await scrolled(page);
-  await swipeUp(page, 120, 400);
+  const second = await swipeUp(page, 120, 400);
   expect(await scrolled(page)).toEqual({ document: 0, page: 0, menu: atEnd.menu });
+  expect(second.moves).toBeGreaterThan(0);
+  expect(second.cancelled).toBe(second.moves);
+});
+
+// Zooming in is how some people read the menu at all (1.4.4).
+describe("zoomed in, with the menu open", () => {
+  for (const [way, dx, dy] of [
+    ["across", -20, 0],
+    ["down", 0, -20],
+  ] as const) {
+    it(`one finger still moves the view ${way} the menu`, async () => {
+      const page = await open(PHONE);
+      await openMenu(page);
+      const cdp = await page.createCDPSession();
+      await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 2 });
+      await settled(page);
+      const view = () =>
+        page.evaluate(() => {
+          const { scale, offsetLeft, offsetTop } = window.visualViewport!;
+          return { scale, moved: Math.round(offsetLeft + offsetTop) };
+        });
+      expect(await view()).toEqual({ scale: 2, moved: 0 });
+      const { moves, cancelled } = await countMoves(page, async () => {
+        await page.touchscreen.touchStart(150, 200);
+        for (let step = 1; step <= 6; step++) await page.touchscreen.touchMove(150 + step * dx, 200 + step * dy);
+        await page.touchscreen.touchEnd();
+      });
+      expect(moves).toBeGreaterThan(0);
+      expect(cancelled).toBe(0);
+      expect((await view()).moved).toBeGreaterThan(50);
+      expect((await scrolled(page)).page).toBe(0);
+    });
+  }
+
+  it("two fingers are never cancelled, so the zoom itself works", async () => {
+    const page = await open(PHONE);
+    await openMenu(page);
+    const { moves, cancelled } = await countMoves(page, async () => {
+      const upper = await page.touchscreen.touchStart(120, 300);
+      const lower = await page.touchscreen.touchStart(120, 400);
+      for (let by = 20; by <= 100; by += 20) {
+        await upper.move(120, 300 - by);
+        await lower.move(120, 400 + by);
+      }
+      await upper.end();
+      await lower.end();
+    });
+    expect(moves).toBeGreaterThan(0);
+    expect(cancelled).toBe(0);
+  });
 });
 
 it("the page scrolls again once the menu is shut", async () => {

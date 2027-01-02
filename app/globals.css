@@ -1235,7 +1235,8 @@ summary:focus-visible,
   }
   .pb-sidebar {
     padding-top: 58px;
-    overscroll-behavior: contain;
+    /* No overscroll-behavior here: contain also stops one finger moving the
+       view across the menu when the page is zoomed in (1.4.4). */
   }
 
   .pb-scrim {

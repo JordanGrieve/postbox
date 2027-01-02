@@ -12,8 +12,9 @@ import { modalSwipeScrollsContent } from "./sheet-drag";
  * cancelled otherwise. lib/sheet-drag.ts holds the rule.
  *
  * Heard at the document, because the dimmed page is not part of the overlay,
- * and not passive, because a passive listener cannot cancel. Two fingers are
- * let alone: that is zooming (1.4.4). Returns the undo.
+ * and not passive, because a passive listener cannot cancel. Zooming is let
+ * alone (1.4.4): two fingers, and one finger once the page is zoomed in, which
+ * is how the part of the overlay off the screen is reached. Returns the undo.
  */
 export function holdPageStill(overlay: HTMLElement): () => void {
   let startY = 0;
@@ -22,6 +23,8 @@ export function holdPageStill(overlay: HTMLElement): () => void {
   };
   const onMove = (e: TouchEvent) => {
     if (!e.cancelable || e.touches.length !== 1) return;
+    // A little over 1, because a zoom put back by hand seldom lands on it exactly.
+    if ((window.visualViewport?.scale ?? 1) > 1.01) return;
     const scroller = scrollerFor(e.target, overlay);
     const lets = modalSwipeScrollsContent({
       inside: scroller !== null,

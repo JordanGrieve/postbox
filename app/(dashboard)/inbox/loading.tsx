@@ -26,7 +26,7 @@ export default function InboxLoading() {
     <>
       <MailListSkeleton />
       <section
-        className="pbm-thread pbm-thread--empty"
+        className="pbm-thread pbm-thread--empty pb-scroll"
         data-hide-mobile
         aria-hidden
       />
