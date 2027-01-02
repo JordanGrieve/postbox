@@ -40,7 +40,9 @@ describe("there is a way in", () => {
   });
 
   it("offers the trial from the nav, the homepage and every pricing card", () => {
-    expect(NAV).toContain("href={TRIAL_HREF}");
+    // Drawn by AccountActions in the bar and in the phone menu
+    // (tests/signed-in-nav.test.tsx).
+    expect(NAV.match(/trialHref=\{TRIAL_HREF\}/g)?.length).toBe(2);
     // Hero and the closing band.
     expect(PAGES.home.match(/href=\{TRIAL_HREF\}/g)?.length).toBeGreaterThanOrEqual(2);
     // One per card (rendered in the map) and the closing band.

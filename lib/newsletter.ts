@@ -1541,9 +1541,10 @@ function productsText(products: CampaignProduct[]): string {
  * (Jordan, 1 Jan 2027). Until then the cards stacked there. See emailHead for
  * the rules, and for what happens where a client strips them.
  *
- * An odd count leaves the last cell empty rather than stretching the survivor
- * across the row: a lone product at double width reads as a mistake. An email
- * with ONE product has no pair to sit in, so on a phone it is centred.
+ * A product with nobody beside it, the last of an odd count or the only one,
+ * sits in the middle of its row at the size of the others: stretched across
+ * the row it reads as a mistake, and on the left it left half the email empty
+ * (Jordan, 2 Jan 2027). The only product of an email fills a phone's width.
  */
 function productsHtml(
   products: CampaignProduct[],
@@ -1568,25 +1569,25 @@ function productsHtml(
   const gutter = (side: "left" | "right") =>
     side === "left" ? "padding:0 10px 18px 0;" : "padding:0 0 18px 10px;";
 
-  const cell = (
-    p: CampaignProduct | null,
-    side: "left" | "right",
-    className: string,
-  ): string => {
-    if (!p) {
-      return `<td${className} width="50%" style="${gutter(side)}">&nbsp;</td>`;
-    }
-    // 216, down from 236 on 11 Sep 2026 — Jordan's call, "a tiny bit smaller,
-    // just like 20px off". The `width` attribute has to agree with the
-    // max-width: Outlook ignores max-width entirely and lays out to the
-    // attribute.
+  // The cells centre the photo, for Outlook; a name and a price go the way
+  // the rest of the look does.
+  const words = palette.centred ? "" : "text-align:left;";
+
+  const card = (p: CampaignProduct): string => {
+    // The photo fills its card (Jordan, 2 Jan 2027: "always center or taking
+    // up more space"). It was capped at 216 from 11 Sep 2026, when it had no
+    // card, and sat to the left of one with a gap beside it. Outlook ignores
+    // the style and lays out to the attribute, which is narrower than every
+    // look's card, so its cell centres it there. Not a div round the photo:
+    // Outlook is unsure of a link round a block, and the photo is most of what
+    // people press.
     //
     // alt="" because the name is printed right under it, inside the same
     // link (WCAG technique H2). With the name as alt as well, a screen
     // reader read every product twice, "Sourdough loaf, Sourdough loaf,
     // £4.20, link", and with images blocked the name showed twice too.
     const img = p.imageUrl
-      ? `<img src="${escapeHtml(p.imageUrl)}" alt="" width="216" style="display:block;width:100%;max-width:216px;height:auto;border:0;border-radius:10px;margin:0 0 8px;" />`
+      ? `<img src="${escapeHtml(p.imageUrl)}" alt="" width="200" style="display:block;width:100%;height:auto;border:0;border-radius:10px;margin:0 0 8px;" />`
       : "";
     /*
       Always a line, even with no price — a non-breaking space rather than
@@ -1594,7 +1595,7 @@ function productsHtml(
       same two lines high, so the names in a pair sit on the same line as each
       other and the prices under them do too.
     */
-    const price = `<div style="font:400 13px/1.4 Arial,sans-serif;color:${palette.priceInk};margin:2px 0 0;">${
+    const price = `<div style="font:400 13px/1.4 Arial,sans-serif;color:${palette.priceInk};margin:2px 0 0;${words}">${
       p.price ? escapeHtml(p.price) : "&nbsp;"
     }</div>`;
     /*
@@ -1610,7 +1611,7 @@ function productsHtml(
     const nameInk = p.url
       ? `color:${accent};text-decoration:underline;`
       : `color:${palette.inkStrong};`;
-    const name = `<div style="font:700 14px/1.4 Arial,sans-serif;${nameInk}">${escapeHtml(p.name)}</div>`;
+    const name = `<div style="font:700 14px/1.4 Arial,sans-serif;${nameInk}${words}">${escapeHtml(p.name)}</div>`;
     /*
       ── WHY BOTTOM, NOT TOP ──
       Top-aligned, a product with no photo had its name at the top of the cell
@@ -1647,20 +1648,28 @@ function productsHtml(
       difference there, and a square card is a card.
     */
     const boxStyle = `display:block;padding:10px;border:1px solid ${palette.rule};border-radius:12px;background:${palette.productBg};`;
-    const box = p.url
+    return p.url
       ? `<a class="pb-box" href="${escapeHtml(p.url)}" style="${boxStyle}text-decoration:none;">${img}${name}${price}</a>`
       : `<div class="pb-box" style="${boxStyle}">${img}${name}${price}</div>`;
-
-    return `<td${className} width="50%" valign="bottom" style="${gutter(side)}">${box}</td>`;
   };
+
+  const cell = (p: CampaignProduct, side: "left" | "right", className: string): string =>
+    `<td${className} width="50%" valign="bottom" style="${gutter(side)}text-align:center;">${card(p)}</td>`;
+
+  // Half the row less the 10px a paired card gives to its gutter, so the two
+  // are one width. A table, because Outlook centres those and not a div.
+  const alone = (p: CampaignProduct, className: string): string =>
+    `<td colspan="2" style="padding:0 0 18px;"><table role="presentation"${className} width="50%" align="center" cellpadding="0" cellspacing="0" style="margin:0 auto;"><tbody><tr><td style="padding:0 5px;text-align:center;">${card(p)}</td></tr></tbody></table></td>`;
 
   const rows: string[] = [];
   for (let i = 0; i < products.length; i += 2) {
     const left = products[i]!;
-    const right = products[i + 1] ?? null;
-    const alike = right === null || !left.imageUrl === !right.imageUrl;
-    const className =
-      products.length === 1 ? ' class="pb-col"' : alike ? ' class="pb-top"' : "";
+    const right = products[i + 1];
+    if (!right) {
+      rows.push(`<tr>${alone(left, products.length === 1 ? ' class="pb-one"' : "")}</tr>`);
+      continue;
+    }
+    const className = !left.imageUrl === !right.imageUrl ? ' class="pb-top"' : "";
     rows.push(`<tr>${cell(left, "left", className)}${cell(right, "right", className)}</tr>`);
   }
 
@@ -1887,9 +1896,8 @@ function mastheadHtml(m: MessageParts, color: string, margin = "0"): string {
  *    is for a product with no photo: its two lines are 40px, and a link is
  *    44. Every card has it, not only the short ones (min-height), so a
  *    pair's names still line up.
- *  - pb-col inside the grid is the one product of an email that has only one.
- *    It takes the whole width, and the gutter on its right would make its
- *    cell 10px wider than the grid.
+ *  - pb-one is the only product of an email that has one. It takes the whole
+ *    width of a phone rather than the half it has beside a mouse.
  */
 /*
   ── lang AND title, FROM 28 NOV 2026 ──
@@ -1920,10 +1928,11 @@ function emailHead(m: MessageParts): string {
       @media only screen and (max-width: 480px) {
         .pb-col { display: block !important; width: 100% !important; max-width: 100% !important; }
         .pb-grid { table-layout: fixed !important; }
-        .pb-grid td { text-align: center !important; overflow-wrap: break-word !important; }
-        .pb-grid img { margin-left: auto !important; margin-right: auto !important; }
+        .pb-grid td { overflow-wrap: break-word !important; }
+        .pb-grid td, .pb-grid td div { text-align: center !important; }
         .pb-grid .pb-top { vertical-align: top !important; }
-        .pb-grid .pb-col { padding-left: 0 !important; padding-right: 0 !important; }
+        .pb-one { width: 100% !important; }
+        .pb-one td { padding: 0 !important; }
         .pb-box { padding: 5px 0 0 !important; border: 0 !important; background: none !important; }
         /* Spotlight's photograph column. Beside the words it keeps a 24px
            gutter on its right; stacked above them the gutter moves underneath,

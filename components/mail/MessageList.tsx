@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Button, ButtonLink } from "@/components/Button";
 import LiveRegion from "@/components/LiveRegion";
@@ -8,7 +8,16 @@ import MailCardsSkeleton from "@/components/skeletons/MailCardsSkeleton";
 import { useInboxLive } from "@/lib/use-inbox-live";
 import { useTabNav } from "@/lib/use-tab-nav";
 import { SOURCE_META } from "@/lib/theme";
-import { heldSearch, holdList, keepHeldList, noteSearch, noteTabMove, tabMoveInto } from "./held-list";
+import {
+  heldSearch,
+  holdList,
+  keepHeldList,
+  noteFocus,
+  noteSearch,
+  noteTabMove,
+  restoreFocus,
+  tabMoveInto,
+} from "./held-list";
 import { Icon, SearchIcon } from "./icons";
 import type { MailRow } from "./types";
 import type { InboxView } from "./types";
@@ -58,6 +67,8 @@ export default function MessageList({
    * Drawn at the top of the list, above the first conversation: the setup
    * card on a phone (components/mail/OnboardingNext.tsx), which hides itself
    * above 768px. Inside the scroller, so it scrolls away with the cards.
+   * Null when there is none, and left out where that is not known
+   * (held-list.ts).
    */
   intro?: React.ReactNode;
   rows: MailRow[];
@@ -93,8 +104,16 @@ export default function MessageList({
   // What the next page's list falls back to while it loads (held-list.ts).
   useEffect(() => {
     if (held) return keepHeldList();
-    return holdList({ rows, view, counts, page, pageCount, total });
-  }, [held, rows, view, counts, page, pageCount, total]);
+    return holdList({ rows, view, counts, page, pageCount, total, intro });
+  }, [held, rows, view, counts, page, pageCount, total, intro]);
+
+  // The focus moves from the list this one replaces before the browser paints.
+  const root = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const list = root.current;
+    restoreFocus(list);
+    return () => noteFocus(list);
+  }, []);
 
   useEffect(() => noteSearch(search), [search]);
 
@@ -125,6 +144,7 @@ export default function MessageList({
     // away with the cards), and pb-scroll is what the drawer's scroll-lock
     // targets. Harmless on desktop, where the section does not scroll.
     <section
+      ref={root}
       className="pbm-list pb-scroll"
       data-hide-mobile={hideOnMobile || undefined}
       aria-label="Message list"
@@ -162,6 +182,7 @@ export default function MessageList({
                 go(t.key, t.href)(e);
               }}
               className="pbm-tab"
+              data-held-focus={t.key}
               data-on={shown === t.key || undefined}
               aria-current={shown === t.key ? "page" : undefined}
             >
@@ -186,6 +207,7 @@ export default function MessageList({
             name="q"
             autoComplete="off"
             className="pbm-search-input"
+            data-held-focus="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             aria-label="Search messages"
@@ -271,6 +293,7 @@ function MailCard({
     <Link prefetch={false}
       href={href}
       className="pbm-card"
+      data-held-focus={`card-${row.id}`}
       data-selected={selected || undefined}
       aria-current={selected ? "true" : undefined}
     >

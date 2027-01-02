@@ -93,7 +93,7 @@ export default async function InboxPage({
                 <OnboardingNext progress={onboarding} />
               </OnboardingDismiss>
             </div>
-          ) : undefined
+          ) : null
         }
       />
       {/*

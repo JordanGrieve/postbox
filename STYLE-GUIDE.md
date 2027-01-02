@@ -387,7 +387,9 @@ pages or any signed-in screen.
 
 1. Every route that waits gets a `loading.tsx` skeleton
    (`tests/skeletons.test.tsx` requires it). Skeletons use the real classes
-   so they lay out like the page. The exception, from 21 Nov 2026: a
+   so they lay out like the page. The inbox's paints over only the cards
+   and the counts: the title, the tabs and the search are the same before and
+   after, so they stay (Jordan, 2 Jan 2027). The exception, from 21 Nov 2026: a
    prerendered public page (home, pricing, contact, privacy, terms,
    `/s/done`) has NO `loading.tsx` above it, root included. A boundary over a
    large static page makes React send the skeleton first and the page in a
