@@ -4,7 +4,7 @@ import { Button } from "@/components/Button";
 import MarketingNav from "@/components/marketing/MarketingNav";
 import MarketingFooter from "@/components/marketing/MarketingFooter";
 import { POSTBOX_CONTACT_KEY, PUBLIC_CONTACT_EMAIL } from "@/lib/config";
-import { CONTACT_HONEYPOT_FIELDS } from "@/lib/subscribe";
+import { HONEYPOT_FIELDS } from "@/lib/subscribe";
 import { pageMetadata } from "@/lib/page-metadata";
 import "../home.css";
 import "./contact.css";
@@ -127,13 +127,12 @@ export default function ContactPage() {
 
               {/*
                 The trap POST /api/tickets checks, rendered from the same
-                constant so the two can never disagree about the names. Until
-                22 Nov 2026 this rendered the SIGNUP's names ("website",
-                "company"), which the contact endpoint stopped checking on
-                14 Sep — a trap that caught nothing, and failed silently.
+                constant so the two can never disagree about the names. They
+                did until 22 Nov 2026, when there were two lists and this read
+                the other one: a trap that caught nothing, and failed silently.
               */}
               <div className="ct-trap" aria-hidden="true">
-                {CONTACT_HONEYPOT_FIELDS.map((field) => (
+                {HONEYPOT_FIELDS.map((field) => (
                   <input
                     key={field}
                     type="text"

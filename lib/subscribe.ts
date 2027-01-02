@@ -77,16 +77,39 @@ export const CONFIRM_TOKEN_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
  * input alone — some bots skip those). Naive form-fillers populate every input
  * they can find; a non-empty value here is a bot admitting it.
  *
- * Two names rather than one because the trap is only as good as its label:
- * "website" and "company" are the two a generic filler is most likely to
- * recognise and complete.
+ * One list for every form: the signup, the contact form, and the traps the
+ * install prompt hands out.
+ *
+ * ── WHY THE NAMES ARE PREFIXED ──
+ *
+ * They were "website" and "company", which are ordinary questions on a real
+ * form. Somebody who typed their company name was treated as a bot: thrown
+ * away before the database, and told it had worked. The contact form was fixed
+ * on 14 Sep 2026. The signup kept the bare names until 29 Dec 2026, on the
+ * reasoning that we wrote that form; but the install prompt connects the
+ * signup form a client ALREADY has, and told their assistant to leave inputs
+ * with those names alone.
+ *
+ * "website" and "company" must never come back here, even to catch a bot
+ * filling the hidden pair in a form installed before then: in the POST that
+ * input and a visible question look identical. Those forms keep working and
+ * lose only this filter.
+ *
+ * ── AND WHY NEITHER HOLDS AN ADDRESS WORD ──
+ *
+ * Browsers choose autofill fields by looking for words INSIDE a name, and
+ * Chrome often ignores autocomplete="off" on address fields. "pb_hp_company",
+ * the contact form's second trap until 29 Dec 2026, could be filled by a
+ * genuine visitor's own browser. No name, company, address, phone or email
+ * words here. Choose carefully: once pasted into a client's site, a name
+ * cannot be changed from our side.
  *
  * This is a filter, not a defence. It stops commodity spam bots and nothing
  * else — anything written against THIS form will simply leave the fields
  * alone. The rate limits are what bound a determined attacker; see
  * app/api/subscribe/[key]/route.ts.
  */
-export const HONEYPOT_FIELDS = ["website", "company"] as const;
+export const HONEYPOT_FIELDS = ["pb_hp_website", "pb_hp_link"] as const;
 
 /**
  * True when the submission looks automated.
@@ -94,51 +117,9 @@ export const HONEYPOT_FIELDS = ["website", "company"] as const;
  * ABSENT is fine — the JSON API is documented without these fields and a
  * legitimate integration will not send them. Only a PRESENT and NON-EMPTY
  * value trips it. Whitespace does not count: some browsers autofill a space.
- *
- * ── ONLY SAFE WHERE WE WROTE THE FORM ──
- *
- * This is the SIGNUP trap, and it stays on the signup because the signup form
- * is ours: we emit those two inputs, hidden, and a human never sees them. Do
- * not reach for it on the contact endpoint. See `isContactHoneypotTripped`.
  */
 export function isHoneypotTripped(fields: Record<string, string>): boolean {
   return HONEYPOT_FIELDS.some((name) => (fields[name] ?? "").trim() !== "");
-}
-
-/**
- * The contact form's honeypots — namespaced, because that form is NOT ours.
- *
- * ── THE BUG THIS CLOSES ──
- *
- * The contact endpoint used `isHoneypotTripped` above, on a form somebody else
- * wrote. "Company" and "Website" are ordinary fields on a real contact form —
- * they are on most B2B ones — and a submission that filled either was treated
- * as a bot: discarded before validation, before the database, before the
- * mailer, and answered with a cheerful success page.
- *
- * So a client's customer typed their company name, pressed Send, was thanked,
- * and no enquiry existed. That is the bakery failure again, in a new place and
- * with a worse shape: the bakery at least left a trace to find, and this
- * answers OK to the sender while recording "honeypot" on our side.
- *
- * Nothing we hand out has ever injected these on a contact form — modes A and
- * B both omit them — so the old check could only ever fire on somebody else's
- * legitimate field. It caught no bot it was not also catching by luck.
- *
- * Namespaced so the name cannot collide with anything a human would ask for,
- * and prefixed so that reading it in a form's source says whose it is.
- */
-export const CONTACT_HONEYPOT_FIELDS = [
-  "pb_hp_website",
-  "pb_hp_company",
-] as const;
-
-export function isContactHoneypotTripped(
-  fields: Record<string, string>,
-): boolean {
-  return CONTACT_HONEYPOT_FIELDS.some(
-    (name) => (fields[name] ?? "").trim() !== "",
-  );
 }
 
 // ── Input ────────────────────────────────────────────────────────

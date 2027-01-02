@@ -321,7 +321,7 @@ const FORM_CHECKS = ["csrf", "xsrf", "nonce", "captcha", "turnstile", "honeypot"
 /**
  * Starts of names that belong to a platform. WordPress and most frameworks
  * start their own with an underscore; Gravity Forms has the next three, Akismet
- * and Shopify one each; pb_hp_ is ours (CONTACT_HONEYPOT_FIELDS in
+ * and Shopify one each; pb_hp_ is ours (HONEYPOT_FIELDS in
  * lib/subscribe.ts).
  */
 const PLATFORM_NAME = /^(?:_|gform_|is_submit_\d|state_\d|ak_js|contact\[tags\]|pb_hp_)/;
