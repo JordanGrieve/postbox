@@ -117,6 +117,26 @@ export function isValidBusinessHours(hours: BusinessHours | null): boolean {
   return true;
 }
 
+/** What a refused window is told. */
+export const BUSINESS_HOURS_RULE =
+  "Pick at least one day, and different opening and closing times.";
+
+/**
+ * A window as a form or an API caller sent it, or null for anything that
+ * could not be stored. Days come back once each, in order.
+ */
+export function parseBusinessHours(raw: unknown): BusinessHours | null {
+  if (!raw || typeof raw !== "object") return null;
+  const o = raw as Record<string, unknown>;
+  if (!Array.isArray(o.days) || o.days.length === 0) return null;
+  const hours: BusinessHours = {
+    days: [...new Set(o.days.map((d) => Number(d)))].sort((a, b) => a - b),
+    start: String(o.start ?? ""),
+    end: String(o.end ?? ""),
+  };
+  return isValidBusinessHours(hours) ? hours : null;
+}
+
 /**
  * Is `now` inside the window, in the workspace's zone?
  *
@@ -237,7 +257,7 @@ const DAY_LONG = [
 ] as const;
 
 /** The week as people say it: Monday first, Sunday last. */
-const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
+export const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
 
 /**
  * "Monday to Friday, 09:00–17:00 (UK time)" — the sentence form, for the

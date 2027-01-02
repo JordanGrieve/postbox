@@ -7,6 +7,7 @@ import { getOnboardingProgress } from "@/lib/onboarding-query";
 import { resolveViewer } from "@/lib/viewer";
 import { TICKETS_PAGE_SIZE } from "@/lib/data";
 import { inboxTitle } from "@/lib/page-metadata";
+import { needsSetupQuestions } from "@/lib/setup-answers";
 import { listMailPage, mailCounts, parseInboxView, toMailRow } from "../queries";
 // For the cards MessageList draws while a tab is switching.
 import "../../skeleton.css";
@@ -40,6 +41,8 @@ export default async function InboxPage({
 
   const viewer = await resolveViewer();
   if (!viewer.workspace) redirect(viewer.isAdmin ? "/admin" : "/no-access");
+  // A new owner's first visit, before an inbox with nothing in it.
+  if (needsSetupQuestions(viewer)) redirect("/getting-started/business");
   const workspaceId = viewer.workspace.id;
 
   const [counts, firstPage, onboarding] = await Promise.all([

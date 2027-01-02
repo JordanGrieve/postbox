@@ -167,6 +167,8 @@ const WORKSPACE = {
   requireSignupConfirmation: false,
   sendingPausedAt: null,
   sendingPausedReason: null,
+  setupAskedAt: null,
+  siteBuilder: null,
   createdAt: at(2000),
 } satisfies Workspace;
 

@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { ButtonLink } from "@/components/Button";
 import OnboardingChecklist from "@/components/mail/OnboardingChecklist";
 import { OnboardingRestore } from "@/components/mail/OnboardingDismiss";
 import { getOnboardingProgress } from "@/lib/onboarding-query";
@@ -32,6 +33,9 @@ export default async function GettingStartedPage() {
     <div className="pbm-page pb-scroll">
       <div className="pbo-page">
         <OnboardingChecklist progress={progress} titleAs="h1" />
+        <ButtonLink variant="tertiary" href="/getting-started/business">
+          Answer the setup questions
+        </ButtonLink>
         <OnboardingRestore />
       </div>
     </div>

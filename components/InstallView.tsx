@@ -4,6 +4,7 @@ import InstallCodeBlock from "./InstallCodeBlock";
 import InstallModes from "./InstallModes";
 import { highlight, type Language } from "../lib/highlight";
 import { FORM_PLATFORMS } from "../lib/form-platforms";
+import type { SiteBuilder } from "../db/schema";
 
 /**
  * The Install tab.
@@ -41,6 +42,7 @@ export default function InstallView({
   hostedSignupUrl,
   honeypotFields,
   requireSignupConfirmation,
+  siteBuilder,
 }: {
   apiKey: string;
   inboundEmail: string;
@@ -61,6 +63,8 @@ export default function InstallView({
    * defect this prop exists to prevent.
    */
   requireSignupConfirmation: boolean;
+  /** What they said their website is built with; null if they have not. */
+  siteBuilder: SiteBuilder | null;
 }) {
   const endpoint = `${appUrl}/api/tickets/${apiKey}`;
 
@@ -321,13 +325,13 @@ integration, however well the submission works.
           Neither mode works on a Wix or Squarespace form, which the owner
           cannot edit. Each builder now has its own short steps, built on the
           form's notification email (lib/form-platforms.ts says why). The two
-          modes live under "Other or not sure", which is where the page opens,
-          so somebody who skips the picker sees what was here before.
+          modes live under "Other or not sure", which is where the page opens
+          unless the setup questions were answered with a builder.
         */}
         <Section title="2 · Connect your contact form">
           <h3 className="sti-sub-title">What is your website built with?</h3>
           <InstallModes
-            initial="other"
+            initial={siteBuilder ?? "other"}
             options={FORM_PLATFORMS.map((p) => ({
               value: p.id,
               text: p.label,

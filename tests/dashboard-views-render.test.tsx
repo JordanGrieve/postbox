@@ -66,6 +66,9 @@ const WORKSPACE = {
   brandSignOff: null,
   brandLogo: null,
   inboundEmail: "open-door-bakery-k3f9@inbound.postbox.help",
+  // An owner who has not been asked the setup questions.
+  setupAskedAt: null,
+  siteBuilder: null,
 };
 
 vi.mock("@/lib/viewer", () => ({
@@ -196,6 +199,7 @@ import YourBusinessPage from "../app/(dashboard)/settings/page";
 import WebsitePage from "../app/(dashboard)/settings/website/page";
 import AutoReplyPage from "../app/(dashboard)/settings/auto-reply/page";
 import GettingStartedPage from "../app/(dashboard)/getting-started/page";
+import SetupQuestionsPage from "../app/(dashboard)/getting-started/business/page";
 import { onboardingSteps, type OnboardingFacts, type OnboardingProgress } from "../lib/onboarding";
 import TrialBanner from "../components/TrialBanner";
 import ImpersonationBanner from "../app/(admin)/ImpersonationBanner";
@@ -1015,6 +1019,17 @@ describe("the signed-in screens that had no harness", () => {
     expect(html).toContain(WORKSPACE.inboundEmail);
     expect(html).toContain('aria-label="Copy your Postbox address"');
     expect(html).not.toMatch(/snippet/i);
+    expect(html).toContain('href="/getting-started/business"');
+  });
+
+  it("/getting-started/business — the setup questions, never answered", async () => {
+    h.getAutoReplyConfig.mockResolvedValue(null);
+    const html = record("setup-questions", renderToStaticMarkup(await SetupQuestionsPage()));
+    expect(html.match(/<h1[\s>]/g)?.length ?? 0).toBe(1);
+    expect(html.match(/<h2[\s>]/g)).toHaveLength(5);
+    expect(html).toContain('value="Open Door Bakery"');
+    expect(html).toContain("— Open Door Bakery");
+    expect(html).toContain("Skip for now");
   });
 
   it("writes the browser harness when asked", () => {

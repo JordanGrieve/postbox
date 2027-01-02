@@ -229,6 +229,7 @@ const views: Record<string, React.ReactElement> = {
       hostedSignupUrl="https://postbox.help/s/cli_abc123def456"
       honeypotFields={["company_website", "fax_number"]}
       requireSignupConfirmation={false}
+      siteBuilder={null}
     />
     </>
   ),

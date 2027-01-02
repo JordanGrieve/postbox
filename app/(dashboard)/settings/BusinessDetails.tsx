@@ -8,6 +8,7 @@ import {
 } from "@/lib/newsletter";
 import type { EmailLogos } from "@/lib/brand-logo";
 import { THEMES, themeAttr } from "@/lib/theme";
+import { MAX_POSTAL_ADDRESS, MAX_WORKSPACE_NAME } from "@/lib/workspace-fields";
 import { Button } from "@/components/Button";
 import LogoRow from "./LogoRow";
 import ThemePicker from "./ThemePicker";
@@ -74,7 +75,7 @@ export default function BusinessDetails(props: BusinessDetailsProps) {
           <TextEditor
             labelId={labelId}
             initial={name}
-            maxLength={80}
+            maxLength={MAX_WORKSPACE_NAME}
             required="Your business needs a name."
             toPatch={(v) => ({ name: v })}
             done={done}
@@ -102,7 +103,7 @@ export default function BusinessDetails(props: BusinessDetailsProps) {
             labelId={labelId}
             initial={postalAddress ?? ""}
             multiline
-            maxLength={500}
+            maxLength={MAX_POSTAL_ADDRESS}
             placeholder={"12 High Street\nHarrogate\nHG1 1AA"}
             hint="Printed at the foot of every newsletter, as the law requires."
             toPatch={(v) => ({ postalAddress: v })}

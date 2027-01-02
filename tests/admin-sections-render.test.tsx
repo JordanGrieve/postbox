@@ -256,6 +256,8 @@ const workspace = (over: Partial<WorkspaceSummary> = {}): WorkspaceSummary =>
     requireSignupConfirmation: false,
     sendingPausedAt: null,
     sendingPausedReason: null,
+    setupAskedAt: null,
+    siteBuilder: null,
     trialStartedAt: ago(2000),
     createdAt: ago(2000),
     openCount: 3,

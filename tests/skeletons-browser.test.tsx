@@ -38,6 +38,7 @@ vi.mock("next/navigation", () => ({
 import AdminLoading from "../app/(admin)/loading";
 import DashboardLoading from "../app/(dashboard)/loading";
 import GettingStartedLoading from "../app/(dashboard)/getting-started/loading";
+import SetupQuestionsLoading from "../app/(dashboard)/getting-started/business/loading";
 import InboxLoading from "../app/(dashboard)/inbox/loading";
 import NewslettersLoading from "../app/(dashboard)/newsletters/loading";
 import ImportLoading from "../app/(dashboard)/newsletters/import/loading";
@@ -150,6 +151,30 @@ const PAIRS: Pair[] = [
     page: "dash/getting-started",
     inside: "app",
     blocks: [".pbo-card xyw", ".pbo-title xyh", ".pbo-bar xywh", ".pbo-step xyw", ".pbo-do xwh"],
+  },
+  {
+    file: `${DASH}/getting-started/business`,
+    skeleton: <SetupQuestionsLoading />,
+    page: "dash/setup-questions",
+    inside: "app",
+    blocks: [
+      ".stg-head xywh",
+      ".stg-title xyh",
+      ".stg-sub xyh",
+      ".stg-ask-form xyw",
+      // One question after another: a block off in any of them moves the next.
+      ...[1, 2, 3, 4].map((n): Block => `.stg-ask:nth-child(${n}) .stg-ask-title xyh`),
+      ".stg-ask:nth-child(1) xywh",
+      ".stg-ask:nth-child(2) xywh",
+      ".stg-ask:nth-child(2) .stg-field-hint xyh",
+      ".stg-biz-days xywh",
+      ".stg-biz-day xywh",
+      ".stg-biz-times xywh",
+      ".stg-ask:nth-child(3) xywh",
+      ".stg-biz-choices xywh",
+      ".stg-biz-choice xywh",
+      ".st-email xyw",
+    ],
   },
   {
     file: `${DASH}/search`,
@@ -376,7 +401,10 @@ function contentOf(dir: string, page: Pair["page"]): string {
   let inner = unwrap(body, '<div class="pb-shell pbm">', "</div>");
   inner = unwrap(inner, '<div class="pba-root" data-theme="dark">', "</div>");
   inner = unwrap(inner, '<main class="pb-main pbm-main">', "</main>");
-  inner = unwrap(inner, '<div class="pbm-page pb-scroll"><div class="stg-wrap">', "</div></div>");
+  // The settings harness's own; any other page that opens with these drew them itself.
+  if (page.startsWith("settings/")) {
+    inner = unwrap(inner, '<div class="pbm-page pb-scroll"><div class="stg-wrap">', "</div></div>");
+  }
   expect(inner.length, `${page} has nothing in it`).toBeGreaterThan(200);
   return inner;
 }

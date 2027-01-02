@@ -7,6 +7,7 @@ import {
   isValidBusinessHours,
   isValidTimeZone,
   isWithinBusinessHours,
+  parseBusinessHours,
   parseHHMM,
   zonedParts,
 } from "../lib/business-hours";
@@ -266,6 +267,29 @@ describe("validation and description helpers", () => {
       "Mon, Tue, Wed, Thu, Fri · 09:00–17:30 (Europe/London)",
     );
     expect(describeBusinessHours(null, "UTC")).toBe("No hours set");
+  });
+});
+
+describe("parseBusinessHours — a window as a form or an API caller sent it", () => {
+  it("keeps the days once each, in order, and drops anything else sent", () => {
+    expect(
+      parseBusinessHours({ days: [5, "1", 3, 3], start: "09:00", end: "17:30", workspaceId: 9 }),
+    ).toEqual({ days: [1, 3, 5], start: "09:00", end: "17:30" });
+  });
+
+  it("is null for anything that could not be stored", () => {
+    for (const raw of [
+      null,
+      "09:00-17:00",
+      {},
+      { ...WEEKDAYS, days: [] },
+      { ...WEEKDAYS, days: "1,2" },
+      { ...WEEKDAYS, days: [1, 7] },
+      { ...WEEKDAYS, start: "" },
+      { ...WEEKDAYS, end: WEEKDAYS.start },
+    ]) {
+      expect(parseBusinessHours(raw), JSON.stringify(raw)).toBeNull();
+    }
   });
 });
 

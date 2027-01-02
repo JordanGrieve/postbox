@@ -618,6 +618,39 @@
   gap: var(--space-10);
 }
 
+/* ── the setup questions: /getting-started/business ──
+   An editor with a question over each answer, and room between them. In the
+   middle of the page, like /getting-started, which it is opened from. */
+.stg-wrap.stg-ask-page > * {
+  width: 100%;
+  max-width: 32rem;
+  margin-inline: auto;
+}
+
+.stg-biz-editor.stg-ask-form {
+  gap: var(--space-32);
+}
+
+.stg-ask {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  min-width: 0;
+}
+
+/* The gap above is enough. */
+.stg-ask .stg-field-hint {
+  margin-top: 0;
+}
+
+.stg-ask-title {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-heavy);
+  line-height: var(--lh-snug);
+  color: var(--text);
+}
+
 .stg-biz-guards {
   margin: 0;
   padding-left: 1.1rem;
@@ -1373,6 +1406,8 @@
   display: block;
   font: inherit;
   font-size: var(--fs-lg);
+  /* A select ignores line-height, so its font alone left it under 44px. */
+  min-height: var(--tap-min, 44px);
   padding: var(--space-10) var(--space-12);
   width: 100%;
   /* Border and padding otherwise push the field past its container on a
@@ -1405,7 +1440,6 @@
 /* The whole box opens the file picker. The button the browser puts in it is
    reset to plain text, so it gets a tertiary button's ink. */
 .stg-biz-editor .stg-input[type="file"] {
-  min-height: var(--tap-min, 44px);
   cursor: pointer;
 }
 .stg-biz-editor .stg-input[type="file"]::file-selector-button {
