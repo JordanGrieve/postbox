@@ -19,6 +19,11 @@ import type { InboxView, MailRow } from "./types";
  * cards under the real tabs when the rows belong to another tab or page.
  * Tab switches on /inbox itself are useTabNav's job (lib/use-tab-nav.ts).
  *
+ * A tab tapped beside an open conversation goes the other way, from
+ * /tickets/[id] to /inbox, which is a new segment too. Its loading.tsx drew
+ * the plain skeleton over the title, the tabs and the search until 2 Jan 2027
+ * (Jordan: "there is a skeleton for stuff that is the same").
+ *
  * WHEN IT IS USED
  *
  * Only when a real MessageList is mounted right now, or unmounted in the last

@@ -66,7 +66,8 @@ async function layOut(look: TemplateKey, width: number, products: CampaignProduc
         const box = card.getBoundingClientRect();
         const img = card.querySelector("img");
         const pic = img?.getBoundingClientRect();
-        const name = card.querySelector("div")!;
+        // The name and the price are the last two lines of every card.
+        const name = card.lastElementChild!.previousElementSibling!;
         const style = getComputedStyle(card);
         const cell = card.parentElement!.getBoundingClientRect();
         return {
@@ -143,19 +144,10 @@ describe("products in an email on a phone", () => {
     for (const card of cards) expect(card.bottom - card.top).toBeGreaterThanOrEqual(44);
   });
 
-  it("leaves an odd one on the left, the size of the others", async () => {
-    const { grid, cards } = await layOut("journal", 375, [loaf, buns, { ...loaf, name: "Focaccia" }]);
-    expect(cards[2]!.top).toBeGreaterThan(cards[0]!.bottom);
-    expect(cards[2]!.photo!.left).toBeCloseTo(grid.left, 0);
-    expect(cards[2]!.photo!.width).toBeCloseTo(cards[0]!.photo!.width, 0);
-  });
-
-  it("centres the only product of an email that has one", async () => {
+  it("gives the only product of an email the whole width", async () => {
     const { grid, cards } = await layOut("journal", 375, [loaf]);
-    const { left, right, width } = cards[0]!.photo!;
-    expect(width).toBe(216);
-    expect(cards[0]!.cell, "its cell is not exactly the grid").toEqual({ left: grid.left, right: grid.right });
-    expect(left - grid.left).toBeCloseTo(grid.right - right, 0);
+    const { left, right } = cards[0]!.photo!;
+    expect({ left, right }, "the photo does not fill the row").toEqual({ left: grid.left, right: grid.right });
     expect(cards[0]!.box).toBe(NO_BOX);
   });
 
@@ -165,5 +157,40 @@ describe("products in an email on a phone", () => {
     expect(cards[1]!.nameTop).toBe(cards[0]!.nameTop);
     expect(cards.map((c) => c.align)).toEqual(["start", "start"]);
     expect(cards.map((c) => c.box)).toEqual(["10px 1px rgb(255, 255, 255)", "10px 1px rgb(255, 255, 255)"]);
+  });
+});
+
+/*
+  Jordan, 2 Jan 2027, of one product on a computer: "ensure the image is always
+  center or taking up more space". The photo stopped at 216px and sat to the
+  left of its card, and the card to the left of the email.
+*/
+describe("a photo in its card, and a product with nobody beside it", () => {
+  it.each(LOOKS)("%s: the photo fills the card on a computer", async (look) => {
+    const { cards } = await layOut(look, 900, [loaf, buns]);
+    for (const card of cards) {
+      // 10px of padding and a 1px border, each side.
+      expect(card.photo!.left - card.left).toBeCloseTo(11, 0);
+      expect(card.right - card.photo!.right).toBeCloseTo(11, 0);
+    }
+  });
+
+  for (const width of [375, 900]) {
+    it.each(LOOKS)(`%s at ${width}px: the last of three is in the middle, the size of the others`, async (look) => {
+      const { grid, cards, sideways } = await layOut(look, width, [loaf, buns, { ...loaf, name: "Focaccia" }]);
+      const [first, , last] = cards;
+      expect(last!.top).toBeGreaterThan(first!.bottom);
+      expect(last!.left - grid.left).toBeCloseTo(grid.right - last!.right, 0);
+      expect(last!.photo!.width).toBeCloseTo(first!.photo!.width, 0);
+      expect(last!.align, "its words are not set like the others'").toBe(first!.align);
+      expect(sideways).toBe(0);
+    });
+  }
+
+  it.each(LOOKS)("%s: the only one is in the middle on a computer", async (look) => {
+    const { grid, cards } = await layOut(look, 900, [loaf]);
+    const [only] = cards;
+    expect(only!.left - grid.left).toBeCloseTo(grid.right - only!.right, 0);
+    expect(only!.right - only!.left).toBeCloseTo(grid.width / 2 - 10, 0);
   });
 });

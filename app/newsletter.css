@@ -1095,10 +1095,6 @@ body:has(.pbi-banner):has(.pbt-slot) .nl-main {
   color: var(--text);
 }
 
-.nl-ov-tabs {
-  max-width: 360px;
-}
-
 .nl-ov-list {
   list-style: none;
   margin: 0;
@@ -1182,9 +1178,6 @@ body:has(.pbi-banner):has(.pbt-slot) .nl-main {
   }
   .nl-ov-head .nl-ov-head-acts .stg-button:last-child {
     flex-grow: 99;
-  }
-  .nl-ov-tabs {
-    max-width: none;
   }
   .nl-ov-row {
     flex-wrap: wrap;

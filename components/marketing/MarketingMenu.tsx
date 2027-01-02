@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { ButtonLink } from "@/components/Button";
+import AccountActions from "./AccountActions";
 import FeaturesLink from "./FeaturesLink";
 
 /** Nothing to subscribe to: "is this the browser" never changes once true. */
@@ -128,12 +128,7 @@ export default function MarketingMenu({
           </Link>
         </nav>
         <div className="home-menu-actions">
-          <ButtonLink variant="secondary" href="/sign-in" onClick={close}>
-            Sign in
-          </ButtonLink>
-          <ButtonLink href={trialHref} onClick={close}>
-            {trialLabel}
-          </ButtonLink>
+          <AccountActions trialHref={trialHref} trialLabel={trialLabel} onClick={close} />
         </div>
       </div>
   );

@@ -256,15 +256,15 @@ describe("the products grid", () => {
     expect(out.text).toContain("Tasting box");
   });
 
-  it("leaves the last cell empty on an odd count", () => {
-    // A lone product stretched across the row reads as a mistake.
+  it("gives the last of an odd count the middle of its row, not half an empty one", () => {
+    // Measured in tests/email-products-browser.test.ts. Here, the two things a
+    // mail client reads: a cell across the row, and a table it can centre.
     const out = renderCampaign({
       ...base,
       products: [sourdough, { ...sourdough, name: "Buns" }, { ...sourdough, name: "Focaccia" }],
     });
-    const rows = out.html.match(/<tr>/g) ?? [];
-    expect(rows.length).toBeGreaterThanOrEqual(2);
-    expect(out.html).toContain("&nbsp;");
+    const last = out.html.slice(out.html.indexOf('<td colspan="2"'), out.html.indexOf("Focaccia"));
+    expect(last).toMatch(/^<td colspan="2"[^>]*><table [^>]*width="50%" align="center"/);
   });
 
   it("escapes every authored field", () => {
@@ -337,13 +337,15 @@ describe("the products grid", () => {
     );
   });
 
-  it("sizes the photo to 216, in the attribute as well as the style", () => {
-    // Outlook ignores max-width and lays out to the width ATTRIBUTE, so the
-    // two have to agree or the grid is 236 wide in Outlook and 216 elsewhere.
+  it("lets the photo fill its card, and centres it where Outlook cannot", () => {
+    // Outlook ignores the style and lays out to the width ATTRIBUTE, so that
+    // has to fit the narrowest card (Postcard's, 203) and sit in the middle.
     const out = renderCampaign({ ...base, products: [sourdough] });
-    expect(out.html).toContain('width="216"');
-    expect(out.html).toContain("max-width:216px");
-    expect(out.html).not.toContain("236");
+    const photo = out.html.match(/<div style="text-align:center;"><img [^>]*sd\.jpg[^>]*>/)?.[0];
+    expect(photo, "the photo has lost the div that centres it").toBeDefined();
+    expect(photo).toContain('width="200"');
+    expect(photo).toContain("width:100%");
+    expect(photo).not.toContain("max-width");
   });
 
   it("gives a product with no price the same two lines as one with a price", () => {
