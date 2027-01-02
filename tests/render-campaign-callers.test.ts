@@ -134,47 +134,65 @@ describe("every production renderCampaign call names its image and products", ()
  * did on 14 Sep 2026: Gmail showed the sender as "newsletter".
  *
  * `campaignFromHeader` fixes it, and has unit tests — which is precisely why
- * this is needed. Reverting the SEND PATH to `from: input.from` left all ten
- * of those tests green: they prove the function is right, not that anybody
- * calls it. Same blind spot, same remedy, and the same reason the guards above
- * this one exist.
+ * this is needed. Reverting the SEND PATH to the bare address left all ten of
+ * those tests green: they prove the function is right, not that anybody calls
+ * it. Same blind spot, same remedy, and the same reason the guards above this
+ * one exist.
+ *
+ * Since 1 Jan 2027 `senderFor` builds it, because a workspace can have its own
+ * address, and it is built once for a batch. So there are two links to check:
+ * whoever builds the batch asks senderFor, and the batch hands on both halves
+ * of the answer as they are.
  */
 describe("every deliverer call builds its From from the workspace", () => {
   const files = DIRS.flatMap((d) => sourceFiles(d)).filter(
     (f) => f !== DEFINITION,
   );
 
-  /** Calls of the form `deliver({ … })` / `input.deliver({ … })`. */
-  const calls = files.flatMap((file) => {
-    const src = readFileSync(file, "utf8");
-    const out: { file: string; args: string }[] = [];
-    for (const marker of ["deliver({", "deliver(\n"]) {
-      let from = 0;
-      for (;;) {
-        const at = src.indexOf(marker, from);
-        if (at === -1) break;
-        from = at + 1;
-        const args = callArguments(src, at + marker.length - 1);
-        // Only the ones that actually pass a From — the deliverer's own
-        // definition and its type declarations do not.
-        if (args.includes("from:")) out.push({ file, args });
+  /** Calls of the form `name({ … })`, `input.name({ … })` included. */
+  const callsTo = (name: string) =>
+    files.flatMap((file) => {
+      const src = readFileSync(file, "utf8");
+      const out: { file: string; args: string }[] = [];
+      for (const marker of [`${name}({`, `${name}(\n`]) {
+        let from = 0;
+        for (;;) {
+          const at = src.indexOf(marker, from);
+          if (at === -1) break;
+          from = at + 1;
+          const args = callArguments(src, at + marker.length - 1);
+          out.push({ file, args });
+        }
       }
-    }
-    return out;
-  });
+      return out;
+    });
+
+  // Only the ones that hand over an email, which always names its retryKey.
+  const calls = callsTo("deliver").filter((c) => c.args.includes("retryKey:"));
+  const batches = callsTo("sendCampaignBatch").filter((c) => c.args.includes("campaignId:"));
+
+  const LOOP = join("lib", "campaign-send.ts");
 
   it("found the call sites", () => {
     // The canary. Renaming the deliverer or reformatting a call would
     // otherwise leave this suite passing over nothing at all.
     expect(
       calls.length,
-      "no deliver({ … }) calls with a From were found under lib/ or app/",
+      "no deliver({ … }) calls with an email were found under lib/ or app/",
     ).toBeGreaterThanOrEqual(2);
+    expect(calls.filter((c) => c.file === LOOP)).toHaveLength(1);
+    expect(batches.map((c) => c.file)).toContain(join("lib", "campaign-sweep-run.ts"));
+  });
+
+  it("the send loop hands on both halves of the sender it was given", () => {
+    const [loop] = calls.filter((c) => c.file === LOOP);
+    expect(loop!.args).toMatch(/\bfrom: input\.from,/);
+    expect(loop!.args).toMatch(/\bbackupFrom: input\.backupFrom,/);
   });
 
   it("never passes the raw envelope address", () => {
-    const raw = calls
-      .filter((c) => !/from:\s*campaignFromHeader\(/.test(c.args))
+    const raw = [...calls.filter((c) => c.file !== LOOP), ...batches]
+      .filter((c) => !/\.\.\.senderFor\(/.test(c.args) || /\bfrom:/.test(c.args))
       .map((c) => c.file);
     expect(
       raw,

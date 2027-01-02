@@ -93,6 +93,7 @@ function refusedFor(e: typeof expired): Verdict {
 const workspace = {
   id: 42,
   name: "Bakery",
+  senderEmail: null,
   legalName: "Open Door Bakery Ltd",
   postalAddress: "1 High Street, Edinburgh",
   brandAccentHex: null,
@@ -176,6 +177,21 @@ describe("POST /api/campaigns/:id/test-send", () => {
     });
     await send();
     expect(deliver.mock.calls[0]![0].html).toContain(`src="https://postbox.test/logo/${key}.png"`);
+  });
+
+  it("is from the address real recipients will see, the workspace's own when it has one", async () => {
+    vi.mocked(checkOutbound).mockResolvedValue(allowed);
+    await send();
+    vi.mocked(resolveViewer).mockResolvedValue({
+      ...viewer,
+      workspace: { ...workspace, senderEmail: "hello@bakery.example" },
+    });
+    await send();
+    const ours = "Bakery <news@mail.postbox.test>";
+    expect(deliver.mock.calls.map(([email]) => [email.from, email.backupFrom])).toEqual([
+      [ours, null],
+      ["Bakery <hello@bakery.example>", ours],
+    ]);
   });
 
   it("refuses with a 402 and the account holder's wording when the trial has ended", async () => {

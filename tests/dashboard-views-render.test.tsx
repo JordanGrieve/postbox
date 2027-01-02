@@ -44,6 +44,7 @@ const h = vi.hoisted(() => ({
   operatorActionsForWorkspace: vi.fn(),
   activeWorkspace: vi.fn(),
   lastArrivals: vi.fn(),
+  getSendingDomain: vi.fn<typeof import("@/lib/sending-domain-store").getSendingDomain>(async () => null),
   getAutoReplyConfig: vi.fn(),
   getOnboardingProgress: vi.fn(),
   // Who is signed in. The team page draws Remove only for its owner.
@@ -55,6 +56,7 @@ const WORKSPACE = {
   id: 3,
   name: "Open Door Bakery",
   accent: "light",
+  plan: "growth" as PlanState,
   stripeCustomerId: null as string | null,
   // The fields /settings reads, in the state of a new workspace: none of the
   // optional business details filled in, which is the one with the warning.
@@ -117,6 +119,10 @@ vi.mock("../app/(dashboard)/queries", async () => ({
 
 vi.mock("../app/(dashboard)/settings/website/queries", () => ({
   lastArrivals: h.lastArrivals,
+}));
+
+vi.mock("@/lib/sending-domain-store", () => ({
+  getSendingDomain: h.getSendingDomain,
 }));
 
 vi.mock("@/lib/onboarding-query", () => ({
@@ -204,7 +210,8 @@ import type { SearchResults } from "../lib/search";
 import type { operatorActionsForWorkspace } from "../lib/admin-audit";
 import type { NewsletterUsage } from "../lib/newsletter-cap-store";
 import type { Entitlement } from "../lib/trial";
-import type { Form } from "../db/schema";
+import type { Form, PlanState } from "../db/schema";
+import { sendingDomain } from "./sending-domain-view";
 import type { countTicketsPerForm } from "../app/(dashboard)/settings/forms/queries";
 
 /** The real return of countTicketsPerForm, so the fixture cannot drift from it. */
@@ -673,6 +680,29 @@ describe("the signed-in screens that had no harness", () => {
     expect(html).toContain(WORKSPACE.inboundEmail);
     expect(html).toContain("No email has arrived yet.");
     expect(html).toContain('href="/api/workspace/export"');
+    expect(html).toContain(">Use your own address</button>");
+    expect(html.match(/<h1[\s>]/g)).toHaveLength(1);
+  });
+
+  it("/settings/website — its own address waiting, and a trial that cannot have one", async () => {
+    h.lastArrivals.mockResolvedValue({
+      contactForm: null,
+      email: null,
+      signup: null,
+    } satisfies Awaited<ReturnType<typeof lastArrivals>>);
+    h.getSendingDomain.mockResolvedValueOnce(sendingDomain());
+    const html = record("website-own-address", renderToStaticMarkup(await WebsitePage()));
+    expect(h.getSendingDomain).toHaveBeenLastCalledWith(WORKSPACE.id);
+    expect(html).toContain("Records for shop.example.com");
+
+    WORKSPACE.plan = "trial";
+    try {
+      const trial = renderToStaticMarkup(await WebsitePage());
+      expect(trial).toContain("You can use your own address once you’re on a plan.");
+      expect(trial).not.toContain("Use your own address<");
+    } finally {
+      WORKSPACE.plan = "growth";
+    }
   });
 
   /*

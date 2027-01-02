@@ -145,6 +145,21 @@ describe("a pass of the send loop", () => {
     expect(htmlTo(after.email)).toContain(`/logo/${logo!.key}.png"`);
   });
 
+  it("sends from the workspace's own address, with ours behind it, once it has one", async () => {
+    await db
+      .update(workspaces)
+      .set({ senderEmail: "hello@shop.example.com" })
+      .where(eq(workspaces.id, ws.id));
+    const { id, email } = await armed(new Date(Date.now() - HOUR));
+    await runCampaignSweep({ onlyCampaignId: id });
+    await db.update(workspaces).set({ senderEmail: null }).where(eq(workspaces.id, ws.id));
+
+    expect(mail.find((m) => m.to === email)).toMatchObject({
+      from: `${ws.name} <hello@shop.example.com>`,
+      backupFrom: `${ws.name} <news@example.com>`,
+    });
+  });
+
   it("touches no other newsletter that is due, when it is asked for one", async () => {
     const { id } = await armed(new Date(Date.now() - HOUR));
     const waiting = await armed(new Date(Date.now() - HOUR));

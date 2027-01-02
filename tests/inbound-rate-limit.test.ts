@@ -43,6 +43,7 @@ vi.mock("@/lib/data", () => ({
   upsertContact: vi.fn(),
   backfillOutboundMessageId: vi.fn(),
   messageIdExists: vi.fn(async () => false),
+  findTicketByReferencedMessageIds: vi.fn(async () => null),
 }));
 
 const { POST } = await import("@/app/api/inbound/route");
@@ -55,6 +56,7 @@ const workspace = {
   id: 42,
   name: "Bakery",
   inboundEmail: "bakery@inbound.test",
+  senderEmail: null,
 } satisfies Partial<Workspace> as Workspace;
 
 const ticket = {

@@ -52,9 +52,16 @@ vi.mock("@/lib/data", () => ({
 
 const { POST } = await import("@/app/api/inbound/route");
 const { rateLimitDurable } = await import("@/lib/rate-limit-store");
+const { notifyWorkspace } = await import("@/lib/notify");
+const { maybeSendAutoReply } = await import("@/lib/auto-reply-send");
 const data = await import("@/lib/data");
 
-const bakery = { id: 42, name: "Bakery", inboundEmail: "bakery@inbound.test" } satisfies Partial<Workspace> as Workspace;
+const bakery = {
+  id: 42,
+  name: "Bakery",
+  inboundEmail: "bakery@inbound.test",
+  senderEmail: null,
+} satisfies Partial<Workspace> as Workspace;
 const ticket86 = { id: 86, workspaceId: 42 } satisfies Partial<Ticket> as Ticket;
 const allowed = { ok: true, remaining: 5, limit: 60, retryAfterSeconds: 0 } satisfies RateLimitResult;
 
@@ -199,5 +206,123 @@ describe("a reply sent to replies@", () => {
     const res = await replyToFromAddress({});
     expect(data.findTicketByReferencedMessageIds).not.toHaveBeenCalled();
     expect(await res.json()).toMatchObject({ ignored: true });
+  });
+});
+
+/*
+  1 Jan 2027: a workspace can send from its own address, and may well forward
+  that address here. So an answer to the From, and our own mail to the owner,
+  now arrive at the workspace's address and not at replies@.
+*/
+describe("mail forwarded from an address the workspace sends from", () => {
+  const OWN = "hello@bakery.example";
+  const sender = { ...bakery, senderEmail: OWN };
+  const conversation = {
+    id: 86,
+    workspaceId: 42,
+    customerEmail: "Casey@example.com",
+    deletedAt: null,
+  } satisfies Partial<Ticket> as Ticket;
+
+  const arrives = (over: Record<string, unknown> = {}) =>
+    POST(
+      new Request("http://postbox.test/api/inbound", {
+        method: "POST",
+        headers: { "x-webhook-secret": SECRET },
+        body: JSON.stringify({
+          from: "Casey <casey@example.com>",
+          to: ["bakery@inbound.test"],
+          subject: "Re: Table for six on Saturday?",
+          text: "Could we make it 7:30?",
+          message_id: "<casey-3@example.com>",
+          headers: { "In-Reply-To": "<0102-ours@eu-west-1.amazonses.com>" },
+          ...over,
+        }),
+      }),
+    );
+  const filedAsNew = async (res: Response) => {
+    expect(res.status).toBe(201);
+    expect(data.createTicket).toHaveBeenCalledOnce();
+    expect(data.addMessage).not.toHaveBeenCalled();
+  };
+
+  beforeEach(() => {
+    vi.mocked(data.getWorkspaceByInboundEmail).mockResolvedValue(sender);
+    vi.mocked(data.findTicketByReferencedMessageIds).mockResolvedValue(conversation);
+    vi.mocked(data.createTicket).mockImplementation(
+      async (t) => ({ id: 101, workspaceId: t.workspaceId }) satisfies Partial<Ticket> as Ticket,
+    );
+  });
+
+  it("joins the conversation it answers, and is not acknowledged as a first message", async () => {
+    const res = await arrives();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, threadedInto: 86 });
+    // Looked for among their own conversations and nobody else's.
+    expect(data.findTicketByReferencedMessageIds).toHaveBeenCalledExactlyOnceWith(
+      ["<0102-ours@eu-west-1.amazonses.com>"],
+      42,
+    );
+    expect(vi.mocked(data.addMessage).mock.calls).toEqual([
+      [
+        {
+          ticketId: 86,
+          direction: "inbound",
+          body: "Could we make it 7:30?",
+          status: "open",
+          messageId: "<casey-3@example.com>",
+        },
+      ],
+    ]);
+    expect(notifyWorkspace).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ workspace: sender, ticket: conversation, kind: "reply" }),
+    );
+    expect(data.createTicket).not.toHaveBeenCalled();
+    expect(maybeSendAutoReply).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["from somebody else, who could have been sent a copy", { customerEmail: "ann@example.com" }],
+    ["to one in the trash, where nobody would see it", { deletedAt: new Date() }],
+  ])("is a new one when it is %s", async (_name, over) => {
+    vi.mocked(data.findTicketByReferencedMessageIds).mockResolvedValue({ ...conversation, ...over });
+    await filedAsNew(await arrives());
+  });
+
+  it("is a new one when it answers nothing we know of", async () => {
+    vi.mocked(data.findTicketByReferencedMessageIds).mockResolvedValue(null);
+    await filedAsNew(await arrives());
+  });
+
+  it("joins it just the same when the workspace is on Postbox's address", async () => {
+    vi.mocked(data.getWorkspaceByInboundEmail).mockResolvedValue(bakery);
+    expect(await (await arrives()).json()).toEqual({ ok: true, threadedInto: 86 });
+    expect(data.createTicket).not.toHaveBeenCalled();
+  });
+
+  it("is left out when it is something of ours come back", async () => {
+    const res = await arrives({ from: `Bakery <${OWN}>`, headers: { "X-Postbox-From": OWN } });
+    expect(await res.json()).toEqual({ ok: true, ignored: true, reason: "self" });
+    expect(data.createTicket).not.toHaveBeenCalled();
+    expect(data.addMessage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the owner wrote it", { from: `Bakery <${OWN}>`, headers: {} }],
+    [
+      "the owner wrote it, for answers to come here",
+      { from: `Bakery <${OWN}>`, headers: {}, reply_to: ["bakery@inbound.test"] },
+    ],
+    [
+      "another shop on Postbox sent it",
+      { from: "Florist <hello@florist.example>", headers: { "X-Postbox-From": "hello@florist.example" } },
+    ],
+    [
+      "another shop sent it, through a mailing list that puts this one's address on it",
+      { from: `Florist via Bakery <${OWN}>`, headers: { "X-Postbox-From": "hello@florist.example" } },
+    ],
+  ])("is an enquiry like any other when %s", async (_name, mail) => {
+    vi.mocked(data.findTicketByReferencedMessageIds).mockResolvedValue(null);
+    await filedAsNew(await arrives(mail));
   });
 });

@@ -10,7 +10,7 @@ import { parseHex, toHex } from "@/lib/email-colour";
 /**
  * PATCH /api/workspace  (authed)
  * Body: { name?, accent? } — updates the caller's own workspace.
- * (sendingEmail was removed: replies always send from our verified domain.)
+ * The address its emails come from has a route of its own, ./sender.
  */
 export async function PATCH(req: Request) {
   const { userId } = await auth();

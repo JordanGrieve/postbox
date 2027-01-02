@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Campaign, Ticket, TicketMessage, Workspace } from "@/db/schema";
 import type { RateLimitResult } from "@/lib/rate-limit";
 import type { AutoReplyDecision } from "@/lib/auto-reply-guards";
+import { EMAIL_FROM_ADDRESS } from "@/lib/config";
 
 /**
  * Every send path asks checkOutbound (lib/outbound-gate-store.ts) before the
@@ -26,6 +27,7 @@ const h = vi.hoisted(() => {
     rateLimitDurable: vi.fn(),
     addMessage: vi.fn(),
     recordUsage: vi.fn(),
+    retireSender: vi.fn(async () => {}),
   };
 });
 
@@ -36,6 +38,7 @@ vi.mock("@/lib/rate-limit-store", () => ({ rateLimitDurable: h.rateLimitDurable 
 vi.mock("@/lib/data", () => ({ addMessage: h.addMessage }));
 vi.mock("@/lib/usage-store", () => ({ recordUsage: h.recordUsage }));
 vi.mock("@/lib/email-quota-store", () => ({ recordTransactionalSend: vi.fn() }));
+vi.mock("@/lib/sending-domain-store", () => ({ retireSender: h.retireSender }));
 vi.mock("@/lib/suppressions", () => ({ suppressAddress: vi.fn() }));
 vi.mock("resend", () => ({
   Resend: class {
@@ -104,6 +107,7 @@ beforeEach(() => {
 
 const mailableWorkspace = {
   name: "Open Door Bakery",
+  senderEmail: null,
   inboundEmail: "bakery@inbound.postbox.test",
   legalName: "Open Door Bakery Ltd",
   postalAddress: "12 Mill Lane, Stroud, GL5 1AB",
@@ -166,6 +170,16 @@ describe("the welcome email", () => {
     expect(h.sendReplyEmail.mock.calls[0][0].html).toContain(`/logo/${key}.png"`);
   });
 
+  it("comes from the workspace's own address, with ours behind it, when it has one", async () => {
+    h.selectResults.push([], [{ ...mailableWorkspace, senderEmail: "hello@bakery.example" }]);
+    h.checkOutbound.mockResolvedValue(allowed);
+    await sendWelcomeEmail(subscriber);
+    expect(h.sendReplyEmail.mock.calls[0][0]).toMatchObject({
+      from: "Open Door Bakery <hello@bakery.example>",
+      backupFrom: `Open Door Bakery <${EMAIL_FROM_ADDRESS}>`,
+    });
+  });
+
   it("does not ask (and so spends no slot of the day) when it was never going to send", async () => {
     // No postal address: refused on the merits before the gate.
     h.selectResults.push([], [{ ...mailableWorkspace, postalAddress: null }]);
@@ -180,6 +194,7 @@ describe("the welcome email", () => {
 const confirmation = {
   workspaceId: 3,
   workspaceName: "Open Door Bakery",
+  workspaceSenderEmail: null,
   workspaceReplyTo: "hello@opendoorbakery.test",
   email: "maybe@customer.test",
   name: null,
@@ -200,11 +215,20 @@ describe("the double opt-in confirmation", () => {
     expect(await sendConfirmationEmail(confirmation)).toEqual({ sent: true });
     expect(h.sendReplyEmail).toHaveBeenCalledTimes(1);
   });
+
+  it("comes from the workspace's own address, with ours behind it, when it has one", async () => {
+    h.checkOutbound.mockResolvedValue(allowed);
+    await sendConfirmationEmail({ ...confirmation, workspaceSenderEmail: "hello@bakery.example" });
+    expect(h.sendReplyEmail.mock.calls[0][0]).toMatchObject({
+      from: "Open Door Bakery <hello@bakery.example>",
+      backupFrom: `Open Door Bakery <${EMAIL_FROM_ADDRESS}>`,
+    });
+  });
 });
 
 // ── The acknowledgement ──────────────────────────────────────────
 
-const ws = { id: 3, name: "Open Door Bakery" } satisfies Partial<Workspace>;
+const ws = { id: 3, name: "Open Door Bakery", senderEmail: null } satisfies Partial<Workspace>;
 const ticket = {
   id: 41,
   customerEmail: "someone@customer.test",
@@ -268,6 +292,39 @@ describe("the auto-reply", () => {
     expect(elsewhere).not.toBe(first);
   });
 
+  it("still goes, from ours and under the same key, when the workspace's own address is refused", async () => {
+    h.checkOutbound.mockResolvedValue(allowed);
+    h.resendSend.mockResolvedValueOnce({
+      data: null,
+      error: {
+        name: "validation_error",
+        message: "The bakery.example domain is not verified. Please, add and verify your domain",
+        statusCode: 403,
+      },
+      headers: null,
+    } satisfies ResendSendResult);
+
+    const outcome = await deliverDecidedAutoReply(
+      { ...ws, senderEmail: "hello@bakery.example" },
+      ticket,
+      decision,
+    );
+
+    expect(outcome).toEqual({ sent: true, providerId: "re_2" });
+    const [theirs, ours] = h.resendSend.mock.calls;
+    expect(theirs![0].from).toBe("Open Door Bakery <hello@bakery.example>");
+    expect(ours![0]).toEqual({
+      ...theirs![0],
+      from: `Open Door Bakery <${EMAIL_FROM_ADDRESS}>`,
+      headers: { ...theirs![0].headers, "X-Postbox-From": EMAIL_FROM_ADDRESS },
+    });
+    expect(theirs![0].headers).toMatchObject({ "X-Postbox-From": "hello@bakery.example" });
+    expect(ours![1]).toEqual(theirs![1]);
+    expect(h.retireSender.mock.calls).toEqual([["Open Door Bakery <hello@bakery.example>"]]);
+    // One email left, so one is counted.
+    expect(h.recordUsage).toHaveBeenCalledTimes(1);
+  });
+
   it("a held acknowledgement the gate refused is settled for good, not retried", () => {
     // A retry would fire the whole backlog the moment a pause is lifted, or
     // send past a trial's cap the next morning.
@@ -308,7 +365,8 @@ describe("a campaign batch", () => {
       campaignId: 9,
       limit: 50,
       deliver,
-      from: "news@mail.postbox.test",
+      from: "Open Door Bakery <news@mail.postbox.test>",
+      backupFrom: null,
       workspaceName: "Open Door Bakery",
       appUrl: "https://postbox.test",
       unsubscribeMailto: null,

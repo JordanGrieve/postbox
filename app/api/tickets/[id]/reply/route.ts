@@ -9,6 +9,7 @@ import { sendReplyEmail } from "@/lib/email";
 import { checkOutbound } from "@/lib/outbound-gate-store";
 import { buildReplyTo } from "@/lib/tickets";
 import { EMAIL_FROM_ADDRESS } from "@/lib/config";
+import { senderFor } from "@/lib/sender";
 
 /**
  * What every refusal answers with, and what a saved reply answers with (201).
@@ -65,8 +66,8 @@ export async function POST(
     return json({ error: "Select a client workspace first." } satisfies ReplyRefused, { status: 400 });
   }
 
-  // Replies send real email from our domain — cap the blast radius of a
-  // compromised or runaway account.
+  // Replies send real email through our mail account — cap the blast radius of
+  // a compromised or runaway account.
   const limit = await rateLimitDurable(`reply:${workspace.id}`, { max: 30 });
   if (!limit.ok) {
     return json(
@@ -114,11 +115,10 @@ export async function POST(
 
   // Send the email (best-effort — the outbound message is saved regardless so
   // the thread stays accurate even if delivery is misconfigured in dev).
-  // From is always our verified domain; the workspace name is the display name.
+  // From the workspace's own address when it has one, and ours when it does not.
   const emailResult = await sendReplyEmail({
     workspaceId: workspace.id,
-    from: EMAIL_FROM_ADDRESS,
-    fromName: workspace.name,
+    ...senderFor(workspace, EMAIL_FROM_ADDRESS),
     to: ticket.customerEmail,
     subject: ticket.subject.startsWith("Re:")
       ? ticket.subject

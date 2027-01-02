@@ -318,13 +318,19 @@ export async function listWorkspaceSummaries(): Promise<WorkspaceSummary[]> {
  */
 export async function findTicketByReferencedMessageIds(
   messageIds: string[],
+  workspaceId?: number,
 ): Promise<Ticket | null> {
   if (messageIds.length === 0) return null;
   const rows = await db
     .selectDistinct({ ticketId: ticketMessages.ticketId, workspaceId: tickets.workspaceId })
     .from(ticketMessages)
     .innerJoin(tickets, eq(ticketMessages.ticketId, tickets.id))
-    .where(sql`${ticketMessages.messageId} IN (${sql.join(messageIds.map((id) => sql`${id}`), sql`, `)})`)
+    .where(
+      and(
+        sql`${ticketMessages.messageId} IN (${sql.join(messageIds.map((id) => sql`${id}`), sql`, `)})`,
+        workspaceId === undefined ? undefined : eq(tickets.workspaceId, workspaceId),
+      ),
+    )
     .limit(2);
   if (rows.length !== 1) return null;
   return getTicket(rows[0].workspaceId, rows[0].ticketId);
@@ -393,6 +399,10 @@ export async function backfillOutboundMessageId(
  * from. Admin-only callers must double-confirm first. Returns the deleted
  * row's id and name, or null if id didn't exist.
  *
+ * sendingDomainId is the mail provider's id for the workspace's own domain. The
+ * cascade takes our row and not theirs, so the caller passes it to
+ * forgetAtProvider (lib/sending-domain-store.ts).
+ *
  * ── ITS PEOPLE'S ACCESS REQUESTS ──
  * A teammate may have asked for access from /no-access before they were
  * invited, and that request (pending or declined, so no workspace_id) holds
@@ -406,7 +416,7 @@ export async function backfillOutboundMessageId(
  */
 export async function deleteWorkspace(
   id: number,
-): Promise<{ id: number; name: string } | null> {
+): Promise<{ id: number; name: string; sendingDomainId: string | null } | null> {
   const res = await db.execute(sql`
     WITH people_requests AS (
       DELETE FROM access_requests
@@ -416,10 +426,13 @@ export async function deleteWorkspace(
     )
     DELETE FROM workspaces
     WHERE id = ${id}
-    RETURNING id, name, (SELECT count(*) FROM people_requests)::int AS requests_deleted
+    RETURNING id, name, (SELECT count(*) FROM people_requests)::int AS requests_deleted,
+      (SELECT provider_id FROM sending_domains WHERE workspace_id = ${id}) AS sending_domain_id
   `);
-  const row = res.rows[0] as { id: number; name: string } | undefined;
-  return row ? { id: row.id, name: row.name } : null;
+  const row = res.rows[0] as
+    | { id: number; name: string; sending_domain_id: string | null }
+    | undefined;
+  return row ? { id: row.id, name: row.name, sendingDomainId: row.sending_domain_id } : null;
 }
 
 /**
@@ -566,6 +579,8 @@ export type WorkspaceExport = {
   workspace: {
     name: string;
     inboundEmail: string;
+    /** Their own address, which their email comes from. Null for Postbox's. */
+    senderEmail: string | null;
     createdAt: Date | null;
   };
   tickets: {
@@ -795,6 +810,7 @@ export async function exportWorkspaceData(
     workspace: {
       name: workspace.name,
       inboundEmail: workspace.inboundEmail,
+      senderEmail: workspace.senderEmail,
       createdAt: workspace.createdAt,
     },
     tickets: ticketRows,

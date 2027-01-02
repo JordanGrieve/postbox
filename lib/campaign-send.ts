@@ -25,6 +25,7 @@ import {
   AMBIGUOUS_RETRY_HOURS,
   failureOutcome,
 } from "./delivery-failure";
+import type { Sender } from "./sender";
 import { budgetFor } from "./usage";
 import { recordUsage } from "./usage-store";
 import {
@@ -47,7 +48,6 @@ import {
   sanitiseStoredProducts,
   copyCampaignName,
   listUnsubscribeHeaders,
-  campaignFromHeader,
   mailableSender,
   renderCampaign,
   selectAudience,
@@ -1106,9 +1106,8 @@ function* chunks<T>(items: readonly T[], size: number): Generator<T[]> {
  * decoration: Gmail and Yahoo require one-click unsubscribe from bulk senders,
  * and a send path that can forget them is a send path that will.
  */
-export type OutboundCampaignEmail = {
+export type OutboundCampaignEmail = Sender & {
   to: string;
-  from: string;
   /**
    * Where a subscriber's reply goes: the workspace's inbound address, so it
    * lands in its inbox as a conversation. Required (null to omit) so no send
@@ -1362,8 +1361,12 @@ export async function sendCampaignBatch(input: {
   /** How many rows to attempt. Keep well under any provider rate limit. */
   limit: number;
   deliver: CampaignDeliverer;
-  /** Envelope sender. Must be on the MARKETING domain, not replies@. */
+  /**
+   * Who it is from: both halves of what senderFor (lib/sender.ts) gives.
+   * Postbox's address in it must be on the MARKETING domain, not replies@.
+   */
   from: string;
+  backupFrom: string | null;
   workspaceName: string;
   /** Absolute app URL — passed in, never read from lib/config here. */
   appUrl: string;
@@ -1556,9 +1559,9 @@ export async function sendCampaignBatch(input: {
     try {
       accepted = await input.deliver({
         to: row.email,
-        // The client's name over the shared verified address — see
-        // campaignFromHeader. The ADDRESS is unchanged.
-        from: campaignFromHeader(input.workspaceName, input.from),
+        // Whole headers already, the client's name on each. See senderFor.
+        from: input.from,
+        backupFrom: input.backupFrom,
         replyTo: input.replyTo,
         subject: rendered.subject,
         text: rendered.text,
@@ -1667,6 +1670,8 @@ export type DueCampaign = {
   id: number;
   workspaceId: number;
   workspaceName: string;
+  /** The workspace's own address to send from, or null for Postbox's. */
+  senderEmail: string | null;
   /** CAN-SPAM identity, carried from the owning workspace. Both nullable. */
   legalName: string | null;
   postalAddress: string | null;
@@ -1871,6 +1876,7 @@ export async function claimDueCampaigns(
       id: campaigns.id,
       workspaceId: campaigns.workspaceId,
       workspaceName: workspaces.name,
+      senderEmail: workspaces.senderEmail,
       // Read here rather than in the sweep so the identity travels with the
       // campaign it belongs to. Both nullable; sendCampaignBatch refuses the
       // batch when the address is absent.

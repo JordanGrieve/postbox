@@ -26,6 +26,7 @@ import { isSelfAddress } from "../lib/auto-reply-guards";
 const WORKSPACE = {
   inboundEmail: "bakery-a1b2@postbox.help",
   sendingEmail: "hello@bramblebakery.co.uk",
+  senderEmail: null,
 };
 
 describe("isSelfAddress — never acknowledge one of our own mailboxes", () => {
@@ -54,6 +55,16 @@ describe("isSelfAddress — never acknowledge one of our own mailboxes", () => {
 
   it("lets a genuine customer through", () => {
     expect(isSelfAddress("alex@example.com", WORKSPACE)).toBe(false);
+  });
+
+  it("matches the address a workspace sends from, once it has its own", () => {
+    // That mailbox is forwarded here, and unlike Postbox's own address the
+    // inbound route takes mail from it, so nothing else would stop the loop.
+    const own = { ...WORKSPACE, senderEmail: "orders@shop.example.com" };
+    expect(isSelfAddress("Orders@shop.example.com", own)).toBe(true);
+    expect(isSelfAddress("orders+web@shop.example.com", own)).toBe(true);
+    expect(isSelfAddress("someone@shop.example.com", own)).toBe(false);
+    expect(isSelfAddress("orders@shop.example.com", WORKSPACE)).toBe(false);
   });
 
   /**

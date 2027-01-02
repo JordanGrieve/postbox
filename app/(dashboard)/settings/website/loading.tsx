@@ -6,7 +6,7 @@ export default function WebsiteLoading() {
     <SettingsRowsSkeleton
       label="Loading website and email settings"
       title="Website & email"
-      sub="How messages get to you, and where your replies come from."
+      sub="How messages get to you, and where your emails come from."
       groups={[
         {
           heading: "Getting messages in",
@@ -24,7 +24,14 @@ export default function WebsiteLoading() {
         },
         {
           heading: "Sending",
-          rows: [{ label: "Your replies come from", value: "Your business <replies@postbox.help>" }],
+          rows: [
+            {
+              label: "Your replies come from",
+              value: "Your business <replies@postbox.help>",
+              action: "Use your own address",
+              edits: true,
+            },
+          ],
         },
         {
           heading: "Your data",

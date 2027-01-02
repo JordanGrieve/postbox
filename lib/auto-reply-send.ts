@@ -28,6 +28,8 @@ import {
 } from "./auto-reply";
 import { rateLimitDurable } from "./rate-limit-store";
 import { checkOutbound } from "./outbound-gate-store";
+import { senderFor, sendFrom, sentFrom } from "./sender";
+import { retireSender } from "./sending-domain-store";
 import { sweepDeadlineReached } from "./campaign-cron";
 import {
   checkAutoReplyRateLimits,
@@ -233,7 +235,7 @@ function hasResendKey(): boolean {
  * dangerous — see the sweep's header.
  */
 export async function deliverDecidedAutoReply(
-  workspace: Pick<Workspace, "id" | "name">,
+  workspace: Pick<Workspace, "id" | "name" | "senderEmail">,
   ticket: Pick<Ticket, "id" | "customerEmail" | "replyToken">,
   decision: Extract<AutoReplyDecision, { send: true }>,
 ): Promise<AutoReplyOutcome> {
@@ -269,30 +271,35 @@ export async function deliverDecidedAutoReply(
   // this existing ticket rather than opening a new one — and we only ever
   // acknowledge ticket CREATION, so the exchange dies there.
   const replyTo = buildReplyTo(ticket.id, ticket.replyToken);
-  const { data, error } = await resend.emails.send(
-    {
-      // Always our verified domain; the workspace name is the display name.
-      from: `${workspace.name} <${EMAIL_FROM_ADDRESS}>`,
-      to: [ticket.customerEmail],
-      subject: decision.subject,
-      text: decision.body,
-      replyTo,
-      headers: {
-        // RFC 3834 — tells other well-behaved responders not to reply to this.
-        "Auto-Submitted": "auto-replied",
-        Precedence: "auto_reply",
-        // Exchange/Outlook's equivalent.
-        "X-Auto-Response-Suppress": "All",
-      },
-    },
-    // One acknowledgement per ticket, so one key per ticket. A connection that
-    // drops before the answer comes back here as an error, though the email
-    // may have gone, and the sweep tries it again. For 24 hours Resend sends
-    // nothing for a key it has seen: it repeats its first answer, or refuses
-    // if the message was edited in between. The reply address and not the
-    // ticket id: ids repeat from one database to the next, and the address
-    // carries the ticket's own token.
-    { idempotencyKey: `auto-reply/${replyTo}` },
+  const { data, error } = await sendFrom(
+    senderFor(workspace, EMAIL_FROM_ADDRESS),
+    (from) =>
+      resend.emails.send(
+        {
+          from,
+          to: [ticket.customerEmail],
+          subject: decision.subject,
+          text: decision.body,
+          replyTo,
+          headers: {
+            ...sentFrom(from),
+            // RFC 3834 — tells other well-behaved responders not to reply to this.
+            "Auto-Submitted": "auto-replied",
+            Precedence: "auto_reply",
+            // Exchange/Outlook's equivalent.
+            "X-Auto-Response-Suppress": "All",
+          },
+        },
+        // One acknowledgement per ticket, so one key per ticket. A connection that
+        // drops before the answer comes back here as an error, though the email
+        // may have gone, and the sweep tries it again. For 24 hours Resend sends
+        // nothing for a key it has seen: it repeats its first answer, or refuses
+        // if the message was edited in between. The reply address and not the
+        // ticket id: ids repeat from one database to the next, and the address
+        // carries the ticket's own token.
+        { idempotencyKey: `auto-reply/${replyTo}` },
+      ),
+    retireSender,
   );
 
   if (error) {

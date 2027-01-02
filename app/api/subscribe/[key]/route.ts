@@ -229,6 +229,7 @@ export async function POST(
   await sendConfirmationEmail({
     workspaceId: workspace.id,
     workspaceName: workspace.name,
+    workspaceSenderEmail: workspace.senderEmail,
     workspaceReplyTo: workspace.sendingEmail ?? workspace.inboundEmail,
     email: parsed.value.email,
     name: parsed.value.name,

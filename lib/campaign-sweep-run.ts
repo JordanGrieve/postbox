@@ -17,6 +17,8 @@ import { createCampaignDeliverer } from "./deliver";
 import { recordTransactionalSend } from "./email-quota-store";
 import { emailLogos } from "./brand-logo";
 import { APP_URL } from "./config";
+import { senderFor } from "./sender";
+import { retireSender } from "./sending-domain-store";
 
 /**
  * One pass of the send loop, shared by the scheduled sweep and by "Send now".
@@ -82,7 +84,10 @@ export async function runCampaignSweep(options?: {
   try {
     // Campaign recipients leave through the same Resend allowance as ticket
     // acknowledgements, so they are counted the same way.
-    deliver = createCampaignDeliverer({ onSent: recordTransactionalSend });
+    deliver = createCampaignDeliverer({
+      onSent: recordTransactionalSend,
+      onSenderRefused: retireSender,
+    });
   } catch (err) {
     return {
       ok: false,
@@ -122,7 +127,13 @@ export async function runCampaignSweep(options?: {
         campaignId: campaign.id,
         limit: recipientsPerCampaign,
         deliver,
-        from: envelope.envelope.from,
+        // Each campaign from its own workspace's address. If that one is
+        // refused the deliverer uses ours, so a shop's broken domain never
+        // reaches the providerDown stop below, which is for everybody.
+        ...senderFor(
+          { name: campaign.workspaceName, senderEmail: campaign.senderEmail },
+          envelope.envelope.from,
+        ),
         workspaceName: campaign.workspaceName,
         // Passed in, never read from lib/config inside the send loop — that
         // module must stay safe to reach from a client component.

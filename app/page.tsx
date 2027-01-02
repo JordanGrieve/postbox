@@ -210,7 +210,8 @@ export default function LandingPage() {
         {/*
           Setup with nothing in the domain settings (Jordan, 25 Nov 2026:
           "this is a sell"). True because replies and newsletters send from
-          Postbox's own verified address under the business's name;
+          Postbox's own verified address under the business's name until a
+          business asks for its own (1 Jan 2027);
           tests/marketing-site.test.ts fails if the send path stops doing that.
         */}
         <section className="home-section home-wrap" id="setup">
@@ -219,7 +220,8 @@ export default function LandingPage() {
           <p className="home-sub">
             Most email tools want records added to your domain before they will
             send anything, which usually means finding whoever set up your
-            website. Postbox doesn&rsquo;t.
+            website. Postbox doesn&rsquo;t. Sending from your own address is
+            there later, if you want it.
           </p>
 
           <div className="home-grid">

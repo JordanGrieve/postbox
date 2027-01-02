@@ -398,6 +398,9 @@ const TENANT_TABLES = [
   "campaigns",
   "campaign_recipients",
   "sending_domains",
+  // 1 Jan 2027: the first workspace a domain's records were given to. Outlives
+  // the workspace on purpose, so nobody else can add its domain (db/schema.ts).
+  "sending_domain_owners",
   // 1 Jan 2027: the pictures at the top of a client's newsletters. Written for
   // one workspace; read by its random key alone, because whoever opens the
   // newsletter has no session (readBrandLogo).
@@ -581,6 +584,48 @@ const EXEMPT: Exemption[] = [
       "travels with each claimed row rather than being assumed by whatever " +
       "sends it. Every guard is then re-derived from that workspace at send " +
       "time, which is what stops a held reply becoming a mail loop.",
+  },
+  {
+    file: "lib/sending-domain-store.ts",
+    match: /INSERT INTO sending_domains[\s\S]*FROM workspaces WHERE id = \$\{workspaceId\}/,
+    why:
+      "setSenderAddress claiming a domain. The new row's workspace_id is the " +
+      "id of the one workspace it selects from, so it can only be that one's. " +
+      "ON CONFLICT DO NOTHING means it never changes a row that is there, and " +
+      "tests/db/sending-domain.test.ts has two workspaces ask for one domain.",
+  },
+  {
+    file: "lib/sending-domain-store.ts",
+    match: /UPDATE sending_domains d[\s\S]*FROM seen WHERE d\.provider_id = seen\.provider_id/,
+    why:
+      "Writing down what the mail provider says, for everybody at once on a " +
+      "schedule. Each row is found by the provider's id for it, which is " +
+      "unique, comes from our own rows and is never given by a caller. The " +
+      "workspace it then writes is the one that row returns.",
+  },
+  {
+    file: "lib/sending-domain-store.ts",
+    match: /UPDATE sending_domains d[\s\S]*w\.sender_email = \$\{addressIn\(from\)\}/,
+    why:
+      "retireSender: the provider has just refused this address. It is found " +
+      "by the address itself, which comes from the workspace's own row at the " +
+      "moment of sending, and one domain belongs to one workspace. Each row " +
+      "changed is the one joined to that workspace.",
+  },
+  {
+    file: "lib/sending-domain-store.ts",
+    match: /DELETE FROM sending_domains\s+WHERE \(verified_at IS NULL AND created_at </,
+    why:
+      "dropAbandonedDomains: the daily tidy-up, for every workspace, by age. " +
+      "It can only reach a domain that never once worked, so no address in " +
+      "use goes with it, and its caller only counts them.",
+  },
+  {
+    file: "lib/sending-domain-store.ts",
+    match: /DELETE FROM sending_domain_owners o\s+WHERE proven_at IS NULL AND given_at </,
+    why:
+      "dropAbandonedDomains again: forgetting whose a domain was, by age, " +
+      "once nobody has a row for it. Never one that has worked.",
   },
 ];
 

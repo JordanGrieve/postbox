@@ -1053,7 +1053,9 @@ export function emailAccent(
  *
  * The ADDRESS is unchanged: one verified domain, one envelope, the
  * reputation-isolation argument for the marketing subdomain intact. Only the
- * display name varies, per workspace.
+ * display name varies, per workspace. Since 1 Jan 2027 a workspace can have an
+ * address of its own as well. senderFor (lib/sender.ts) puts the name on that
+ * with this too, and decides which of the two an email is from.
  *
  * ── QUOTING ──
  * A display name containing a comma, a quote or any other RFC 5322 "special"
@@ -1076,12 +1078,14 @@ export function campaignFromHeader(
   const angled = /<([^>]+)>/.exec(address);
   const bare = (angled ? angled[1] : address).trim();
 
-  const name = workspaceName.trim();
+  // Resend refuses the whole email over an angle bracket in the name, quoted or
+  // not (tried 1 Jan 2027), and a line break has no business in a header.
+  const name = workspaceName.replace(/[<>\p{Cc}]+/gu, " ").replace(/ {2,}/g, " ").trim();
   if (!name) return bare;
 
   // Quote only when it is needed, so the common case stays readable in a
   // header a person may have to debug.
-  const needsQuoting = /[(),.:;<>@[\]\\"]/.test(name);
+  const needsQuoting = /[(),.:;@[\]\\"]/.test(name);
   if (!needsQuoting) return `${name} <${bare}>`;
 
   const escaped = name.replace(/([\\"])/g, "\\$1");

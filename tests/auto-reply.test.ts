@@ -25,6 +25,7 @@ const WORKSPACE = {
   name: "Bramble Bakery",
   inboundEmail: `bakery-a1b2c3@${INBOUND_DOMAIN}`,
   sendingEmail: "hello@bramblebakery.co.uk",
+  senderEmail: null,
 };
 
 // ── token substitution ───────────────────────────────────────────

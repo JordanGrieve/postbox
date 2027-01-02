@@ -45,8 +45,16 @@ export const workspaces = pgTable("workspaces", {
   apiKey: text("api_key").notNull().unique(),
   // Address clients forward their mail to, e.g. "bakery@inbound.yourapp.com".
   inboundEmail: text("inbound_email").notNull().unique(),
-  // Address replies are sent *from* (the client's own address).
+  // The address the owner signed up with. Nothing is sent from it, whatever the
+  // name says: that is senderEmail.
   sendingEmail: text("sending_email").notNull(),
+  /**
+   * The workspace's own address, which its email comes from (1 Jan 2027). Null
+   * means Postbox's. Set only while its domain is verified, by
+   * lib/sending-domain-store.ts and nothing else. Read it through senderFor in
+   * lib/sender.ts.
+   */
+  senderEmail: text("sender_email"),
   // Accent scheme key (see lib/theme). Cosmetic only.
   accent: text("accent").notNull().default("terracotta"),
   // ── CAN-SPAM identification. NOT cosmetic, and NOT optional at send time ──
@@ -1652,63 +1660,104 @@ export const campaignRecipients = pgTable(
   ],
 );
 
-export type DomainVerificationStatus = "pending" | "verified" | "failed";
+/**
+ * Where a workspace's own domain has got to. Ours, not Resend's seven: see
+ * statusFromProvider in lib/sending-domain.ts.
+ *
+ *  - pending: waiting for its DNS records to be found
+ *  - verified: its email comes from there
+ *  - failed: the records were never found, or have gone
+ */
+export type SendingDomainStatus = "pending" | "verified" | "failed";
+
+/** One DNS record the owner of a domain adds, as Resend gave it. */
+export type DnsRecord = {
+  type: "MX" | "TXT" | "CNAME";
+  /** What goes in the DNS provider's name box: "send", not "send.shop.com". */
+  name: string;
+  value: string;
+  /** Only an MX record has one. */
+  priority: number | null;
+  /** Whether Resend has found it. */
+  found: boolean;
+};
 
 /**
- * Custom sending domain. Each auth mechanism verifies independently — SPF and
- * DKIM can pass while DMARC is still missing — so they get a column each
- * rather than one rolled-up state.
+ * The domain a workspace's email comes from, in place of ours.
  *
- * ── NOTHING READS OR WRITES THIS YET ──
- * Declared unused on 23 August 2026, and asserted by tests/unused-tables.test.ts
- * so it cannot quietly gain a writer without somebody deciding to.
+ * ── WHAT IT IS FOR (Jordan, 1 Jan 2027) ──
+ * Every workspace sent from postbox.help, and a shop's newsletter went to spam:
+ * the name was the shop's and the address was not. This is the shop's own
+ * address, and the only thing in the product that asks anybody to touch DNS.
  *
- * UNBUILT, not abandoned. This is the table behind "send newsletters from
- * @theirdomain.com instead of ours", which is the ONLY thing in the product
- * that ever requires a client to touch DNS — worth knowing, because clients ask
- * whether they need to and today the answer is no.
+ * The table was declared in August 2026 and nothing wrote to it until now.
  *
- * Today every workspace sends from the platform's own verified subdomain
- * (news.postbox.help), so one reputation carries every tenant's mail. That is
- * simpler and it is the reason a single client's bounce rate is everybody's
- * problem, which is what this table would eventually fix.
+ * ── ONE EACH ──
+ * A workspace has one domain and a domain has one workspace. Resend holds a
+ * name once for the whole account, so two could not both have it there either.
  *
+ * The address in use is workspaces.sender_email, which only
+ * lib/sending-domain-store.ts writes, in the same statement as the status here.
  */
-export const sendingDomains = pgTable(
-  "sending_domains",
-  {
-    id: serial("id").primaryKey(),
-    workspaceId: integer("workspace_id")
-      .notNull()
-      .references(() => workspaces.id, { onDelete: "cascade" }),
-    domain: text("domain").notNull(),
-    // DNS selector for the DKIM TXT record we ask the client to publish.
-    dkimSelector: text("dkim_selector"),
-    spfStatus: text("spf_status")
-      .$type<DomainVerificationStatus>()
-      .notNull()
-      .default("pending"),
-    dkimStatus: text("dkim_status")
-      .$type<DomainVerificationStatus>()
-      .notNull()
-      .default("pending"),
-    dmarcStatus: text("dmarc_status")
-      .$type<DomainVerificationStatus>()
-      .notNull()
-      .default("pending"),
-    // Null until the first DNS check runs.
-    lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (t) => [
-    uniqueIndex("sending_domains_workspace_domain_idx").on(
-      t.workspaceId,
-      t.domain,
-    ),
-  ],
-);
+export const sendingDomains = pgTable("sending_domains", {
+  id: serial("id").primaryKey(),
+  workspaceId: integer("workspace_id")
+    .notNull()
+    .unique()
+    .references(() => workspaces.id, { onDelete: "cascade" }),
+  /** Lower case, as in an address: "shop.com". */
+  domain: text("domain").notNull().unique(),
+  /** The part before the @. */
+  localPart: text("local_part").notNull(),
+  /** Resend's id for it. Null for the moment between our row and theirs. */
+  providerId: text("provider_id").unique(),
+  status: text("status").$type<SendingDomainStatus>().notNull().default("pending"),
+  records: jsonb("records").$type<DnsRecord[]>().notNull().default([]),
+  /**
+   * Who runs its DNS, if Resend can add the records there after the owner signs
+   * in and says yes ("godaddy"). Null when they have to be copied across.
+   */
+  dnsProvider: text("dns_provider"),
+  /** When it first worked. Null for one nobody has finished setting up. */
+  verifiedAt: timestamp("verified_at", { withTimezone: true }),
+  /** Null until the first check. */
+  lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * Whose domain it is, as far as we know: the first workspace that was given its
+ * DNS records.
+ *
+ * ── A DOMAIN STAYS THEIRS AFTER THEY HAVE GONE (1 Jan 2027) ──
+ * Resend gives a domain the same key every time it is added (tried against the
+ * real thing). So a shop that leaves, with its records still in its DNS, would
+ * let whoever added the domain next pass the check at once and send as that
+ * shop. A shop still waiting for somebody to add its records is in the same
+ * danger, which is why this is written when it asks for them and not when they
+ * are found. Only the workspace here can add the domain. DEPLOYMENT.md says how
+ * to hand one over to another.
+ *
+ * No foreign key, on purpose: deleting the workspace must not free its domain.
+ * Workspace ids are never used twice.
+ */
+export const sendingDomainOwners = pgTable("sending_domain_owners", {
+  domain: text("domain").primaryKey(),
+  workspaceId: integer("workspace_id").notNull(),
+  /** Resend's id for it when they were last given its records, so one that should
+   *  have gone from there and did not can be told from everything else in the
+   *  account. Null until they have been given them. */
+  providerId: text("provider_id"),
+  /** Since when Resend may have added it for them without our hearing its id. Null
+   *  once we know. A row with neither this nor an id, and that has never worked,
+   *  would say nothing, so there is none. */
+  askedAt: timestamp("asked_at", { withTimezone: true }),
+  /** When they last asked for its records, or were given them. */
+  givenAt: timestamp("given_at", { withTimezone: true }).notNull().defaultNow(),
+  /** When it first worked. Null until then, and only then is it ever forgotten
+   *  (FORGOTTEN_AFTER_DAYS in lib/sending-domain.ts). */
+  provenAt: timestamp("proven_at", { withTimezone: true }),
+});
 
 export type Workspace = typeof workspaces.$inferSelect;
 /**

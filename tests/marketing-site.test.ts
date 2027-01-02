@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { getTableColumns } from "drizzle-orm";
 import { readCss } from "./css-source";
+import { workspaces } from "../db/schema";
 import { pageMetadata } from "../lib/page-metadata";
 import { PUBLIC_CONTACT_EMAIL, OPERATOR_TRADING_AS } from "../lib/config";
+import { senderFor } from "../lib/sender";
 
 /**
  * The public site after the 21 Nov 2026 rework (landing-page critique).
@@ -62,6 +65,9 @@ describe("the homepage sells setup with no DNS changes", () => {
     us to their DNS records ... this is a sell." Most rivals make a business
     add records before they can send as its domain; Postbox sends from its own
     verified address under the business's name, so there is nothing to add.
+
+    Since 1 Jan 2027 a business can choose to add them, and send from its own
+    address. What the homepage sells is that nobody has to.
   */
   it("says so in a heading of its own", () => {
     expect(PAGES.home).toMatch(/<h2 className="home-h2">[^<]*DNS[^<]*<\/h2>/);
@@ -74,13 +80,21 @@ describe("the homepage sells setup with no DNS changes", () => {
     expect(PAGES.home).toContain("SETUP_POINTS.map(");
   });
 
-  it("stays true: replies go out from Postbox's own address, not the business's domain", () => {
-    // If replies ever send from a client's domain, that domain needs DNS
-    // records and the homepage claim becomes false. Change both together.
+  it("stays true: until a business asks for more, its email goes out from Postbox's own address", () => {
+    // If a new workspace ever needed its own domain to send, that domain would
+    // need DNS records and the homepage claim would be false. Change both
+    // together.
+    expect(getTableColumns(workspaces).senderEmail).toMatchObject({
+      notNull: false,
+      hasDefault: false,
+    });
+    expect(
+      senderFor({ name: "Open Door Bakery", senderEmail: null }, "replies@postbox.help"),
+    ).toEqual({ from: "Open Door Bakery <replies@postbox.help>", backupFrom: null });
     const reply = read("app/api/tickets/[id]/reply/route.ts");
-    expect(reply).toContain("from: EMAIL_FROM_ADDRESS");
-    const campaigns = read("lib/campaign-send.ts");
-    expect(campaigns).toContain("from: campaignFromHeader(input.workspaceName, input.from)");
+    expect(reply).toContain("...senderFor(workspace, EMAIL_FROM_ADDRESS)");
+    const newsletters = read("lib/campaign-sweep-run.ts");
+    expect(newsletters).toMatch(/\.\.\.senderFor\([^;]*envelope\.envelope\.from,/);
   });
 });
 
