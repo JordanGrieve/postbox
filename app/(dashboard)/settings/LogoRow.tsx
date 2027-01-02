@@ -4,7 +4,7 @@ import Image from "next/image";
 import { useId, useRef, useState } from "react";
 import { Button } from "@/components/Button";
 import type { LogoGround } from "@/db/schema";
-import { LOGO_BOX, fitWithin, type EmailLogo, type EmailLogos } from "@/lib/brand-logo";
+import { LOGO_BOX, LOGO_PAPER, fitWithin, type EmailLogo, type EmailLogos } from "@/lib/brand-logo";
 import { LOGO_ACCEPT, readLogoFile } from "@/lib/logo-file";
 import {
   EditorActions,
@@ -36,7 +36,7 @@ export default function LogoRow({
       empty={!logo}
       read={
         logo ? (
-          <LogoSample logo={logo} name={name} />
+          <LogoSample ground={ground} logo={logo} name={name} />
         ) : (
           <span className="stg-biz-value stg-biz-value--empty">
             {logos
@@ -52,10 +52,10 @@ export default function LogoRow({
   );
 }
 
-/** The logo at the size an email shows it. The background is in the picture. */
-function LogoSample({ logo, name }: { logo: EmailLogo; name: string }) {
+/** The logo at the size an email shows it, on the background it goes on there. */
+function LogoSample({ ground, logo, name }: { ground: LogoGround; logo: EmailLogo; name: string }) {
   return (
-    <span className="stg-logo">
+    <span className="stg-logo" style={{ background: LOGO_PAPER[ground] }}>
       {/* unoptimized: it is already a small PNG, and a freshly chosen one is
           in this page's memory, where the optimiser cannot fetch it. */}
       <Image
@@ -139,7 +139,7 @@ function LogoEditor({
       </span>
       {shown && (
         <span className="stg-brand-row">
-          <LogoSample logo={shown} name={name} />
+          <LogoSample ground={ground} logo={shown} name={name} />
           {stored && !picked && (
             <Button
               variant="secondary"

@@ -187,6 +187,12 @@ describe("each look is the shape it says it is", () => {
         expect(html).toMatch(/<html lang="en-GB">/);
         expect(html).toContain("<title>Saturdays</title>");
       });
+
+      // Gmail's documented opt-out, in its exact words. See emailHead.
+      it("asks Gmail to leave its colours alone only if it is the black one", () => {
+        const schemes = [...html.matchAll(/<meta name="color-scheme" content="([^"]*)"/g)].map((m) => m[1]);
+        expect(schemes).toEqual([key === "editorial" ? "light only" : "light"]);
+      });
     });
   }
 });
