@@ -415,7 +415,7 @@ export default function PrivacyPage() {
         record of what our own staff did, described above, we keep a note of any
         domain of its own the workspace asked to send email from, and when, so
         that nobody else can use Postbox to send as it. We drop the note after
-        90 days if the domain was never used.
+        90 days if its setup was never finished, and keep it otherwise.
       </p>
       <p>
         Beyond that, the honest position is that the software has no

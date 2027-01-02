@@ -13,8 +13,12 @@
  *
  * Pure, no imports: safe in client components and the edge.
  */
-export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** No address is longer (RFC 5321). Asked before the pattern, whose work grows
+ *  with the square of the length: 128,000 characters took it ten seconds. */
+const EMAIL_MAX = 254;
 
 export function looksLikeEmail(email: string): boolean {
-  return EMAIL_PATTERN.test(email);
+  return email.length <= EMAIL_MAX && EMAIL_PATTERN.test(email);
 }

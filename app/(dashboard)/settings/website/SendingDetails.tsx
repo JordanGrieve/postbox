@@ -237,13 +237,16 @@ function RecordsRow({
   const removal = useSave(SENDER, { method: "DELETE" });
   const provider = domain.dnsProvider && dnsProviderName(domain.dnsProvider);
   const empty = domain.records.length === 0;
+  // A check takes seconds, and it can be removed meanwhile. The answer would
+  // put it back on the screen.
+  const gone = useRef(false);
 
   async function checkNow() {
     if (check.saving || removal.saving) return;
     removal.clearError();
     onChecking();
     const answer = await check.save(null);
-    if (answer) onChecked(answer.domain);
+    if (answer && !gone.current) onChecked(answer.domain);
   }
 
   return (
@@ -300,7 +303,10 @@ function RecordsRow({
             domain={domain}
             variant={empty ? "secondary" : "tertiary"}
             removal={removal}
-            onRemoved={onRemoved}
+            onRemoved={() => {
+              gone.current = true;
+              onRemoved();
+            }}
           />
         </div>
         <LiveRegion kind="alert" className="stg-identity-warn stg-biz-error">

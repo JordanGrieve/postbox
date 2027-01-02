@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Workspace } from "../db/schema";
+import type { Viewer } from "../lib/viewer";
 
 /** The screens that print the address emails come from print the one in use. */
 
@@ -19,6 +20,8 @@ vi.mock("@/lib/viewer", () => ({
   resolveViewer: async () => ({
     isAdmin: false,
     email: "owner@bakery.example",
+    agentEmail: "owner@bakery.example",
+    agentRole: "owner",
     workspace: {
       id: 3,
       name: "Open Door Bakery",
@@ -31,8 +34,8 @@ vi.mock("@/lib/viewer", () => ({
       brandAccentHex: null,
       brandSignOff: null,
       brandLogo: null,
-    } satisfies Partial<Workspace>,
-  }),
+    } satisfies Partial<Workspace> as Workspace,
+  }) satisfies Viewer,
 }));
 
 vi.mock("@/lib/welcome-store", async () => ({
