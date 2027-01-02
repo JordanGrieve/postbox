@@ -16,6 +16,7 @@ import { initials } from "@/lib/ticket-format";
 import { Icon, BrandMark, OverflowIcon } from "./icons";
 import type { MailCountsDTO } from "./types";
 import { SETTINGS_SECTIONS, settingsSectionFor } from "@/lib/settings-sections";
+import { holdPageStill } from "@/lib/hold-page-still";
 import { firstFocusable, inertOutside } from "@/lib/modal-focus";
 import type { AgentRole } from "@/db/schema";
 
@@ -35,10 +36,10 @@ export const DRAWER_QUERY = "(max-width: 1024px)";
  * elsewhere and cannot be asked for them.
  *
  * The drawer reuses the pb-* classes already in globals.css (pb-sidebar,
- * pb-scrim, pb-topbar). Those solve scroll-locking behind an
- * open drawer via `.pb-shell:has(.pb-scrim) .pb-scroll`, and were measured on a
- * real phone — mail.css only widens the desktop column and repaints them, it
- * does not reimplement the mechanics.
+ * pb-scrim, pb-topbar). Those lock the page's scroller and the document behind
+ * an open drawer; an iPhone needs its swipes cancelled as well, which
+ * holdPageStill does below. mail.css only widens the desktop column and
+ * repaints them, it does not reimplement the mechanics.
  */
 
 export default function MailNavShell({
@@ -129,6 +130,13 @@ export default function MailNavShell({
       if (returnFocusRef.current) burger?.focus();
       returnFocusRef.current = false;
     };
+  }, [drawerOpen]);
+
+  // And nothing behind it scrolls (tests/menu-browser.test.ts).
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!drawerOpen || !nav) return;
+    return holdPageStill(nav);
   }, [drawerOpen]);
 
   /*

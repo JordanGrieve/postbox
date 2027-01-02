@@ -299,7 +299,7 @@ const views: Record<string, React.ReactElement> = {
   /* In the pane the inbox page puts it in (app/(dashboard)/inbox/page.tsx):
      the empty conversation pane, which pads it and, on a phone, hides it. */
   onboarding: (
-    <section className="pbm-thread pbm-thread--empty">
+    <section className="pbm-thread pbm-thread--empty pb-scroll">
       <OnboardingChecklist progress={progress} />
     </section>
   ),

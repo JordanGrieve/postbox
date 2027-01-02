@@ -1120,6 +1120,20 @@ summary:focus-visible,
   overflow: hidden;
 }
 
+/*
+  ── A SCROLLER CONTAINS ITS OWN HIDDEN TEXT (2 Jan 2027) ──
+  Every pane that scrolls inside the shell carries this class. Words only a
+  screen reader hears are position: absolute, and without a positioned
+  ancestor they are laid out against the whole page: they escaped the pane
+  and stretched the document under it, by 1,800px on the newsletter writer,
+  so the whole app could be dragged up out of sight. Jordan met it as "I can
+  scroll behind the burger menu". tests/skeletons-browser.test.tsx checks every
+  signed-in screen.
+*/
+.pb-scroll {
+  position: relative;
+}
+
 .pb-sidebar {
   width: 222px;
   flex: 0 0 222px;
@@ -1199,15 +1213,19 @@ summary:focus-visible,
       visibility 0s;
   }
 
-  /* Scroll-lock behind the open drawer.
-     The body never scrolls here — each pane scrolls internally, and its
-     overflow-y is an inline style, so only !important overrides it.
+  /* Scroll-lock behind the open drawer: each pane, and the document, which
+     is not meant to scroll at all but did (see .pb-scroll above). !important
+     because a pane's own overflow-y is often the more specific rule.
      Keying off :has(.pb-scrim) means the lock appears and lifts with the
      drawer itself, with no JS and nothing to leak if a render is missed.
      Scoped inside the media query so a mobile-open drawer that gets rotated
-     to desktop width can't leave the page frozen. */
+     to desktop width can't leave the page frozen. An iPhone does not keep to
+     it on its own: lib/hold-page-still.ts cancels the swipes too. */
   .pb-shell:has(.pb-scrim) .pb-scroll {
     overflow: hidden !important;
+  }
+  html:has(.pb-scrim) {
+    overflow: hidden;
   }
   /* Stops a drag that starts on the scrim from chaining to whatever is
      scrollable underneath it. */
@@ -1217,6 +1235,8 @@ summary:focus-visible,
   }
   .pb-sidebar {
     padding-top: 58px;
+    /* No overscroll-behavior here: contain also stops one finger moving the
+       view across the menu when the page is zoomed in (1.4.4). */
   }
 
   .pb-scrim {

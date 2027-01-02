@@ -203,6 +203,13 @@ tab bar; the burger and the folder strip are the whole navigation. Rows are
 44px; a label's colour dot is 12px (`.pbm-label-swatch`) and only the
 picker's swatches (`--pick`) are 44px targets.
 
+**Nothing behind the open drawer moves** (2 Jan 2027). Every pane that scrolls
+inside the shell carries `.pb-scroll`, which also keeps its screen-reader-only
+text from stretching the document. The drawer and the shared modal call
+`holdPageStill` (`lib/hold-page-still.ts`) while they are open, because an
+iPhone does not keep to `overflow: hidden`. `tests/menu-browser.test.ts` swipes
+the drawer in a real Chrome.
+
 ### The contact sheet (phone)
 
 A bottom sheet from 15vh. Three ways to close, all through one `onClose`:

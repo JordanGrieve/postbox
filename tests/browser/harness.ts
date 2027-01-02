@@ -71,6 +71,8 @@ export async function serveHarness(name: string): Promise<Served> {
       alias: [
         { find: /^@\//, replacement: `${ROOT}/` },
         { find: /^next\/link$/, replacement: join(ROOT, "tests/browser/next-link.tsx") },
+        { find: /^next\/navigation$/, replacement: join(ROOT, "tests/browser/next-navigation.ts") },
+        { find: /^@clerk\/nextjs$/, replacement: join(ROOT, "tests/browser/clerk.ts") },
       ],
     },
     oxc: { jsx: { runtime: "automatic" } },

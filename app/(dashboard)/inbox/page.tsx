@@ -99,7 +99,7 @@ export default async function InboxPage({
         it. While setup is outstanding it carries the checklist instead, and
         reverts to the placeholder once the required steps are done.
       */}
-      <section className="pbm-thread pbm-thread--empty" data-hide-mobile>
+      <section className="pbm-thread pbm-thread--empty pb-scroll" data-hide-mobile>
         {/* OnboardingDismiss owns the whole block rather than just a button,
             so dismissing leaves no empty container behind. */}
         {onboarding && !onboarding.complete ? (

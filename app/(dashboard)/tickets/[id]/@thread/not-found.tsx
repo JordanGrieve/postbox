@@ -17,7 +17,7 @@ import Link from "next/link";
  */
 export default function ThreadNotFound() {
   return (
-    <section className="pbm-thread pbm-thread--empty">
+    <section className="pbm-thread pbm-thread--empty pb-scroll">
       {/* The page's h1: the list beside it steps down to h2 on a thread
           route (MessageList hideOnMobile), and on a phone it is hidden, so
           a <p> here left the page with no h1 at all (28 Nov 2026). */}
