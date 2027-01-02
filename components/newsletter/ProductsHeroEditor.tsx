@@ -215,7 +215,7 @@ export default function ProductsHeroEditor({
       {/*
         ── THE IMAGE ──
         A URL the client already has, from their own shop or site.
-        Postbox hosts no files, so there is nothing to upload to.
+        Newsletter pictures are not hosted, so there is nowhere to upload to.
 
         The description is not optional and the hint says why: Gmail
         and Outlook block remote images by default for a sender

@@ -894,22 +894,24 @@ export const ticketReads = pgTable(
 );
 
 /**
- * Files hanging off a ticket message. Bytes live in object storage; the DB only
- * ever holds the pointer (`storageKey`) plus enough metadata to render a chip.
+ * Where a file on a message has got to.
  *
- * ── NOTHING READS OR WRITES THIS YET ──
- * Declared unused on 23 August 2026, and asserted by tests/unused-tables.test.ts
- * so it cannot quietly gain a writer without somebody deciding to.
+ * - pending: a customer's file, still to be copied from Resend, which keeps it
+ *   for 30 days
+ * - stored: we have it
+ * - too_large: over INCOMING_BYTES_MAX, so it was named and never kept
+ * - lost: it could not be copied before Resend dropped it
+ */
+export type AttachmentState = "pending" | "stored" | "too_large" | "lost";
+
+/**
+ * Files on a message, in or out. The files are in Vercel Blob
+ * (lib/file-store.ts); this holds where each one is and what to call it.
  *
- * It is UNBUILT, not abandoned — the distinction the schema could not make
- * before, because a table waiting for a feature and a table nobody wants look
- * identical from here. What it is waiting on is object storage, plus answers to
- * the questions in PIVOT 9: where bytes live (S3, and NOT Postgres — the Neon
- * free tier is 0.5 GB), whether files from strangers are virus-scanned before
- * being served back to the business owner, and how long they are kept.
- *
- * The contact rail's "Shared files" row stays disabled until then, because
- * there is genuinely nothing to list.
+ * ── DELETING A ROW DOES NOT DELETE ITS FILE ──
+ * These rows go with their message, and the file is left with nothing pointing
+ * at it. tidyFiles (lib/attachment-store.ts) finds those every day and deletes
+ * them, so nothing that deletes a message has to remember to.
  */
 export const attachments = pgTable(
   "attachments",
@@ -919,11 +921,16 @@ export const attachments = pgTable(
       .notNull()
       .references(() => ticketMessages.id, { onDelete: "cascade" }),
     filename: text("filename").notNull(),
+    // What the bytes turned out to be (sniffType in lib/attachments.ts), never
+    // what the sender said: it decides what a browser is told to open.
     mimeType: text("mime_type").notNull(),
     byteSize: integer("byte_size").notNull(),
-    // Object-storage path. Unguessable and unique — it is the only handle we
-    // have on the blob, and deleting the row orphans it.
-    storageKey: text("storage_key").notNull().unique(),
+    state: text("state").$type<AttachmentState>().notNull().default("pending"),
+    // Where the file is. Null until it has been copied.
+    storageKey: text("storage_key").unique(),
+    // Resend's ids for a customer's email and the file on it. Null on ours.
+    providerEmailId: text("provider_email_id"),
+    providerFileId: text("provider_file_id"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -1529,8 +1536,8 @@ export const campaigns = pgTable(
     body: text("body").notNull(),
     /*
       An image above the body. The URL is the client's own — their shop, their
-      site — because Postbox hosts no files: `attachments` has never had code
-      behind it and an upload path is a bigger feature than this one.
+      site — because Postbox has nowhere public to put a picture. The files on
+      a conversation are in a private store, and a newsletter's are not.
       Validated by safeImageUrl (https only, no credentials) before it is ever
       rendered; stored as authored so a client can see what they typed.
 

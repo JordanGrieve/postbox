@@ -5,6 +5,8 @@ import { parseId } from "@/lib/ids";
 import { currentImpersonation, resolveViewer } from "@/lib/viewer";
 import { recordImpersonationRead } from "@/lib/impersonation-reads";
 import { getMessages, TICKETS_PAGE_SIZE } from "@/lib/data";
+import { filesInConversation } from "@/lib/attachment-store";
+import { canKeepFiles } from "@/lib/file-store";
 import { toTicketDTO, toMessageDTO } from "@/lib/serialize";
 import { EMAIL_FROM_ADDRESS } from "@/lib/config";
 import {
@@ -82,7 +84,7 @@ export default async function TicketThreadSlot({
     await recordImpersonationRead(impersonation.session.id, ticket.id);
   }
 
-  const [{ messages, hasMore }, counts, facts, notes] = await Promise.all([
+  const [{ messages, hasMore }, counts, facts, notes, files] = await Promise.all([
     getMessages(ticket.id),
     mailCounts(workspace.id),
     getContactFacts(workspace.id, ticket.customerEmail),
@@ -90,6 +92,7 @@ export default async function TicketThreadSlot({
     // HTTP request, so awaiting this separately would add a round trip to
     // opening any thread.
     listContactNotes(workspace.id, ticket.customerEmail),
+    filesInConversation(workspace.id, ticket.id),
   ]);
 
   // Whose unsent reply this browser may keep: the signed-in person, in this
@@ -104,7 +107,8 @@ export default async function TicketThreadSlot({
   return (
     <Thread
       ticket={toTicketDTO(ticket, now)}
-      messages={messages.map(toMessageDTO)}
+      messages={messages.map((m) => toMessageDTO(m, files.get(m.id) ?? []))}
+      canAttach={canKeepFiles()}
       hasOlderMessages={hasMore}
       fromAddress={`${workspace.name} <${workspace.senderEmail ?? EMAIL_FROM_ADDRESS}>`}
       contact={{

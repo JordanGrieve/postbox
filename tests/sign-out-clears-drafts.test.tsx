@@ -181,6 +181,7 @@ describe("a reply that finishes sending after Log out", () => {
     body: "Do you deliver on Saturdays?",
     sentAtIso: "2026-12-02T09:12:00.000Z",
     deliveryStatus: null,
+    files: [],
   } satisfies MessageDTO;
   const narrow = {
     matches: false,
@@ -244,6 +245,7 @@ describe("a reply that finishes sending after Log out", () => {
           addNote={vi.fn()}
           deleteNote={vi.fn()}
           backHref="/inbox"
+          canAttach
           draftScope={scope}
         />
         <AuditedSignOutButton>Log out</AuditedSignOutButton>

@@ -25,7 +25,8 @@ import {
 import { POSTBOX_CONTACT_KEY } from "@/lib/config";
 import { contactFormAlert, contactFormState, type ContactFormState } from "@/lib/forms";
 import { sendTrialReminders, type TrialReminderRun } from "@/lib/trial-reminder-store";
-import { dropAbandonedDomains, refreshSendingDomains, type RefreshResult } from "@/lib/sending-domain-store";
+import { dropAbandonedDomains, refreshSendingDomains } from "@/lib/sending-domain-store";
+import { tidyFiles } from "@/lib/attachment-store";
 
 /**
  * GET /api/cron/health — the daily "is anything broken?" sweep.
@@ -296,8 +297,12 @@ async function runHealthCheck(): Promise<Response> {
     console.info("[cron/health] pruned %d expired rate-limit window(s)", pruned);
   }
 
-  // Last, because it waits on Resend, and every alert above is already raised.
-  const ownDomains = await lookAfterDomains();
+  // Last, because both wait on somebody else, and every alert above is
+  // already raised.
+  const [ownDomains, files] = await Promise.all([
+    inTime("looking after clients' own domains", lookAfterDomains),
+    inTime("tidying files", tidyFiles),
+  ]);
 
   /*
     ── COUNTS ONLY: THIS IS PRINTED IN PUBLIC ──
@@ -319,30 +324,34 @@ async function runHealthCheck(): Promise<Response> {
     contactForm,
     trialReminders,
     ownDomains,
+    files,
     alerts,
   });
 }
 
-/** A third of the sixty seconds. The work is not stopped after this, only no
- *  longer waited for. */
-const DOMAINS_WAIT_MS = 20_000;
-
 /**
  * Clients' own sending domains: notice one that stopped or started working, then
  * give up the ones nobody finished setting up. In that order, so that one
- * finished today is normally seen before it can be given up. Never throws.
+ * finished today is normally seen before it can be given up.
  */
-async function lookAfterDomains(): Promise<(RefreshResult & { dropped: number }) | "unchecked"> {
-  const look = async () => ({
-    ...(await refreshSendingDomains("all")),
-    dropped: await dropAbandonedDomains(),
-  });
+async function lookAfterDomains() {
+  return { ...(await refreshSendingDomains("all")), dropped: await dropAbandonedDomains() };
+}
+
+/** A third of the sixty seconds. The work is not stopped after this, only no
+ *  longer waited for. */
+const WAIT_MS = 20_000;
+
+/** What a job answers, or "unchecked" when it fails or takes too long. Never
+ *  throws. */
+async function inTime<T>(what: string, job: () => Promise<T>): Promise<T | "unchecked"> {
+  const late = Symbol("late");
   try {
-    const done = await Promise.race([look(), setTimeout(DOMAINS_WAIT_MS, null, { ref: false })]);
-    if (done) return done;
-    console.error("[sending-domain] the daily look took too long");
+    const done = await Promise.race([job(), setTimeout(WAIT_MS, late, { ref: false })]);
+    if (done !== late) return done as T;
+    console.error("[daily-jobs] %s took too long", what);
   } catch (err) {
-    console.error("[sending-domain] the daily look failed:", err);
+    console.error("[daily-jobs] %s failed:", what, err);
   }
   return "unchecked";
 }

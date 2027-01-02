@@ -29,6 +29,7 @@ import {
   renewInvite,
   withdrawTeammateInvite,
 } from "@/lib/workspace";
+import { deleteWorkspaceFiles } from "@/lib/attachment-store";
 import { forgetAtProvider } from "@/lib/sending-domain-store";
 import { isWithdrawableInvite } from "@/lib/invite-expiry";
 import type { Admin } from "@/db/schema";
@@ -577,6 +578,8 @@ export async function deleteClientAction(formData: FormData): Promise<void> {
   await endOpenSessionsForWorkspace(id, "workspace_deleted");
 
   const deleted = await deleteWorkspace(id);
+  // The files on its conversations, which are not in the database. Never throws.
+  if (deleted) await deleteWorkspaceFiles(id);
   // Its own domain, out of our Resend account too. This never throws.
   if (deleted?.sendingDomainId) await forgetAtProvider(deleted.sendingDomainId);
 

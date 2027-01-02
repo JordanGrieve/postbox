@@ -17,7 +17,7 @@ export default function TermsPage() {
         Terms of Service
       </h1>
       <p style={{ color: "var(--muted)", marginTop: 0 }}>
-        Last updated: 28 December 2026
+        Last updated: 2 January 2027
       </p>
 
       <h2 style={h2}>1. The service</h2>
@@ -62,10 +62,11 @@ export default function TermsPage() {
       <p>
         Your tickets, contacts, messages, subscribers and campaigns remain
         yours. We process them only to operate the service, as described in the{" "}
-        <a href="/privacy">Privacy Policy</a>. You can request deletion of your
+        <a href="/privacy">Privacy Policy</a>. Files sent to you are kept as
+        they arrived and are not checked for viruses. You can request deletion of your
         workspace and its data at any time, and that deletion is complete: it
-        removes the tickets, messages, contacts, subscribers, lists,
-        suppressions, campaigns and send logs together.
+        removes the tickets, messages and the files on them, contacts,
+        subscribers, lists, suppressions, campaigns and send logs together.
       </p>
       <p>
         Two limits on that, stated here rather than left to be discovered. There

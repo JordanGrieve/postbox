@@ -20,6 +20,10 @@ import type { TicketStatus } from "@/db/schema";
 import { Icon, OverflowIcon } from "./icons";
 import ContactRail from "./ContactRail";
 import type { ContactNoteDTO, NoteResult } from "./types";
+import MessageFiles from "./MessageFiles";
+import { AttachButton, ChosenFiles, fileKey } from "./ReplyFiles";
+import { replyFilesProblem } from "@/lib/attachments";
+import { shrinkPhoto } from "@/lib/shrink-photo";
 import { describeDeliveryStatus } from "@/lib/delivery-events";
 import type { ContactCard } from "./types";
 
@@ -49,6 +53,7 @@ export default function Thread({
   addNote,
   deleteNote,
   backHref,
+  canAttach,
   draftScope = null,
 }: {
   ticket: TicketDTO;
@@ -67,6 +72,8 @@ export default function Thread({
   addNote: (formData: FormData) => Promise<NoteResult>;
   deleteNote: (formData: FormData) => Promise<NoteResult>;
   backHref: string;
+  /** False when there is nowhere to keep files (lib/file-store.ts). */
+  canAttach: boolean;
   /**
    * Who to keep an unsent reply on this device for (lib/use-local-draft.ts).
    * Optional so a test or a harness can leave it out and keep nothing; the
@@ -100,6 +107,9 @@ export default function Thread({
   const [wide, setWide] = useState(false);
   const railOpen = rail === "auto" ? wide : rail === "open";
   const [replyText, setReplyText] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  /** Photos are being made smaller (lib/shrink-photo.ts). */
+  const [adding, setAdding] = useState(false);
   const [sending, setSending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -190,11 +200,13 @@ export default function Thread({
    * Whether it is kept as of the last commit, for the same answer: another
    * tab signing out while a reply goes clears the copy and stops this box
    * keeping one, and the answer must not promise it (CodeRabbit on #56).
+   * Files never are, so a reply with any is not.
    */
-  const keepingRef = useRef(local.keeping);
+  const keeping = local.keeping && files.length === 0;
+  const keepingRef = useRef(keeping);
   useEffect(() => {
     replyRef.current = replyText;
-    keepingRef.current = local.keeping;
+    keepingRef.current = keeping;
   });
   /**
    * The reply as it went, while its send waits for an answer, and whether
@@ -223,9 +235,9 @@ export default function Thread({
   /** Said while the browser is offline, in the region results are said in. */
   const offlineNote = local.online
     ? null
-    : local.keeping
+    : keeping
       ? "You’re offline. What you write here is kept on this device until it’s sent."
-      : "You’re offline. Replies can be sent once you’re back online.";
+      : `You’re offline. Replies can be sent once you’re back online.${files.length > 0 ? KEEP_OPEN : ""}`;
 
   // Mirrors the mail.css breakpoint. Only used to keep aria-expanded truthful
   // while the panel is still in its "auto" state — layout is CSS's job.
@@ -261,15 +273,35 @@ export default function Thread({
     (2.2.4, interruptions). Now it follows only when the reader was already
     at the end, or has just sent: the reply they wrote is what they expect
     to see. Arrivals from the customer are announced politely either way.
+
+    The room it has changes too: choosing files grows the reply box, and the
+    trial banner can arrive after the first scroll. Both hid the newest
+    message under the fold, so a reader at the end is kept there
+    (2 Jan 2027).
   */
   useEffect(() => {
     const el = transcriptRef.current;
     if (!el) return;
-    const onScroll = () => {
+    let room = el.clientHeight;
+    const look = () => {
       atEndRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
     };
+    const onScroll = () => {
+      // The room changed before this was heard, so the distance to the end is
+      // not the reader's doing. The observer below puts it right.
+      if (el.clientHeight === room) look();
+    };
+    const resized = new ResizeObserver(() => {
+      room = el.clientHeight;
+      if (atEndRef.current) el.scrollTop = el.scrollHeight;
+      else look();
+    });
     el.addEventListener("scroll", onScroll, { passive: true });
-    return () => el.removeEventListener("scroll", onScroll);
+    resized.observe(el);
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      resized.disconnect();
+    };
   }, []);
 
   useLayoutEffect(() => {
@@ -305,7 +337,38 @@ export default function Thread({
     header would offer "Mark as done" on a closed conversation. Each waits
     for the other.
   */
-  const canSend = replyText.trim().length > 0 && !sending && !busy && !deciding;
+  const canSend = replyText.trim().length > 0 && !sending && !busy && !deciding && !adding;
+
+  /** One at a time, so what fits goes on and only what does not is refused. */
+  async function addFiles(chosen: File[]) {
+    setError(null);
+    setNotice(null);
+    setAdding(true);
+    const next = [...files];
+    const problems: string[] = [];
+    for (const file of chosen) {
+      const ready = await shrinkPhoto(file);
+      if (next.some((f) => fileKey(f) === fileKey(ready))) continue;
+      const problem = replyFilesProblem([...next, ready]);
+      if (problem) problems.push(problem);
+      else next.push(ready);
+    }
+    setAdding(false);
+    setFiles(next);
+    if (problems.length > 0) {
+      setError(problems.length === 1 ? problems[0]! : `${problems[0]} ${problems.length} files weren’t attached.`);
+    } else {
+      const first = replyRef.current.trim() ? "" : " Write a message before sending.";
+      setNotice(`${countFiles(next.length)} attached.${first}`);
+    }
+  }
+
+  function removeFile(file: File) {
+    const next = files.filter((f) => f !== file);
+    setFiles(next);
+    setError(null);
+    setNotice(`${file.name} removed.${next.length > 0 ? ` ${countFiles(next.length)} attached.` : ""}`);
+  }
 
   /** Mark as done (closed), or reopen (open). */
   async function toggleDone() {
@@ -347,7 +410,7 @@ export default function Thread({
     const typed = replyText;
     const message = replyText.trim();
     // Also covers Ctrl/⌘+Enter, which does not go through the button.
-    if (!message || sending || busy || deciding) return;
+    if (!message || sending || busy || deciding || adding) return;
     setSending(true);
     setError(null);
     setNotice(null);
@@ -365,8 +428,9 @@ export default function Thread({
     try {
       const res = await fetch(`/api/tickets/${ticket.id}/reply`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message }),
+        ...(files.length > 0
+          ? { body: replyForm(message, files) }
+          : { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message }) }),
       });
       if (res.ok) {
         data = (await res.json().catch(() => ({}))) as { emailSent?: boolean };
@@ -379,7 +443,12 @@ export default function Thread({
         // reply that went (release review, 3 Dec 2026).
         const body = (await res.json().catch(() => null)) as { error?: string } | null;
         refusal =
-          body?.error ?? (res.status >= 500 ? null : "Couldn't send your reply. Please try again.");
+          body?.error ??
+          (res.status >= 500
+            ? null
+            : res.status === 413 && files.length > 0
+              ? "Those files are too big to send together. Remove one and try again."
+              : "Couldn't send your reply. Please try again.");
       }
     } catch {
       data = null;
@@ -407,7 +476,7 @@ export default function Thread({
         setUnsure(
           keeping
             ? "You’re offline, so we couldn’t tell whether your reply was sent. It’s kept on this device. When you’re back online, check the conversation for it before sending again."
-            : `You’re offline, so we couldn’t tell whether your reply was sent. It isn’t kept on this device. When you’re back online, check the conversation for it before sending again.${KEEP_OPEN}`,
+            : `You’re offline, so we couldn’t tell whether your reply was sent. ${files.length > 0 ? "Your files aren’t" : "It isn’t"} kept on this device. When you’re back online, check the conversation for it before sending again.${KEEP_OPEN}`,
         );
         return;
       }
@@ -426,6 +495,7 @@ export default function Thread({
     }
     // A reply went, so the person has settled what the last one did.
     setUnsure(null);
+    setFiles([]);
     // Sent. The box empties, and that is what removes the kept copy — except
     // for anything typed while it went, which was emptied too until the
     // 2 Dec review. A PS added after the sent text stays, without the part
@@ -584,6 +654,7 @@ export default function Thread({
                         {out && ` · ${describeDeliveryStatus(m.deliveryStatus) ?? "Sent"}`}
                       </h2>
                       <div className="pbm-bubble">{m.body}</div>
+                      <MessageFiles files={m.files} />
                     </div>
                   </li>
                 );
@@ -670,6 +741,7 @@ export default function Thread({
                 }
               }}
             />
+            <ChosenFiles files={files} busy={sending || adding} onRemove={removeFile} />
             <div className="pbm-reply-foot">
               {/* Both regions are always mounted (components/LiveRegion.tsx),
                   so what they say is a change a screen reader announces. */}
@@ -682,6 +754,9 @@ export default function Thread({
                   Sends as <b>{businessName(fromAddress)}</b> and moves this to
                   Done. If they write back, it comes back to To reply.
                 </p>
+              )}
+              {canAttach && (
+                <AttachButton busy={sending || adding || deciding} onChoose={(chosen) => void addFiles(chosen)} />
               )}
               {/* aria-disabled for the reason the Done button gives. */}
               <Button
@@ -719,6 +794,16 @@ export default function Thread({
  * reload would lose it (CodeRabbit on #56).
  */
 const KEEP_OPEN = " Keep this page open.";
+
+const countFiles = (n: number): string => (n === 1 ? "1 file" : `${n} files`);
+
+/** A reply with files, as the route reads it. The browser sets the headers. */
+function replyForm(message: string, files: File[]): FormData {
+  const form = new FormData();
+  form.set("message", message);
+  for (const file of files) form.append("files", file);
+  return form;
+}
 
 /** A kept reply is text; anything else in storage is not one of ours. */
 function parseReplyDraft(stored: unknown): string | null {

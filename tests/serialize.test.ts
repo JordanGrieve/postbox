@@ -71,6 +71,6 @@ describe("DTO mapping", () => {
       providerMessageId: null,
       sentAt: new Date("2026-08-01T10:30:00Z"),
     };
-    expect(toMessageDTO(msg).sentAtIso).toBe("2026-08-01T10:30:00.000Z");
+    expect(toMessageDTO(msg, []).sentAtIso).toBe("2026-08-01T10:30:00.000Z");
   });
 });

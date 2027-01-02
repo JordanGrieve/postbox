@@ -79,6 +79,7 @@ function showThread() {
       addNote={vi.fn()}
       deleteNote={vi.fn()}
       backHref="/inbox"
+      canAttach
     />,
   );
 }

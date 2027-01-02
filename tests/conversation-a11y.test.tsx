@@ -78,6 +78,7 @@ const first = {
   body: "Could I reserve two loaves?",
   sentAtIso: "2026-11-19T09:12:00.000Z",
   deliveryStatus: null,
+  files: [],
 } satisfies Partial<MessageDTO> as MessageDTO;
 
 const props = {
@@ -89,6 +90,7 @@ const props = {
   addNote: vi.fn(),
   deleteNote: vi.fn(),
   backHref: "/inbox",
+  canAttach: true,
 };
 
 function statusRegions() {
@@ -154,6 +156,7 @@ describe("the transcript, message by message (NVDA 2026.3 run, 2 Dec 2026)", () 
     body: "Of course, they're yours.",
     sentAtIso: "2026-11-19T09:40:00.000Z",
     deliveryStatus: "delivered",
+    files: [],
   } satisfies MessageDTO;
 
   it("is a named region, so a Tab onto the scroller says what it is instead of reading every message", () => {
@@ -210,21 +213,42 @@ describe("Mark as done / Reopen is one pattern, not two (NVDA, 2 Dec 2026)", () 
   });
 });
 
+/** The transcript with 2000px of messages in a 500px window, and the way a
+ *  browser says that window has changed size. */
+function inRoom() {
+  let changed: (() => void) | null = null;
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(hear: () => void) {
+        changed = hear;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const room = { height: 500 };
+  const { container, rerender } = render(<Thread {...props} />);
+  const el = container.querySelector<HTMLElement>(".pbm-transcript");
+  expect(el, "no transcript").not.toBeNull();
+  Object.defineProperty(el, "scrollHeight", { configurable: true, value: 2000 });
+  Object.defineProperty(el, "clientHeight", { configurable: true, get: () => room.height });
+  const resize = (height: number) => {
+    room.height = height;
+    expect(changed, "nobody is watching the room").not.toBeNull();
+    changed!();
+  };
+  resize(500);
+  return { el: el!, room, resize, rerender };
+}
+
 describe("a message arriving by live refresh", () => {
   const reply = { ...first, id: 2, body: "Also a cake?", sentAtIso: "2026-11-19T10:00:00.000Z" };
 
-  function scrolledUp(el: HTMLElement) {
-    Object.defineProperty(el, "scrollHeight", { configurable: true, value: 2000 });
-    Object.defineProperty(el, "clientHeight", { configurable: true, value: 500 });
+  it("does not scroll a reader who has scrolled up, and says who wrote", () => {
+    const { el, rerender } = inRoom();
     el.scrollTop = 300;
     fireEvent.scroll(el);
-  }
-
-  it("does not scroll a reader who has scrolled up, and says who wrote", () => {
-    const { container, rerender } = render(<Thread {...props} />);
-    const transcript = container.querySelector<HTMLElement>(".pbm-transcript");
-    expect(transcript, "no transcript").not.toBeNull();
-    scrolledUp(transcript!);
     scrolls.mockClear();
 
     rerender(<Thread {...props} messages={[first, reply]} />);
@@ -238,6 +262,33 @@ describe("a message arriving by live refresh", () => {
     scrolls.mockClear();
     rerender(<Thread {...props} messages={[first, reply]} />);
     expect(scrolls).toHaveBeenCalled();
+  });
+});
+
+describe("the room the messages have changes (2 Jan 2027)", () => {
+  it("keeps a reader at the newest message when the reply box grows", () => {
+    const { el, resize } = inRoom();
+    el.scrollTop = 1500;
+    fireEvent.scroll(el);
+    resize(340);
+    expect(el.scrollTop, "the newest message went under the reply box").toBeGreaterThanOrEqual(1660);
+  });
+
+  it("does so when the scroll is only heard of after the room has changed", () => {
+    const { el, room, resize } = inRoom();
+    el.scrollTop = 1500;
+    room.height = 340;
+    fireEvent.scroll(el);
+    resize(340);
+    expect(el.scrollTop).toBeGreaterThanOrEqual(1660);
+  });
+
+  it("leaves a reader who has scrolled up where they are", () => {
+    const { el, resize } = inRoom();
+    el.scrollTop = 300;
+    fireEvent.scroll(el);
+    resize(340);
+    expect(el.scrollTop).toBe(300);
   });
 });
 

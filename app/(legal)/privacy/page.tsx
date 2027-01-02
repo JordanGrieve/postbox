@@ -17,7 +17,7 @@ export default function PrivacyPage() {
         Privacy Policy
       </h1>
       <p style={{ color: "var(--muted)", marginTop: 0 }}>
-        Last updated: 1 January 2027
+        Last updated: 2 January 2027
       </p>
 
       <h2 style={h2}>Who we are</h2>
@@ -63,6 +63,13 @@ export default function PrivacyPage() {
         addresses of people who contact a workspace, the content of their
         messages and your replies, and email metadata (such as Message-IDs)
         used to thread conversations correctly.
+      </p>
+      <p>
+        Pictures and documents attached to those messages are stored too. Only
+        people signed in to that workspace can open them, and our own staff
+        while helping with a problem (see below). We do not check them for
+        viruses, so open only what you were expecting. A file over 25&nbsp;MB
+        is listed by name and not kept.
       </p>
       <p>
         For mailing lists we store, for each subscriber: the email address, a
@@ -341,11 +348,11 @@ export default function PrivacyPage() {
       <h2 style={h2}>Who processes it</h2>
       <p>
         Postbox runs on infrastructure providers acting as sub-processors:
-        Vercel (hosting), Neon (database), Clerk (authentication and sign-in),
+        Vercel (hosting, and storing the files on conversations), Neon (database), Clerk (authentication and sign-in),
         Resend (all email &mdash; sending and receiving), Stripe (payments,
         see below), Cloudflare (DNS only, which does not carry message
         content), and Sentry (error monitoring).
-        The application and the database are hosted in London, in the UK. Where
+        The application, the database and those files are in London, in the UK. Where
         a provider offers a regional choice we take a UK or EU one; the specific
         regions are named below where they differ.
       </p>
@@ -402,8 +409,8 @@ export default function PrivacyPage() {
 
       <h2 style={h2}>Deletion, and what we cannot do yet</h2>
       <p>
-        Deleting a workspace permanently removes its tickets, messages,
-        contacts, subscribers, lists, suppressions, campaigns and send logs,
+        Deleting a workspace permanently removes its tickets, messages and the
+        files on them, contacts, subscribers, lists, suppressions, campaigns and send logs,
         the bug reports its team sent us, and the requests for access it was
         set up from or that its team made before joining it.
         That is a real, immediate deletion. Clients can ask us to do it at any
@@ -466,7 +473,9 @@ export default function PrivacyPage() {
         as a spreadsheet, from Newsletters, People. The send log of who each
         campaign went to, which list somebody is on, any note on a blocked
         address, and the IP address a signup came from, are{" "}
-        <em>not</em> in either file; we produce them on request.
+        <em>not</em> in either file; we produce them on request. The first one
+        names the pictures and documents on each message, and each of those is
+        downloaded from its conversation.
       </p>
 
       <h2 style={h2}>Cookies</h2>

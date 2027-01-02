@@ -1186,6 +1186,104 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
   font-weight: var(--fw-bold);
 }
 
+/*
+  ── FILES (2 Jan 2027) ──
+  Under a message, and in the reply box before it goes. Pictures show as
+  pictures, all one size so nothing moves as they load. Anything else is a
+  44px row with its name and size.
+*/
+.pbm-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  margin-top: var(--space-8);
+}
+.pbm-files > li {
+  min-width: 0;
+  max-width: 100%;
+}
+.pbm-bubble-row[data-out] .pbm-files {
+  justify-content: flex-end;
+}
+.pbm-picture {
+  display: block;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-12);
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.pbm-picture img {
+  display: block;
+  object-fit: cover;
+}
+.pbm-file {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--tap-min, 44px);
+  max-width: 46ch;
+  padding: var(--space-6) var(--space-12);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-12);
+  background: var(--surface);
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
+}
+.pbm-file > svg {
+  flex: none;
+}
+.pbm-file > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pbm-file b {
+  color: var(--text);
+  font-weight: var(--fw-bold);
+}
+a.pbm-file:hover {
+  background: var(--surface-3);
+  text-decoration: none;
+}
+/* Nothing to open. */
+.pbm-file--gone {
+  border-style: dashed;
+}
+/* A reply can carry ten files. They scroll, so Send is never pushed away. The
+   padding is room for a cross's focus ring, which the scroller would cut off,
+   and the margin takes it back. */
+.pbm-files--chosen {
+  max-height: 168px;
+  margin: calc(-1 * var(--space-4));
+  padding: var(--space-4);
+  overflow-y: auto;
+}
+.pbm-files--chosen .pbm-file {
+  padding-block: 0;
+  padding-right: 0;
+}
+.pbm-file-remove {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--tap-min, 44px);
+  height: var(--tap-min, 44px);
+  border: none;
+  border-radius: var(--radius-12);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.pbm-file-remove:hover:not([aria-disabled="true"]) {
+  background: var(--surface-3);
+  color: var(--text);
+}
+.pbm-file-remove[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.38;
+}
+
 .pbm-composer-wrap {
   flex: none;
   padding: 0 var(--space-20) var(--space-18);
@@ -1254,14 +1352,19 @@ html[data-tips-hidden] .pbm-icon-btn[data-tip]::after {
 }
 .pbm-reply-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-12);
+  gap: var(--space-6) var(--space-12);
 }
+/* Beside the buttons where there is room, and a row of its own on a phone,
+   where the buttons then take an end each. The auto margin is what keeps the
+   two together on a wide screen: the note stops at 46ch, and the space left
+   over would otherwise be shared out either side of Attach files. */
 .pbm-reply-foot .pbm-composer-foot {
-  flex: 1;
+  flex: 1 1 14rem;
   min-width: 0;
-  margin: 0;
+  margin: 0 auto 0 0;
   padding: 0;
   line-height: var(--lh-normal);
 }

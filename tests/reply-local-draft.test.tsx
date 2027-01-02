@@ -53,6 +53,7 @@ const message = (id: number, body: string) =>
     body,
     sentAtIso: "2026-12-02T09:12:00.000Z",
     deliveryStatus: null,
+    files: [],
   }) satisfies MessageDTO;
 
 const FIRST = message(41, "Do you deliver on Saturdays?");
@@ -87,6 +88,7 @@ function thread(messages: MessageDTO[]) {
       addNote={vi.fn()}
       deleteNote={vi.fn()}
       backHref="/inbox"
+      canAttach
       draftScope={scope}
     />
   );

@@ -10,6 +10,7 @@ import type {
 // components (components/mail/Thread.tsx), and lib/tickets imports the
 // server-only lib/config. See the header of lib/ticket-format.ts.
 import { relativeTime, formatTicketRef } from "./ticket-format";
+import type { FileDTO } from "./attachments";
 
 export type TicketDTO = {
   id: number;
@@ -38,6 +39,8 @@ export type MessageDTO = {
    * that had bounced hours earlier.
    */
   deliveryStatus: DeliveryStatus | null;
+  /** What came with it, or went with it. */
+  files: FileDTO[];
 };
 
 export function toTicketDTO(t: Ticket, now: Date = new Date()): TicketDTO {
@@ -54,7 +57,8 @@ export function toTicketDTO(t: Ticket, now: Date = new Date()): TicketDTO {
   };
 }
 
-export function toMessageDTO(m: TicketMessage): MessageDTO {
+/** `files` has to be given, so a screen cannot leave them out unnoticed. */
+export function toMessageDTO(m: TicketMessage, files: FileDTO[]): MessageDTO {
   return {
     id: m.id,
     direction: m.direction,
@@ -62,6 +66,7 @@ export function toMessageDTO(m: TicketMessage): MessageDTO {
     sentAtIso:
       m.sentAt instanceof Date ? m.sentAt.toISOString() : String(m.sentAt),
     deliveryStatus: m.deliveryStatus,
+    files,
   };
 }
 

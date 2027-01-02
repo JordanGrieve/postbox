@@ -266,9 +266,11 @@ describe("mail forwarded from an address the workspace sends from", () => {
     expect(vi.mocked(data.addMessage).mock.calls).toEqual([
       [
         {
+          workspaceId: 42,
           ticketId: 86,
           direction: "inbound",
           body: "Could we make it 7:30?",
+          files: [],
           status: "open",
           messageId: "<casey-3@example.com>",
         },

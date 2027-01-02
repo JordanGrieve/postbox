@@ -511,7 +511,7 @@ export default function WelcomeEmailForm({
             </div>
           </fieldset>
 
-          {/* A link, not an upload: Postbox hosts no files yet (Jordan,
+          {/* A link, not an upload: newsletter pictures are not hosted yet (Jordan,
               19 Nov 2026: "paste a link for now"). The box is drawn as the
               mockup's drop area so an upload can replace the input inside it
               without moving anything. */}
