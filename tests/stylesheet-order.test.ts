@@ -276,7 +276,7 @@ describe("no element's look depends on which stylesheet loaded last", () => {
     // Pairs there are to find: each meets on one element, with one-class
     // rules on both sides that set different properties.
     expect(pairs.map((p) => `${p.a} ${p.b}`)).toEqual(
-      expect.arrayContaining(["pbm-tabs nl-ov-tabs", "home-h2 prc-title", "home-h2 gd-title"]),
+      expect.arrayContaining(["stg-identity-warn psb-imp-step","home-h2 prc-title", "home-h2 gd-title"]),
     );
   });
 
