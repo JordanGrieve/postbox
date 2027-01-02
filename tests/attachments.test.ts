@@ -35,17 +35,24 @@ describe("what a reply may carry", () => {
   });
 
   it("refuses an empty file by name", () => {
-    expect(replyFilesProblem([file("blank.pdf", 0)])).toBe("blank.pdf is empty.");
+    expect(replyFilesProblem([file("blank.pdf", 0)])).toBe("blank.pdf can’t be attached. There is nothing in it.");
   });
 
-  it("stops at the number and the size one email can carry", () => {
+  it("stops at the number and the size one email can carry, and says which file was too much", () => {
     const many = Array.from({ length: REPLY_FILES_MAX }, (_, i) => file(`${i}.pdf`));
     expect(replyFilesProblem(many)).toBeNull();
-    expect(replyFilesProblem([...many, file("last.pdf")])).toContain("10 files");
+    expect(replyFilesProblem([...many, file("last.pdf")])).toBe(
+      "last.pdf can’t be attached. A reply can carry 10 files.",
+    );
 
     const half = REPLY_BYTES_MAX / 2;
     expect(replyFilesProblem([file("a.pdf", half), file("b.pdf", half)])).toBeNull();
-    expect(replyFilesProblem([file("a.pdf", half), file("b.pdf", half + 1)])).toContain("4 MB");
+    expect(replyFilesProblem([file("a.pdf", half), file("b.pdf", half + 1)])).toBe(
+      "b.pdf can’t be attached. With it, the files are over the 4 MB a reply can carry.",
+    );
+    expect(replyFilesProblem([file("film.pdf", REPLY_BYTES_MAX + 1)])).toBe(
+      "film.pdf can’t be attached. It’s over the 4 MB a reply can carry.",
+    );
   });
 
   it("fits inside what Vercel lets through, with room for the words", () => {
@@ -92,6 +99,8 @@ describe("the files on an email", () => {
     const names = (attachments: unknown[]) =>
       incomingFiles({ email_id: "em_1", attachments }).map((f) => f.filename);
     expect(names([logo, pdf])).toEqual(["invoice.pdf"]);
+    // So does somebody who pastes in a corner of their screen.
+    expect(names([{ ...logo, filename: "image.png", size: 7_000 }])).toEqual(["image.png"]);
     // An iPhone puts a real photo inside the email as well.
     expect(names([{ ...logo, filename: "IMG_1.jpg", size: 900_000 }])).toEqual(["IMG_1.jpg"]);
     // The webhook alone does not say how big one is.
@@ -135,6 +144,19 @@ describe("a name from outside", () => {
     expect(cleanFilename("invoice\u202efdp.exe")).toBe("invoicefdp.exe");
     expect(cleanFilename("a\r\nSet-Cookie: x.pdf")).toBe("aSet-Cookie: x.pdf");
     expect(cleanFilename("...hidden")).toBe("hidden");
+  });
+
+  it("is never cut through the middle of an emoji, which the database would refuse", () => {
+    const cake = "\u{1f382}";
+    for (let before = 100; before <= 125; before++) {
+      const name = cleanFilename(`${"a".repeat(before)}${cake.repeat(12)}.pdf`);
+      expect(name.isWellFormed(), name).toBe(true);
+      expect(name.endsWith(".pdf")).toBe(true);
+      expect([...name].length).toBeLessThanOrEqual(120);
+      expect(() => contentDisposition("attachment", name)).not.toThrow();
+    }
+    // And one that arrives with half of one.
+    expect(cleanFilename("cake\ud83c.pdf").isWellFormed()).toBe(true);
   });
 
   it("is never empty, and never so long that its ending is lost", () => {

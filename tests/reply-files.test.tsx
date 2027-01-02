@@ -7,6 +7,7 @@ import type { ContactCard } from "../components/mail/types";
 import type { FileDTO } from "../lib/attachments";
 import type { TicketDTO } from "../lib/serialize";
 import { shrinkPhoto } from "../lib/shrink-photo";
+import { LOCAL_DRAFT_PREFIX } from "../lib/use-local-draft";
 
 /** Files in a conversation as somebody uses them: choosing them for a reply,
  *  sending it, and opening the ones a customer sent. */
@@ -106,8 +107,30 @@ describe("choosing files", () => {
     show();
     await choose(pdf("a.pdf"), pdf("run.exe"), pdf("b.pdf"), pdf("page.html"));
     expect(names()).toEqual(["a.pdf", "b.pdf"]);
-    expect(spoken("alert")).toContain("run.exe can’t be attached");
-    expect(spoken("alert")).toContain("2 files weren’t attached.");
+    expect(spoken("alert")).toBe(
+      "run.exe can’t be attached. Pictures, PDFs, and Word, Excel and PowerPoint files can. 2 files weren’t attached. 2 files attached.",
+    );
+  });
+
+  it("does not say files were attached when none of them were", async () => {
+    show();
+    await choose(pdf("a.pdf"));
+    await choose(pdf("run.exe"));
+    await waitFor(() => expect(spoken("alert")).toMatch(/PowerPoint files can\.$/));
+    expect(names()).toEqual(["a.pdf"]);
+  });
+
+  it("says what it is doing while a photo is made smaller, which Send waits for", async () => {
+    const { promise, resolve } = Promise.withResolvers<ImageBitmap>();
+    vi.stubGlobal("createImageBitmap", () => promise);
+    show();
+    fireEvent.change(box(), { target: { value: "Here you are" } });
+    await choose(new File([new Uint8Array(900_000)], "cup.jpg", { type: "image/jpeg" }));
+    expect(spoken("status")).toBe("Making photos smaller to send…");
+    expect(send().getAttribute("aria-disabled")).toBe("true");
+    resolve({ width: 10, height: 10, close: () => {} });
+    await waitFor(() => expect(spoken("status")).toBe("1 file attached."));
+    expect(send().getAttribute("aria-disabled")).toBeNull();
   });
 
   it("takes the same file twice as one", async () => {
@@ -212,17 +235,92 @@ describe("sending", () => {
   });
 });
 
+describe("a reply left and come back to", () => {
+  const kept = () => Object.keys(window.localStorage).filter((k) => k.startsWith(LOCAL_DRAFT_PREFIX));
+
+  it("says its files were not kept, every time, until there are some again", async () => {
+    show({ kept: true });
+    await choose(pdf("a.pdf"), pdf("b.pdf"));
+    fireEvent.change(box(), { target: { value: "Here are the invoices" } });
+    await waitFor(() => expect(kept()).toHaveLength(1));
+    cleanup();
+
+    for (let visit = 1; visit <= 2; visit++) {
+      show({ kept: true });
+      await waitFor(() => expect(box().value, `visit ${visit}`).toBe("Here are the invoices"));
+      expect(spoken("status"), `visit ${visit}`).toMatch(
+        /is back in the box\. 2 files on it weren’t kept, so attach them again\.$/,
+      );
+      expect(names()).toEqual([]);
+      if (visit === 1) cleanup();
+    }
+
+    await choose(pdf("a.pdf"));
+    await waitFor(() => expect(names()).toEqual(["a.pdf"]));
+    cleanup();
+    show({ kept: true });
+    await waitFor(() => expect(spoken("status")).toMatch(/ 1 file on it wasn’t kept, so attach it again\.$/));
+  });
+
+  it("says nothing of files when it had none", async () => {
+    show({ kept: true });
+    fireEvent.change(box(), { target: { value: "Hello" } });
+    await waitFor(() => expect(kept()).toHaveLength(1));
+    cleanup();
+    show({ kept: true });
+    await waitFor(() => expect(spoken("status")).toMatch(/is back in the box\.$/));
+  });
+
+  it("forgets them once the box is emptied, or others are attached and taken off", async () => {
+    for (const settle of [
+      () => void fireEvent.change(box(), { target: { value: "" } }),
+      async () => {
+        await choose(pdf("new.pdf"));
+        fireEvent.click(await screen.findByRole("button", { name: "Remove new.pdf" }));
+      },
+    ]) {
+      window.localStorage.clear();
+      show({ kept: true });
+      await choose(pdf("a.pdf"));
+      fireEvent.change(box(), { target: { value: "Here it is" } });
+      await waitFor(() => expect(kept()).toHaveLength(1));
+      cleanup();
+
+      show({ kept: true });
+      await waitFor(() => expect(spoken("status")).toContain("1 file on it wasn’t kept"));
+      await settle();
+      await waitFor(() => expect(names()).toEqual([]));
+      fireEvent.change(box(), { target: { value: "Another reply" } });
+      await waitFor(() => expect(JSON.stringify(window.localStorage.getItem(kept()[0]!))).toContain("Another reply"));
+      cleanup();
+
+      show({ kept: true });
+      await waitFor(() => expect(spoken("status")).toMatch(/is back in the box\.$/));
+      cleanup();
+    }
+  });
+});
+
 describe("a photo", () => {
   const photo = (size: number, type = "image/jpeg") => new File([new Uint8Array(size)], "IMG_1.HEIC", { type });
   const drawnAt: [number, number][] = [];
 
-  /** A browser that can read a photo this big, and saves it as this many bytes. */
-  function canRead(width: number, height: number, saves: number) {
+  /** A browser that can read a photo this big, and saves it as this many bytes.
+   *  `alpha` is how solid its last dot is. */
+  function canRead(width: number, height: number, saves: number, alpha = 255) {
     drawnAt.length = 0;
     vi.stubGlobal("createImageBitmap", async () => ({ width, height, close: () => {} }));
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) {
       drawnAt.push([this.width, this.height]);
-      const drawing: Partial<CanvasRenderingContext2D> = { fillRect: () => {}, drawImage: () => {} };
+      const drawing: Partial<CanvasRenderingContext2D> = {
+        fillRect: () => {},
+        drawImage: () => {},
+        getImageData: () => {
+          const data = new Uint8ClampedArray(64 * 64 * 4).fill(255);
+          data[data.length - 1] = alpha;
+          return { data, width: 64, height: 64, colorSpace: "srgb" };
+        },
+      };
       return drawing as CanvasRenderingContext2D;
     });
     vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((done, type) =>
@@ -255,6 +353,16 @@ describe("a photo", () => {
     canRead(1000, 800, 350_000);
     expect((await shrinkPhoto(photo(300_000, "image/heic"))).type).toBe("image/jpeg");
     expect(drawnAt).toEqual([[1000, 800]]);
+  });
+
+  it("is left alone when it is see-through, like a logo", async () => {
+    for (const type of ["image/png", "image/webp"]) {
+      canRead(3000, 3000, 200_000, 0);
+      const logo = photo(900_000, type);
+      expect(await shrinkPhoto(logo), type).toBe(logo);
+      canRead(3000, 3000, 200_000);
+      expect((await shrinkPhoto(logo)).type, `a solid ${type}`).toBe("image/jpeg");
+    }
   });
 
   it("is the only thing touched", async () => {

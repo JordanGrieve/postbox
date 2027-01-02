@@ -36,6 +36,9 @@ let emailId: string;
 
 /** What Resend has: files by the email they came on, or a status it answers. */
 const resend = new Map<string, Record<string, Uint8Array | number> | number>();
+/** Every file downloaded, and something to do as one is. */
+const downloaded: string[] = [];
+let asOneDownloads: (() => Promise<void>) | null = null;
 const realFetch = globalThis.fetch;
 
 beforeAll(async () => {
@@ -56,6 +59,8 @@ beforeAll(async () => {
     }
     if (url.hostname === "files.dbtest") {
       const [, email, id] = url.pathname.split("/");
+      downloaded.push(id!);
+      await asOneDownloads?.();
       const file = (resend.get(email!) as Record<string, Uint8Array | number>)[id!]!;
       return typeof file === "number"
         ? new Response(null, { status: file })
@@ -77,6 +82,8 @@ afterAll(async () => {
 
 beforeEach(async () => {
   resend.clear();
+  downloaded.length = 0;
+  asOneDownloads = null;
   vi.spyOn(console, "error").mockImplementation(() => {});
   await db.delete(tickets).where(eq(tickets.workspaceId, ws.id));
   emailId = randomUUID();
@@ -171,7 +178,28 @@ describe("a customer's files", () => {
     expect(await countFiles(), "the other copy was left behind").toBe(before + 1);
   });
 
-  it("stop when the workspace is full, and wait", async () => {
+  it("never cost the message its words, whatever they are called", async () => {
+    const named = (filename: string) => ({ id: randomUUID(), filename, content_type: "application/pdf" });
+    const files = incomingFiles({
+      email_id: emailId,
+      attachments: [
+        // Cut at 120 halves, this is refused by the database with everything else.
+        named(`${"a".repeat(115)}${"\u{1f382}".repeat(4)}.pdf`),
+        named("half a cake \ud83c.pdf"),
+        named("nothing \u0000 here.pdf"),
+      ],
+    });
+    const saved = await addMessage({
+      workspaceId: ws.id,
+      ticketId: ticket.id,
+      direction: "inbound",
+      body: "My order",
+      files,
+    });
+    expect((await filesInConversation(ws.id, ticket.id)).get(saved.id)).toHaveLength(3);
+  });
+
+  it("stop when the workspace is full, and wait, without being fetched to be thrown away", async () => {
     const [photo] = await rows();
     // Three files of two gigabytes, as far as the database knows.
     await db.execute(sql`
@@ -181,6 +209,7 @@ describe("a customer's files", () => {
     resend.set(emailId, { photo: PNG, note: Buffer.from("hello") });
     await copyEmailFiles(emailId);
     expect((await rows()).filter((f) => f.state === "pending")).toHaveLength(2);
+    expect(downloaded).toEqual([]);
   });
 });
 
@@ -233,7 +262,7 @@ describe("files on a reply", () => {
       files: kept!,
     });
     expect(saved).toMatchObject({ ticketId: ticket.id, body: "Here you are", automated: false });
-    expect(saved.sentAt).toBeInstanceOf(Date);
+    expect(Math.abs(Date.now() - saved.sentAt.getTime()), "when it was sent").toBeLessThan(10 * 60_000);
     const files = (await filesInConversation(ws.id, ticket.id)).get(saved.id)!;
     expect(files).toMatchObject([{ name: "receipt.png", picture: true, status: "ready", byteSize: PNG.length }]);
     const found = await fileInWorkspace(ws.id, files[0]!.id);
@@ -259,6 +288,52 @@ describe("what is left behind", () => {
       false,
       true,
     ]);
+  });
+
+  it("is deleted before anything is copied, which can use up the time", async () => {
+    resend.set(emailId, { photo: PNG, note: PNG });
+    const unclaimed = await saveFile(ws.id, PNG, "image/png");
+    await utimes(onDisk(unclaimed), yesterday, yesterday);
+    const there: boolean[] = [];
+    asOneDownloads = async () => void there.push(await exists(unclaimed));
+    await tidyFiles();
+    expect(there).toEqual([false, false]);
+  });
+
+  it("is copied a workspace at a time, so nobody's hundreds keep another's one waiting", async () => {
+    const theirs = randomUUID();
+    const many = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`mine-${i}`, PNG]));
+    resend.set(emailId, { photo: PNG, note: PNG, ...many });
+    resend.set(theirs, { "their-one": PNG });
+    await addMessage({
+      workspaceId: ws.id,
+      ticketId: ticket.id,
+      direction: "inbound",
+      body: "x",
+      files: incomingFiles({ email_id: emailId, attachments: Object.keys(many).map((id) => ({ id, filename: id })) }),
+    });
+    await createTicket({
+      workspaceId: other.id,
+      source: "email",
+      customerName: "Bob",
+      customerEmail: testEmail("files-other"),
+      subject: "One photo",
+      body: "Here",
+      files: incomingFiles({ email_id: theirs, attachments: [{ id: "their-one", filename: "one.png" }] }),
+    });
+    await tidyFiles();
+    expect(downloaded.length).toBeGreaterThan(2);
+    expect(downloaded.slice(0, 2)).toContain("their-one");
+  });
+
+  it("is not started on when the time is up, and waits for tomorrow", async () => {
+    resend.set(emailId, { photo: PNG, note: PNG });
+    const now = Date.now();
+    asOneDownloads = async () => void vi.spyOn(Date, "now").mockReturnValue(now + 60_000);
+    await tidyFiles();
+    vi.mocked(Date.now).mockRestore();
+    expect(downloaded).toHaveLength(1);
+    expect((await rows()).map((f) => f.state).sort()).toEqual(["pending", "stored"]);
   });
 
   it("is copied late, and given up after Resend's 30 days", async () => {

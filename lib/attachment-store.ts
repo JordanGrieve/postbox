@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { attachments, ticketMessages, tickets, type Attachment } from "@/db/schema";
+import { attachments, ticketMessages, tickets, workspaces, type Attachment } from "@/db/schema";
 import {
   INCOMING_BYTES_MAX,
   UNKNOWN_TYPE,
@@ -108,6 +108,8 @@ type Waiting = {
   workspaceId: number;
   emailId: string;
   fileId: string;
+  /** What Resend said it was. 0 when it did not say. */
+  byteSize: number;
 };
 
 const waiting = () =>
@@ -117,6 +119,7 @@ const waiting = () =>
       workspaceId: tickets.workspaceId,
       emailId: sql<string>`${attachments.providerEmailId}`,
       fileId: sql<string>`${attachments.providerFileId}`,
+      byteSize: attachments.byteSize,
     })
     .from(attachments)
     .innerJoin(ticketMessages, eq(attachments.messageId, ticketMessages.id))
@@ -138,18 +141,25 @@ export async function copyEmailFiles(emailId: string): Promise<void> {
 export async function copyFile(workspaceId: number, file: FoundFile): Promise<FoundFile | null> {
   if (file.providerEmailId && file.providerFileId && canKeepFiles()) {
     await copyAll([
-      { id: file.id, workspaceId, emailId: file.providerEmailId, fileId: file.providerFileId },
+      {
+        id: file.id,
+        workspaceId,
+        emailId: file.providerEmailId,
+        fileId: file.providerFileId,
+        byteSize: file.byteSize,
+      },
     ]);
   }
   return fileInWorkspace(workspaceId, file.id);
 }
 
 /** How many are now ours. One at a time: each is held in memory while it is
- *  checked and saved. */
-async function copyAll(files: Waiting[]): Promise<number> {
+ *  checked and saved. None is started after `stopAt`. */
+async function copyAll(files: Waiting[], stopAt = Infinity): Promise<number> {
   let copied = 0;
   const links = new Map<string, Links>();
   for (const file of files) {
+    if (Date.now() > stopAt) break;
     const known = links.get(file.emailId) ?? (await linksFor(file.emailId));
     links.set(file.emailId, known);
     try {
@@ -168,18 +178,19 @@ async function copyOne(file: Waiting, links: Links): Promise<boolean> {
     await settle(file, { state: "lost" });
     return false;
   }
+  // Before the download, or a full workspace would fetch every file it is sent
+  // and throw it away.
+  if ((await bytesKept(file.workspaceId)) + file.byteSize >= WORKSPACE_BYTES_MAX) {
+    // Left waiting, so somebody has Resend's 30 days to do something about it.
+    console.error("[attachments] workspace %d has no room for more files", file.workspaceId);
+    return false;
+  }
 
   const res = await fetch(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
   if (!res.ok || !res.body) throw new Error(`the download answered ${res.status}`);
   const bytes = await readUpTo(res.body, INCOMING_BYTES_MAX);
   if (!bytes) {
     await settle(file, { state: "too_large" });
-    return false;
-  }
-
-  if ((await bytesKept(file.workspaceId)) + bytes.byteLength > WORKSPACE_BYTES_MAX) {
-    // Left waiting, so somebody has Resend's 30 days to do something about it.
-    console.error("[attachments] workspace %d has no room for more files", file.workspaceId);
     return false;
   }
 
@@ -270,19 +281,26 @@ async function readUpTo(body: ReadableStream<Uint8Array>, max: number): Promise<
 
 // ── tidying ──────────────────────────────────────────────────────
 
-/** Files copied late, by one daily run. */
-const LATE_FILES_PER_RUN = 20;
+/** Late files one daily run looks at, and when it stops starting new ones. The
+ *  health check waits 20 seconds for the whole tidy. */
+const LATE_FILES_PER_RUN = 200;
+const LATE_COPYING_MS = 15_000;
 
 export type FilesTidied = { copiedLate: number; lost: number; deleted: number };
 
 /**
- * The daily tidy, for every workspace: copy what was missed, give up on what
- * Resend no longer has, and delete files whose message has gone.
+ * The daily tidy, for every workspace: delete files whose message has gone,
+ * give up on what Resend no longer has, and copy what was missed.
+ *
+ * Deleting is first because the privacy policy promises it, and copying can
+ * use all the time there is.
  *
  * Returns counts only. The health check prints them where anybody can read.
  */
 export async function tidyFiles(): Promise<FilesTidied | null> {
   if (!canKeepFiles()) return null;
+  const stopAt = Date.now() + LATE_COPYING_MS;
+  const deleted = await deleteUnclaimed();
 
   const lost = await db
     .update(attachments)
@@ -290,23 +308,29 @@ export async function tidyFiles(): Promise<FilesTidied | null> {
     .where(and(eq(attachments.state, "pending"), lt(attachments.createdAt, sql`now() - interval '30 days'`)))
     .returning({ id: attachments.id });
 
-  // In any order, so one that always fails cannot hold up the rest.
+  // One from each workspace, then a second from each, so nobody's hundreds keep
+  // somebody else's one file waiting. Otherwise in any order, so one that
+  // always fails cannot hold up the rest.
   const late = await waiting()
     .where(eq(attachments.state, "pending"))
-    .orderBy(sql`random()`)
+    .orderBy(sql`row_number() OVER (PARTITION BY ${tickets.workspaceId} ORDER BY random())`, sql`random()`)
     .limit(LATE_FILES_PER_RUN);
 
-  return {
-    lost: lost.length,
-    copiedLate: await copyAll(late),
-    deleted: await deleteUnclaimed(),
-  };
+  return { lost: lost.length, copiedLate: await copyAll(late, stopAt), deleted };
 }
 
 /** A file this new may still be waiting for the message it belongs to. */
 const UNCLAIMED_AFTER_MS = 24 * 60 * 60_000;
 
 async function deleteUnclaimed(): Promise<number> {
+  // To an empty database every file is unclaimed, and a deleted file cannot be
+  // got back. One with no clients in it is the wrong database.
+  const [anybody] = await db.select({ id: workspaces.id }).from(workspaces).limit(1);
+  if (!anybody) {
+    console.error("[attachments] the database has no workspaces in it, so no file was deleted");
+    return 0;
+  }
+
   let deleted = 0;
   for await (const page of listFiles(allFiles())) {
     const old = page.filter((f) => Date.now() - f.savedAt.getTime() > UNCLAIMED_AFTER_MS).map((f) => f.key);

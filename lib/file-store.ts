@@ -42,7 +42,9 @@ export async function saveFile(workspaceId: number, bytes: Uint8Array, mimeType:
     await mkdir(dirname(onDisk(key)), { recursive: true });
     await writeFile(onDisk(key), bytes);
   } else {
-    await put(key, Buffer.from(bytes), { access: "private", contentType: mimeType });
+    // The same memory, not a second copy of a file that can be 25 MB.
+    const same = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    await put(key, same, { access: "private", contentType: mimeType });
   }
   return key;
 }

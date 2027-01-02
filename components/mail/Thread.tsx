@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useInboxLive } from "@/lib/use-inbox-live";
@@ -23,7 +23,7 @@ import type { ContactNoteDTO, NoteResult } from "./types";
 import MessageFiles from "./MessageFiles";
 import { AttachButton, ChosenFiles, fileKey } from "./ReplyFiles";
 import { replyFilesProblem } from "@/lib/attachments";
-import { shrinkPhoto } from "@/lib/shrink-photo";
+import { isBigPhoto, shrinkPhoto } from "@/lib/shrink-photo";
 import { describeDeliveryStatus } from "@/lib/delivery-events";
 import type { ContactCard } from "./types";
 
@@ -108,6 +108,9 @@ export default function Thread({
   const railOpen = rail === "auto" ? wide : rail === "open";
   const [replyText, setReplyText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
+  /** How many were on a reply put back from this device, which keeps only the
+   *  words. Until others are attached, so it is said again on the next return. */
+  const [filesGone, setFilesGone] = useState(0);
   /** Photos are being made smaller (lib/shrink-photo.ts). */
   const [adding, setAdding] = useState(false);
   const [sending, setSending] = useState(false);
@@ -162,16 +165,27 @@ export default function Thread({
     an email to a customer, not a save; the person sends it.
   */
   const newest = messages.length > 0 ? messages[messages.length - 1] : null;
+  const filesOn = files.length || filesGone;
+  const toKeep = useMemo<KeptReply>(
+    () => (filesOn > 0 ? { text: replyText, files: filesOn } : replyText),
+    [replyText, filesOn],
+  );
   const local = useLocalDraft({
     scope: draftScope,
     entity: `reply:${ticket.id}`,
     serverVersion: newest ? String(newest.id) : null,
-    value: replyText,
+    value: toKeep,
     unsaved: replyText.trim().length > 0,
     parse: parseReplyDraft,
-    onRestore: (text, savedAt) => {
-      setReplyText(text);
-      setNotice(`Your unsent reply from ${formatKeptTime(savedAt)} is back in the box.`);
+    onRestore: (kept, savedAt) => {
+      const gone = typeof kept === "string" ? 0 : kept.files;
+      setReplyText(keptText(kept));
+      setFilesGone(gone);
+      setNotice(
+        `Your unsent reply from ${formatKeptTime(savedAt)} is back in the box.${
+          gone > 0 ? ` ${countFiles(gone)} on it ${gone === 1 ? "wasn’t" : "weren’t"} kept, so attach ${gone === 1 ? "it" : "them"} again.` : ""
+        }`,
+      );
     },
     onReconnect: () => {
       // A send that failed offline may still have gone. Being back online
@@ -342,7 +356,8 @@ export default function Thread({
   /** One at a time, so what fits goes on and only what does not is refused. */
   async function addFiles(chosen: File[]) {
     setError(null);
-    setNotice(null);
+    // Said, because Send waits for it, and because the photo is being changed.
+    setNotice(chosen.some(isBigPhoto) ? "Making photos smaller to send…" : null);
     setAdding(true);
     const next = [...files];
     const problems: string[] = [];
@@ -355,8 +370,12 @@ export default function Thread({
     }
     setAdding(false);
     setFiles(next);
+    if (next.length > 0) setFilesGone(0);
     if (problems.length > 0) {
-      setError(problems.length === 1 ? problems[0]! : `${problems[0]} ${problems.length} files weren’t attached.`);
+      const others = problems.length > 1 ? ` ${countFiles(problems.length)} weren’t attached.` : "";
+      const went = next.length > files.length ? ` ${countFiles(next.length)} attached.` : "";
+      setNotice(null);
+      setError(`${problems[0]}${others}${went}`);
     } else {
       const first = replyRef.current.trim() ? "" : " Write a message before sending.";
       setNotice(`${countFiles(next.length)} attached.${first}`);
@@ -496,6 +515,7 @@ export default function Thread({
     // A reply went, so the person has settled what the last one did.
     setUnsure(null);
     setFiles([]);
+    setFilesGone(0);
     // Sent. The box empties, and that is what removes the kept copy — except
     // for anything typed while it went, which was emptied too until the
     // 2 Dec review. A PS added after the sent text stays, without the part
@@ -681,7 +701,7 @@ export default function Thread({
                   ? `Your unsent reply from ${formatKeptTime(local.conflict.savedAt)} was written before the newest message here.`
                   : null
               }
-              excerpt={local.conflict ? draftExcerpt(local.conflict.value) : undefined}
+              excerpt={local.conflict ? draftExcerpt(keptText(local.conflict.value)) : undefined}
               keepLocalLabel="Put my reply back"
               keepServerLabel="Discard my unsent reply"
               discardTitle="Discard your unsent reply?"
@@ -724,6 +744,8 @@ export default function Thread({
                 }
                 editStartRef.current = null;
                 setReplyText(next);
+                // An emptied box is a new reply, with no files to miss.
+                if (next.trim() === "") setFilesGone(0);
                 e.target.style.height = "auto";
                 e.target.style.height = `${Math.min(Math.max(e.target.scrollHeight, 72), 200)}px`;
               }}
@@ -805,9 +827,18 @@ function replyForm(message: string, files: File[]): FormData {
   return form;
 }
 
-/** A kept reply is text; anything else in storage is not one of ours. */
-function parseReplyDraft(stored: unknown): string | null {
-  return typeof stored === "string" && stored.trim() !== "" ? stored : null;
+/** A reply as this device keeps it: its words, and how many files were on it
+ *  when there were any. */
+type KeptReply = string | { text: string; files: number };
+
+const keptText = (kept: KeptReply): string => (typeof kept === "string" ? kept : kept.text);
+
+/** Anything else in storage is not one of ours. */
+function parseReplyDraft(stored: unknown): KeptReply | null {
+  if (typeof stored === "string") return stored.trim() !== "" ? stored : null;
+  if (typeof stored !== "object" || stored === null) return null;
+  const { text, files } = stored as Record<string, unknown>;
+  return typeof text === "string" && text.trim() !== "" && typeof files === "number" ? { text, files } : null;
 }
 
 /** "Lesley" from "Lesley Calder"; the whole thing when it is one word. */

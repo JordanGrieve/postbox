@@ -69,7 +69,8 @@ export default function PrivacyPage() {
         people signed in to that workspace can open them, and our own staff
         while helping with a problem (see below). We do not check them for
         viruses, so open only what you were expecting. A file over 25&nbsp;MB
-        is listed by name and not kept.
+        is listed by name and not kept, and the tiny pictures in email
+        signatures are left out.
       </p>
       <p>
         For mailing lists we store, for each subscriber: the email address, a

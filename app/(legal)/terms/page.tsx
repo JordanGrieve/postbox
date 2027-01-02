@@ -62,8 +62,8 @@ export default function TermsPage() {
       <p>
         Your tickets, contacts, messages, subscribers and campaigns remain
         yours. We process them only to operate the service, as described in the{" "}
-        <a href="/privacy">Privacy Policy</a>. Files sent to you are kept as
-        they arrived and are not checked for viruses. You can request deletion of your
+        <a href="/privacy">Privacy Policy</a>. Files sent to you
+        are not checked for viruses. You can request deletion of your
         workspace and its data at any time, and that deletion is complete: it
         removes the tickets, messages and the files on them, contacts,
         subscribers, lists, suppressions, campaigns and send logs together.

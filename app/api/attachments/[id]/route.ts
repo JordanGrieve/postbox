@@ -17,7 +17,8 @@ import { activeWorkspace, currentImpersonation } from "@/lib/viewer";
  *
  * ── KEPT BY THE BROWSER, BUT ASKED FOR EVERY TIME ──
  * A file never changes, so a second look costs nothing to send. It still has
- * to be asked for, so somebody who has signed out is not shown it from memory.
+ * to be asked for, so a page cannot show it to somebody who has signed out. The
+ * browser's own Back button may, as it may anything it still has open.
  */
 export async function GET(req: Request, ctx: RouteContext<"/api/attachments/[id]">) {
   const { userId } = await auth();
@@ -36,7 +37,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/attachments/[id]
 
   // A customer's file not copied yet, because its email has only just come.
   const file = found.state === "pending" ? await copyFile(workspace.id, found) : found;
-  if (file?.state === "pending") return say(503, "This file is still on its way. Try again in a minute.");
+  if (file?.state === "pending") return say(503, "This file hasn’t been saved here yet. Try again later.");
   if (!file?.storageKey) return say(404, "This file wasn’t kept. Ask for it to be sent again.");
 
   const headers = {

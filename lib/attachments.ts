@@ -32,21 +32,20 @@ const SENDABLE = new Set(
  *  for this way. */
 export const REPLY_ACCEPT = ["image/*", ...[...SENDABLE].map((ext) => `.${ext}`)].join(",");
 
-/** Why these files cannot go with a reply, in words for whoever chose them, or
- *  null when they can. */
+/** Which of these files cannot go with a reply and why, in words for whoever
+ *  chose them, or null when they all can. */
 export function replyFilesProblem(files: readonly { name: string; size: number }[]): string | null {
-  const wrong = files.find((f) => !SENDABLE.has(extensionOf(f.name)));
-  if (wrong) {
-    return `${cleanFilename(wrong.name)} can’t be attached. Pictures, PDFs, and Word, Excel and PowerPoint files can.`;
-  }
-  const empty = files.find((f) => f.size === 0);
-  if (empty) return `${cleanFilename(empty.name)} is empty.`;
-  if (files.length > REPLY_FILES_MAX) {
-    return `A reply can carry ${REPLY_FILES_MAX} files. Remove ${files.length - REPLY_FILES_MAX} to send it.`;
-  }
-  const total = files.reduce((sum, f) => sum + f.size, 0);
-  if (total > REPLY_BYTES_MAX) {
-    return `Those files come to ${formatBytes(total)}. A reply can carry ${formatBytes(REPLY_BYTES_MAX)}.`;
+  const limit = formatBytes(REPLY_BYTES_MAX);
+  let total = 0;
+  for (const [before, { name, size }] of files.entries()) {
+    const no = (why: string) => `${cleanFilename(name)} can’t be attached. ${why}`;
+    total += size;
+    if (!SENDABLE.has(extensionOf(name))) return no("Pictures, PDFs, and Word, Excel and PowerPoint files can.");
+    if (size === 0) return no("There is nothing in it.");
+    if (before >= REPLY_FILES_MAX) return no(`A reply can carry ${REPLY_FILES_MAX} files.`);
+    if (total > REPLY_BYTES_MAX) {
+      return no(before === 0 ? `It’s over the ${limit} a reply can carry.` : `With it, the files are over the ${limit} a reply can carry.`);
+    }
   }
   return null;
 }
@@ -69,10 +68,11 @@ export const WORKSPACE_BYTES_MAX = 5_000_000_000;
 /**
  * A picture inside the email itself, this small, is the logo or the social
  * icon in somebody's signature, and it comes again with every reply they send.
- * Kept low on purpose: an iPhone puts real photos inside the email too, and
- * losing one of those is much worse than showing a logo.
+ * Kept low on purpose: an iPhone puts real photos inside the email too, people
+ * paste in a corner of their screen, and losing one of those is much worse
+ * than showing a logo.
  */
-const SIGNATURE_BYTES_MAX = 10_000;
+const SIGNATURE_BYTES_MAX = 5_000;
 
 /** A file on a message that is about to be saved. */
 export type NewFile = {
@@ -148,16 +148,27 @@ const NAME_MAX = 120;
  * that turn text right to left. With one of those, "fdp.exe" shows as
  * "exe.pdf".
  */
-const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
+const HIDDEN =
+  /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\u3164\ufeff]/g;
 
-/** A name that is safe to show and to save under: no folders, nothing hidden,
- *  not too long, and never empty. */
+/**
+ * A name that is safe to show and to save under: no folders, nothing hidden,
+ * not too long, and never empty.
+ *
+ * Counted in whole characters. An emoji is two halves to JavaScript, and a name
+ * cut between them is one the database refuses, with the customer's whole
+ * message (2 Jan 2027, caught in review). toWellFormed is for a name that
+ * arrives with half of one already.
+ */
 export function cleanFilename(raw: string): string {
-  const name = raw.normalize("NFC").replace(HIDDEN, "").split(/[\\/]/).at(-1)!.trim().replace(/^\.+/, "");
+  const whole = raw.toWellFormed().normalize("NFC").replace(HIDDEN, "");
+  const name = whole.split(/[\\/]/).at(-1)!.trim().replace(/^\.+/, "");
   if (!name) return "file";
-  if (name.length <= NAME_MAX) return name;
+  const letters = [...name];
+  if (letters.length <= NAME_MAX) return name;
   const ext = extensionOf(name);
-  return ext ? `${name.slice(0, NAME_MAX - ext.length - 1)}.${ext}` : name.slice(0, NAME_MAX);
+  const start = letters.slice(0, ext ? NAME_MAX - ext.length - 1 : NAME_MAX).join("");
+  return ext ? `${start}.${ext}` : start;
 }
 
 /** "pdf" from "Invoice.PDF"; "" when there is none worth the name. */

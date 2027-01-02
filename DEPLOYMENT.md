@@ -306,12 +306,13 @@ read-write token is not needed.
 
 - **With no store** the reply box has no button for files. A customer's files
   are still listed on their message and wait at Resend, which keeps an email for
-  30 days; connect a store in that time and they are copied by the daily tidy, or
-  when somebody opens one.
+  30 days. Once a store is connected, one is copied when somebody opens it, and
+  the daily tidy copies the rest for about 15 seconds a day, which is a few dozen.
+  So connect the store before the release that brings this, not weeks after.
 - **On a laptop** they go in the computer's temporary folder, so none of this is
   needed to work on it.
-- **The daily health check tidies up**: it copies what was missed, marks what
-  Resend no longer has, and deletes files whose message has gone. It answers with
+- **The daily health check tidies up**: it deletes files whose message has gone,
+  marks what Resend no longer has, and copies what was missed. It answers with
   three counts under `files`, or `null` when there is no store.
 - `[attachments] workspace … has no room for more files` means one workspace has
   reached `WORKSPACE_BYTES_MAX` (5 GB). Its new files wait, so there are 30 days

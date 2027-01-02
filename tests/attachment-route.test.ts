@@ -8,7 +8,8 @@ import nextConfig from "../next.config";
  * Who may have it, and that it can never run as part of Postbox.
  */
 
-type Viewer = typeof import("@/lib/viewer");
+type Impersonation = NonNullable<Awaited<ReturnType<typeof import("@/lib/viewer").currentImpersonation>>>;
+type Session = NonNullable<Impersonation["session"]>;
 
 const h = vi.hoisted(() => ({
   userId: "u1" as string | null,
@@ -24,7 +25,7 @@ vi.mock("@clerk/nextjs/server", () => ({ auth: async () => ({ userId: h.userId }
 vi.mock("@/lib/viewer", () => ({
   activeWorkspace: async () => h.workspace satisfies Partial<Workspace> | null as Workspace | null,
   currentImpersonation: async () =>
-    ({ session: h.session }) as Awaited<ReturnType<Viewer["currentImpersonation"]>>,
+    ({ session: h.session satisfies Partial<Session> | null as Session | null }) satisfies Partial<Impersonation> as Impersonation,
 }));
 vi.mock("@/lib/attachment-store", () => ({ fileInWorkspace: h.find, copyFile: h.copy }));
 vi.mock("@/lib/file-store", () => ({ openFile: h.open }));
