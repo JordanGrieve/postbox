@@ -65,9 +65,9 @@ function refuse(field: SetupField | null, error: string): SetupRefusal {
 /**
  * Should the inbox open the questions first?
  *
- * Once, and only for the owner. A teammate did not come to set the business
- * up, and a Postbox operator looking around inside a client's workspace must
- * not use up the client's own first visit.
+ * Only for the owner, and only until somebody has answered or skipped them. A
+ * teammate did not come to set the business up, and a Postbox operator looking
+ * around inside a client's workspace is not the one being asked.
  */
 export function needsSetupQuestions(viewer: Viewer): boolean {
   return (

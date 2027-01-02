@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { refresh } from "next/cache";
 import { recordOperatorAction } from "@/lib/operator-actions";
 import { needsSetupQuestions, parseSetupAnswers, type SetupRefusal } from "@/lib/setup-answers";
 import { saveSetupAnswers, skipSetupQuestions } from "@/lib/setup-store";
@@ -26,8 +26,8 @@ export async function saveSetupAnswersAction(raw: unknown): Promise<{ ok: true }
   if (unrecorded) return { ok: false, field: null, error: unrecorded };
 
   await saveSetupAnswers(workspace.id, parsed.answers);
-  // The business's name is in the navigation, on every page.
-  revalidatePath("/", "layout");
+  // The business's name is in the navigation, which a move to the inbox keeps.
+  refresh();
   return { ok: true };
 }
 

@@ -12,6 +12,7 @@ import type { Viewer } from "../lib/viewer";
 const h = vi.hoisted(() => ({
   viewer: null as unknown,
   listMailPage: vi.fn(async () => []),
+  refresh: vi.fn(),
   recordOperatorAction: vi.fn<typeof import("../lib/operator-actions").recordOperatorAction>(),
   saveSetupAnswers: vi.fn<typeof import("../lib/setup-store").saveSetupAnswers>(async () => {}),
   skipSetupQuestions: vi.fn<typeof import("../lib/setup-store").skipSetupQuestions>(async () => {}),
@@ -24,7 +25,7 @@ vi.mock("@/lib/setup-store", () => ({
   skipSetupQuestions: h.skipSetupQuestions,
 }));
 vi.mock("@/lib/onboarding-query", () => ({ getOnboardingProgress: async () => null }));
-vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("next/cache", () => ({ refresh: h.refresh }));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
     throw new Error(`redirected to ${to}`);
@@ -173,6 +174,8 @@ describe("saving", () => {
     const sent = { ...ANSWERS, workspaceId: 99, id: 99 };
     expect(await saveSetupAnswersAction(sent)).toEqual({ ok: true });
     expect(h.saveSetupAnswers).toHaveBeenCalledExactlyOnceWith(7, ANSWERS);
+    // Or the navigation goes on showing the old name.
+    expect(h.refresh).toHaveBeenCalledTimes(1);
   });
 
   it("writes nothing when an answer is refused, nobody is signed in, or an operator cannot be recorded", async () => {
@@ -220,11 +223,12 @@ describe("migration 0044", () => {
     Without this every client already using Postbox would be sent to the
     questions the next time they opened their inbox.
   */
-  it("counts a workspace somebody has signed in to as asked, and no other", () => {
+  it("counts a workspace whose owner has an account as asked, and no other", () => {
     expect(statements).toHaveLength(3);
     expect(statements[2]).toBe(
       'UPDATE "workspaces" SET "setup_asked_at" = now() WHERE EXISTS ( SELECT 1 FROM "agents" ' +
         'WHERE "agents"."workspace_id" = "workspaces"."id" ' +
+        "AND \"agents\".\"role\" = 'owner' " +
         "AND left(\"agents\".\"clerk_user_id\", 7) <> 'INVITE_' " +
         "AND left(\"agents\".\"clerk_user_id\", 5) <> 'SEED_' );",
     );

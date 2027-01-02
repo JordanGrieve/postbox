@@ -5,7 +5,7 @@ import "../../../settings.css";
 
 /**
  * /getting-started/business, drawn as most people first see it: nothing
- * answered, and the instant reply's own words under Yes. The classes and the
+ * answered, and the automatic reply's own words under Yes. The classes and the
  * words are the page's, painted over, so each answer is as tall as its own.
  */
 export default function SetupQuestionsLoading() {
@@ -42,7 +42,7 @@ export default function SetupQuestionsLoading() {
             </div>
             <Labelled label="Time zone" />
           </Ask>
-          <Ask title="Send an instant reply to every new message?">
+          <Ask title="Send an automatic reply to new messages?">
             <div className="stg-biz-choices">
               {["Yes, send this for me", "No, I’ll answer them myself"].map((label) => (
                 <div className="stg-biz-choice" key={label}>

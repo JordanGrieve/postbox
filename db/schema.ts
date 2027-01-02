@@ -199,10 +199,11 @@ export const workspaces = pgTable("workspaces", {
   /*
    * ── THE SETUP QUESTIONS (2 Jan 2027) ──
    *
-   * setupAskedAt is when the owner answered or skipped them; null opens
-   * /getting-started/business once, from the inbox (needsSetupQuestions in
-   * lib/setup-answers.ts). Migration 0044 filled it in for every workspace
-   * somebody had already signed in to, so nobody at work was interrupted.
+   * setupAskedAt is when they were answered, by anybody, or the owner skipped
+   * them. Null opens /getting-started/business from the owner's inbox
+   * (needsSetupQuestions in lib/setup-answers.ts). Migration 0044 filled it in
+   * for every workspace whose owner already had an account, so nobody at work
+   * was interrupted.
    *
    * siteBuilder opens the setup steps on their own website builder. Null is
    * "never said", which those steps treat as "Other or not sure".

@@ -30,7 +30,9 @@ export default function SetupQuestions(props: {
   /** Null until they have said, and then the browser's own is offered. */
   timezone: string | null;
   autoReply: boolean;
+  /** What Yes sends. */
   message: string;
+  /** What it sends while they are closed, when that is something else. */
   closedMessage: string | null;
   /** Null when their plan has no newsletters, and it is not asked. */
   postalAddress: string | null;
@@ -43,7 +45,7 @@ export default function SetupQuestions(props: {
   const [hours, setHours] = useState(props.hours);
   const [zone, setZone] = useState(props.timezone);
   const browserZone = useBrowserZone();
-  const timezone = zone ?? browserZone;
+  const timezone = zone ?? browserZone ?? DEFAULT_CONFIG.timezone;
   const [autoReply, setAutoReply] = useState(props.autoReply);
   const [postalAddress, setPostalAddress] = useState(props.postalAddress ?? "");
 
@@ -70,15 +72,14 @@ export default function SetupQuestions(props: {
       const result = await run().catch((): SetupRefusal => ({
         ok: false,
         field: null,
-        error: "That didn’t reach Postbox. Check your connection and try again.",
+        error: "Postbox didn’t answer, so we can’t tell if that saved. Check your connection and try again.",
       }));
       if (result.ok) router.push("/inbox");
       else setRefusal(result);
     });
   }
 
-  function submit(e: React.FormEvent) {
-    e.preventDefault();
+  function save() {
     const answers = {
       name,
       siteBuilder: siteBuilder || null,
@@ -93,7 +94,20 @@ export default function SetupQuestions(props: {
   }
 
   return (
-    <form className="stg-biz-editor stg-ask-form" onSubmit={submit} ref={form} noValidate>
+    /*
+      Nothing can be answered until the page can hear it: a No chosen sooner
+      stayed on screen and was saved as Yes. And only the button saves, so
+      Enter in the first box cannot send answers further down, unseen, to
+      questions that end in emails to somebody's customers. With no submit
+      button Chrome still submits the page, answers in its address, so that
+      is stopped as well.
+    */
+    <form
+      className="stg-biz-editor stg-ask-form"
+      ref={form}
+      inert={browserZone === null}
+      onSubmit={(e) => e.preventDefault()}
+    >
       <div className="stg-ask">
         <h2 className="stg-ask-title">
           <label htmlFor={`${id}-name`}>What’s your business called?</label>
@@ -157,7 +171,7 @@ export default function SetupQuestions(props: {
 
       <div className="stg-ask">
         <h2 className="stg-ask-title" id={`${id}-reply`}>
-          Send an instant reply to every new message?
+          Send an automatic reply to new messages?
         </h2>
         <fieldset className="stg-biz-choices" aria-labelledby={`${id}-reply`}>
           {[
@@ -219,7 +233,7 @@ export default function SetupQuestions(props: {
 
       <div className="stg-ask">
         <div className="stg-biz-actions">
-          <Button type="submit" aria-disabled={busy || undefined}>
+          <Button aria-disabled={busy || undefined} onClick={save}>
             {busy ? "One moment…" : "Save and go to my inbox"}
           </Button>
           {props.firstTime ? (
@@ -244,11 +258,11 @@ export default function SetupQuestions(props: {
   );
 }
 
-/** The time zone this browser is in, once there is a browser to ask. */
-function useBrowserZone(): string {
+/** The time zone this browser is in. Null until the page is running in one. */
+function useBrowserZone(): string | null {
   return useSyncExternalStore(
     () => () => undefined,
     () => Intl.DateTimeFormat().resolvedOptions().timeZone || DEFAULT_CONFIG.timezone,
-    () => DEFAULT_CONFIG.timezone,
+    () => null,
   );
 }

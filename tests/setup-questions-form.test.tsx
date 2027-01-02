@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 
 /**
  * /getting-started/business as somebody fills it in (2 Jan 2027). Most of it
@@ -71,6 +72,29 @@ describe("the first visit", () => {
       postalAddress: "",
     });
     expect(h.push).toHaveBeenCalledExactlyOnceWith("/inbox");
+  });
+
+  /*
+    The first box on a phone ends in a Go key. With a submit button, Go presses
+    it, and saved every answer below, the automatic reply's Yes among them,
+    before it had been seen. With none it submits the form itself, which puts
+    the answers, the postal address among them, in the page's address.
+  */
+  it("Enter in a box neither saves nor leaves", () => {
+    const { container } = show();
+    expect(container.querySelectorAll("form button").length).toBeGreaterThanOrEqual(9);
+    expect(container.querySelector("form button:not([type=button]), form input[type=submit]")).toBeNull();
+    // False is "stopped": the browser does not go anywhere.
+    expect(fireEvent.submit(container.querySelector("form")!)).toBe(false);
+    expect(h.save).not.toHaveBeenCalled();
+  });
+
+  it("takes no answers until the page is running, or they would be shown and not sent", () => {
+    const sent = document.createElement("div");
+    sent.innerHTML = renderToString(<SetupQuestions {...FIRST} />);
+    expect(sent.querySelector("form")!.hasAttribute("inert")).toBe(true);
+    const { container } = show();
+    expect(container.querySelector("form")!.hasAttribute("inert")).toBe(false);
   });
 
   it("offers the time zone the browser is in, which is not always London", async () => {
@@ -205,7 +229,7 @@ describe("when something is wrong", () => {
     show();
     for (const button of ["Save and go to my inbox", "Skip for now"]) {
       await press(button);
-      expect(document.activeElement?.textContent, button).toMatch(/^That didn’t reach Postbox/);
+      expect(document.activeElement?.textContent, button).toMatch(/^Postbox didn’t answer, so we can’t tell/);
     }
     expect(h.push).not.toHaveBeenCalled();
   });

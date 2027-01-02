@@ -638,9 +638,10 @@
   min-width: 0;
 }
 
-/* The gap above is enough. */
+/* The gap above is enough, and the column is wider than a line may be. */
 .stg-ask .stg-field-hint {
   margin-top: 0;
+  max-width: 46ch;
 }
 
 .stg-ask-title {

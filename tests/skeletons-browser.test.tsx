@@ -401,10 +401,7 @@ function contentOf(dir: string, page: Pair["page"]): string {
   let inner = unwrap(body, '<div class="pb-shell pbm">', "</div>");
   inner = unwrap(inner, '<div class="pba-root" data-theme="dark">', "</div>");
   inner = unwrap(inner, '<main class="pb-main pbm-main">', "</main>");
-  // The settings harness's own; any other page that opens with these drew them itself.
-  if (page.startsWith("settings/")) {
-    inner = unwrap(inner, '<div class="pbm-page pb-scroll"><div class="stg-wrap">', "</div></div>");
-  }
+  inner = unwrap(inner, '<div class="pbm-page pb-scroll"><div class="stg-wrap">', "</div></div>");
   expect(inner.length, `${page} has nothing in it`).toBeGreaterThan(200);
   return inner;
 }

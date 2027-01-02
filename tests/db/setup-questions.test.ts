@@ -8,6 +8,7 @@ import { throwawayWorkspace, type ThrowawayWorkspace } from "./throwaway-workspa
 
 /** The setup questions as they are stored (2 Jan 2027). */
 
+/** Required, so a new question does not compile until it is here to be looked for. */
 const ANSWERS = {
   name: "Mill Lane Bakery",
   siteBuilder: "wix",
@@ -15,7 +16,7 @@ const ANSWERS = {
   timezone: "Europe/Dublin",
   autoReply: true,
   postalAddress: "12 Mill Lane, Stroud",
-} satisfies SetupAnswers;
+} satisfies Required<SetupAnswers>;
 
 describe("the setup questions", () => {
   let ws: ThrowawayWorkspace;
@@ -57,6 +58,17 @@ describe("the setup questions", () => {
 
     expect(await getWorkspaceById(other.id)).toMatchObject({ name: other.name, setupAskedAt: null });
     expect(await getAutoReplyConfig(other.id)).toBeNull();
+  });
+
+  it("no answer to a question empties it, and a workspace that is gone gets no auto-reply", async () => {
+    await saveSetupAnswers(ws.id, { ...ANSWERS, siteBuilder: null, postalAddress: null });
+    expect(await getWorkspaceById(ws.id)).toMatchObject({ siteBuilder: null, postalAddress: null });
+    await saveSetupAnswers(ws.id, ANSWERS);
+
+    const gone = await throwawayWorkspace("setup-gone");
+    await gone.remove();
+    await saveSetupAnswers(gone.id, ANSWERS);
+    expect(await getAutoReplyConfig(gone.id)).toBeNull();
   });
 
   it("answering again keeps the message and the address that were not asked about", async () => {

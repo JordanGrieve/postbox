@@ -52,7 +52,6 @@ export async function updateWorkspace(
       | "brandAccentHex"
       | "brandSignOff"
       | "setupAskedAt"
-      | "siteBuilder"
     >
   >,
 ) {
