@@ -321,6 +321,7 @@ export async function deliverDecidedAutoReply(
   // "already answered" guard, so writing it on a failed send would
   // permanently suppress an acknowledgement that never went out.
   await addMessage({
+    workspaceId: workspace.id,
     ticketId: ticket.id,
     direction: "outbound",
     body: decision.body,

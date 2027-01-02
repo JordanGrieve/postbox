@@ -165,7 +165,12 @@ describe("one tick of the held-reply queue", () => {
       .from(tickets)
       .where(eq(tickets.workspaceId, ws.id))
       .orderBy(tickets.id);
-    const reply = { direction: "outbound", body: "On its way.", status: "closed" } as const;
+    const reply = {
+      workspaceId: ws.id,
+      direction: "outbound",
+      body: "On its way.",
+      status: "closed",
+    } as const;
     await addMessage({ ...reply, ticketId: answered.id, deliveryStatus: "sent" });
     await addMessage({ ...reply, ticketId: phoned.id, deliveryStatus: "failed" });
 

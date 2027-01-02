@@ -986,6 +986,22 @@ window.__selftest = function () {
   const ignoredTwelve = !small.includes("selftest-tiny-ok");
 
   /*
+    A link round a picture, three ways: the picture's alt is its name, so the
+    first must not be reported; an empty alt, and a picture hidden from screen
+    readers, name nothing, so the other two must be.
+  */
+  const pictures = document.createElement("div");
+  pictures.innerHTML =
+    '<a href="#x" class="selftest-pic-named"><img alt="A red kettle" width="20" height="20"></a>' +
+    '<a href="#x" class="selftest-pic-empty"><img alt="" width="20" height="20"></a>' +
+    '<a href="#x" class="selftest-pic-hidden"><span aria-hidden="true"><img alt="A red kettle" width="20" height="20"></span></a>';
+  host.appendChild(pictures);
+  const nameless = window.__names().map((x) => x.cls);
+  pictures.remove();
+  const ignoredNamedPicture = !nameless.includes("selftest-pic-named");
+  const sawNamelessPicture = ["selftest-pic-empty", "selftest-pic-hidden"].every((c) => nameless.includes(c));
+
+  /*
     Focusable inside aria-hidden, both ways. A plain button in an aria-hidden
     box must be reported; the same button with tabindex="-1" (parked, like
     the inbox swipe actions) must not. The second half went in with the fix
@@ -1242,6 +1258,8 @@ window.__selftest = function () {
     sawUnscaled,
     sawTinyText,
     ignoredTwelve,
+    ignoredNamedPicture,
+    sawNamelessPicture,
   };
 };
 
@@ -1298,6 +1316,15 @@ window.__names = function () {
 
     const text = (el.textContent || "").trim();
     if (text) return text;
+
+    // A link or button round a picture takes the picture's alt as its name.
+    // An empty alt names nothing, so an icon link with one is still reported.
+    const pictured = [...el.querySelectorAll("img[alt]")]
+      .filter((img) => !img.closest("[aria-hidden='true']"))
+      .map((img) => img.getAttribute("alt").trim())
+      .filter(Boolean)
+      .join(" ");
+    if (pictured) return pictured;
 
     const titled = el.getAttribute("title");
     if (titled && titled.trim()) return { weak: titled.trim(), via: "title" };

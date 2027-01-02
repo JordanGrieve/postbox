@@ -96,7 +96,8 @@ function ThreadSkeleton() {
       {/* The reply card is real chrome, not data, but it arrives with the
           rest of the pane, so its box is reserved here or the transcript would
           jump when it lands: the "Reply to …" label, the 72px writing box,
-          then the note and Send along its foot (Thread.tsx, 19 Nov 2026). */}
+          then the note, Attach files and Send along its foot (Thread.tsx,
+          19 Nov 2026, 2 Jan 2027). */}
       <div className="pbm-composer-wrap" aria-hidden>
         <div className="pbm-composer pbm-reply-card">
           <span className="pbm-reply-label pbk-text pbk-words">Reply to them</span>
@@ -109,6 +110,12 @@ function ThreadSkeleton() {
                 Sends as Your business and moves this to Done. If they write back, it comes back to To reply.
               </span>
             </p>
+            <span className="stg-button stg-button--tertiary">
+              <span className="pbk-text pbk-words">
+                <span style={{ display: "inline-block", width: 24 }} />
+                Attach files
+              </span>
+            </span>
             <span className="stg-button pbk-fill">
               Send
               <span style={{ width: 15 }} />

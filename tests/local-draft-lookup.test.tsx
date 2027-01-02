@@ -119,6 +119,7 @@ describe("a reply", () => {
     body: "Do you deliver on Saturdays?",
     sentAtIso: "2026-12-02T09:12:00.000Z",
     deliveryStatus: null,
+    files: [],
   } satisfies MessageDTO;
   const thread = () => (
     <Thread
@@ -130,6 +131,7 @@ describe("a reply", () => {
       addNote={vi.fn()}
       deleteNote={vi.fn()}
       backHref="/inbox"
+      canAttach
       draftScope={scope}
     />
   );

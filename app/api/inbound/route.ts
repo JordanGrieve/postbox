@@ -1,4 +1,7 @@
+import { after } from "next/server";
 import { json } from "@/lib/http";
+import { incomingFiles, wordsOrFiles } from "@/lib/attachments";
+import { copyEmailFiles } from "@/lib/attachment-store";
 import { verifySvixSignature } from "@/lib/svix";
 import { tokensEqual } from "@/lib/tokens";
 import { rateLimitDurable } from "@/lib/rate-limit-store";
@@ -157,6 +160,12 @@ export async function POST(req: Request) {
   sender.name = sender.name.slice(0, 120);
   const subject = (asString(data.subject) || "(no subject)").slice(0, 200);
   const body = unwrapHardWrappedText(stripQuotedReply(extractBody(data))).slice(0, 20_000);
+  // Named here and saved with the message. The files themselves are copied
+  // once Resend has its answer, so a big one cannot make it give up on us.
+  const files = incomingFiles(data);
+  if (files.length > 0) after(() => copyEmailFiles(asString(data.email_id)));
+  // One whose words could not be read is not said to have had none.
+  const words = wordsOrFiles(body, unread ? [] : files);
   const recipients = normalizeRecipients(data.to);
   const messageId = extractMessageId(data);
   // Resend's received email carries `reply_to` as a list; the raw header is
@@ -199,15 +208,17 @@ export async function POST(req: Request) {
           await backfillOutboundMessageId(ticket.id, normalizeMsgId(inReplyTo));
         }
         await addMessage({
+          workspaceId: ticket.workspaceId,
           ticketId: ticket.id,
           direction: "inbound",
-          body: body || "(empty message)",
+          body: words,
+          files,
           status: "open", // customer replied → needs attention again
           messageId,
         });
         const workspace = await getWorkspaceById(ticket.workspaceId);
         if (workspace) {
-          await notifyWorkspace({ workspace, ticket, kind: "reply", body });
+          await notifyWorkspace({ workspace, ticket, kind: "reply", body: words });
         }
         return json({ ok: true, threadedInto: ticket.id });
       }
@@ -245,13 +256,15 @@ export async function POST(req: Request) {
       const thread = await conversationAnswered(workspace, sender.email, data);
       if (thread) {
         await addMessage({
+          workspaceId: workspace.id,
           ticketId: thread.id,
           direction: "inbound",
-          body: body || "(empty message)",
+          body: words,
+          files,
           status: "open",
           messageId,
         });
-        await notifyWorkspace({ workspace, ticket: thread, kind: "reply", body });
+        await notifyWorkspace({ workspace, ticket: thread, kind: "reply", body: words });
         threadedInto = thread.id;
         continue;
       }
@@ -277,10 +290,11 @@ export async function POST(req: Request) {
         customerName: customer.name || customer.email,
         customerEmail: customer.email,
         subject: subject || previewText(body, 60),
-        body: body || "(empty message)",
+        body: words,
+        files,
         messageId,
       });
-      await notifyWorkspace({ workspace, ticket, kind: "new", body });
+      await notifyWorkspace({ workspace, ticket, kind: "new", body: words });
       // Acknowledge the sender. The raw payload goes through so the engine can
       // read Auto-Submitted / Precedence / List-* and refuse to answer bulk or
       // automated mail — see lib/auto-reply.ts. Only NEW tickets get one:
@@ -319,15 +333,17 @@ export async function POST(req: Request) {
       const limited = await inboundLimited(ticket.workspaceId, sender.email);
       if (limited) return limited;
       await addMessage({
+        workspaceId: ticket.workspaceId,
         ticketId: ticket.id,
         direction: "inbound",
-        body: body || "(empty message)",
+        body: words,
+        files,
         status: "open",
         messageId,
       });
       const workspace = await getWorkspaceById(ticket.workspaceId);
       if (workspace) {
-        await notifyWorkspace({ workspace, ticket, kind: "reply", body });
+        await notifyWorkspace({ workspace, ticket, kind: "reply", body: words });
       }
       return json({ ok: true, threadedInto: ticket.id });
     }
@@ -486,7 +502,9 @@ async function fetchReceivedEmail(
   if (!key || key === "re_placeholder") return null;
   try {
     const res = await fetch(
-      `https://api.resend.com/emails/receiving/${encodeURIComponent(emailId)}`,
+      // Pictures inside the email as references. Written out in full, which is
+      // how Resend sends them otherwise, a few photos are too slow to read.
+      `https://api.resend.com/emails/receiving/${encodeURIComponent(emailId)}?html_format=cid`,
       {
         headers: { Authorization: `Bearer ${key}` },
         signal: AbortSignal.timeout(RECEIVED_EMAIL_TIMEOUT_MS),

@@ -84,6 +84,7 @@ beforeEach(async () => {
     body: "When are you open?",
   });
   await addMessage({
+    workspaceId: ws.id,
     ticketId: ticket.id,
     direction: "outbound",
     body: "Until eight.",

@@ -1,3 +1,4 @@
+import { Icon } from "@/components/mail/icons";
 import "./product-shot.css";
 
 /**
@@ -334,6 +335,9 @@ export default function ProductShot({
             <div className="pshot-reply">
               <span className="pshot-reply-label">Reply to Marcus</span>
               <span className="pshot-reply-hint">Write your reply&hellip;</span>
+              <span className="pshot-attach">
+                <Icon name="clip" size={12} /> Attach files
+              </span>
               <span className="pshot-send">Send</span>
             </div>
           </div>

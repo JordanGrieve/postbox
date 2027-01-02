@@ -138,6 +138,7 @@ function showThread(status: "open" | "closed") {
       addNote={vi.fn()}
       deleteNote={vi.fn()}
       backHref="/inbox"
+      canAttach
     />,
   );
 }
@@ -206,6 +207,7 @@ describe("the conversation's button stays truthful (CodeRabbit, PR 29)", () => {
     addNote: vi.fn(),
     deleteNote: vi.fn(),
     backHref: "/inbox",
+    canAttach: true,
   };
 
   it("follows the server when a refresh brings a new status", () => {
@@ -255,6 +257,7 @@ describe("the conversation pane, like the mockup (19 Nov 2026)", () => {
       body: "Could I reserve two loaves?",
       sentAtIso: "2026-11-19T09:12:00.000Z",
       deliveryStatus: null,
+      files: [],
     },
     {
       id: 2,
@@ -262,6 +265,7 @@ describe("the conversation pane, like the mockup (19 Nov 2026)", () => {
       body: "Of course.",
       sentAtIso: "2026-11-19T09:20:00.000Z",
       deliveryStatus: "delivered",
+      files: [],
     },
   ] as unknown as Parameters<typeof Thread>[0]["messages"];
 
@@ -277,6 +281,7 @@ describe("the conversation pane, like the mockup (19 Nov 2026)", () => {
         addNote={vi.fn()}
         deleteNote={vi.fn()}
         backHref="/inbox"
+        canAttach
       />,
     );
     expect(container.querySelector(".pbm-thread-subject, .pbm-subject")).toBeNull();
@@ -310,6 +315,7 @@ describe("the conversation pane, like the mockup (19 Nov 2026)", () => {
         addNote={vi.fn()}
         deleteNote={vi.fn()}
         backHref="/inbox"
+        canAttach
       />,
     );
     fireEvent.change(screen.getByLabelText("Reply to Lesley"), { target: { value: "Thanks!" } });
@@ -339,6 +345,7 @@ describe("sending and marking done never overlap (CodeRabbit, PR 30)", () => {
         addNote={vi.fn()}
         deleteNote={vi.fn()}
         backHref="/inbox"
+        canAttach
       />,
     );
     const box = screen.getByLabelText("Reply to Lesley");

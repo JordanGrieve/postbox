@@ -53,6 +53,7 @@ const message = (id: number, body: string) =>
     body,
     sentAtIso: "2026-12-02T09:12:00.000Z",
     deliveryStatus: null,
+    files: [],
   }) satisfies MessageDTO;
 
 const FIRST = message(41, "Do you deliver on Saturdays?");
@@ -87,6 +88,7 @@ function thread(messages: MessageDTO[]) {
       addNote={vi.fn()}
       deleteNote={vi.fn()}
       backHref="/inbox"
+      canAttach
       draftScope={scope}
     />
   );
@@ -163,7 +165,9 @@ describe("an unsent reply", () => {
     fireEvent.change(box(), { target: { value: "Yes, we deliver on Saturdays." } });
     fireEvent.click(send());
     await vi.waitFor(() => expect(said("status", /Reply sent/)).toBeTruthy());
-    expect(kept()).toBeNull();
+    // Waited for: the copy goes in an effect, which React runs just after the
+    // words are on the page. A busy machine looked in between (2 Jan 2027).
+    await vi.waitFor(() => expect(kept()).toBeNull());
   });
 
   it("is kept when the server refuses or fails", async () => {

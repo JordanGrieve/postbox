@@ -77,6 +77,8 @@ export async function sendReplyEmail(input: Sender & {
    */
   html?: string;
   replyTo: string;
+  /** Files to go with it. lib/attachments.ts says how much one may carry. */
+  files?: { filename: string; bytes: Uint8Array }[];
   /**
    * Email threading. inReplyTo/references must be REAL delivered Message-IDs
    * (the customer's own, or ours learned from their replies) — SES overwrites
@@ -115,6 +117,10 @@ export async function sendReplyEmail(input: Sender & {
     headers["References"] = input.threading.references.join(" ");
   }
   Object.assign(headers, input.headers ?? {});
+  const attachments = input.files?.map((f) => ({
+    filename: f.filename,
+    content: Buffer.from(f.bytes).toString("base64"),
+  }));
 
   const { data, error } = await sendFrom(
     input,
@@ -125,6 +131,7 @@ export async function sendReplyEmail(input: Sender & {
         subject: input.subject,
         text: input.text,
         ...(input.html ? { html: input.html } : {}),
+        ...(attachments?.length ? { attachments } : {}),
         replyTo: input.replyTo,
         headers: { ...sentFrom(from), ...headers },
       }),

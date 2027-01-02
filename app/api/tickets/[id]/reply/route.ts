@@ -1,5 +1,7 @@
 import { auth } from "@clerk/nextjs/server";
 import { json } from "@/lib/http";
+import { replyFilesProblem } from "@/lib/attachments";
+import { keepReplyFiles, type ReplyFile } from "@/lib/attachment-store";
 import { parseId } from "@/lib/ids";
 import { rateLimitDurable } from "@/lib/rate-limit-store";
 import { getTicket, getMessages, addMessage } from "@/lib/data";
@@ -26,7 +28,7 @@ export type ReplySent = {
 
 /**
  * POST /api/tickets/:id/reply  (authed)
- * Body: { message }
+ * Body: JSON { message }, or a form with `message` and up to ten `files`.
  * Sends a real email from the workspace's address with a per-ticket Reply-To,
  * then saves an outbound message and moves the ticket to Done (closed) — or,
  * if the email did not leave, keeps it in To reply (in progress).
@@ -44,13 +46,7 @@ export async function POST(
     return json({ error: "Invalid ticket id" } satisfies ReplyRefused, { status: 400 });
   }
 
-  let body: { message?: string };
-  try {
-    body = (await req.json()) as { message?: string };
-  } catch {
-    body = {};
-  }
-  const message = (body.message ?? "").trim();
+  const { message, files } = await readReply(req);
   if (!message) {
     return json({ error: "Message is required." } satisfies ReplyRefused, { status: 400 });
   }
@@ -60,6 +56,8 @@ export async function POST(
       { status: 400 },
     );
   }
+  const problem = replyFilesProblem(files);
+  if (problem) return json({ error: problem } satisfies ReplyRefused, { status: 400 });
 
   const workspace = await activeWorkspace();
   if (!workspace) {
@@ -103,6 +101,19 @@ export async function POST(
   );
   if (unrecorded) return json({ error: unrecorded } satisfies ReplyRefused, { status: 503 });
 
+  // Kept before the email goes, so the conversation never shows a reply whose
+  // files we do not have.
+  const sending: ReplyFile[] = await Promise.all(
+    files.map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) })),
+  );
+  const kept = await keepReplyFiles(workspace.id, sending);
+  if (!kept) {
+    return json(
+      { error: "Your files couldn’t be added, so nothing was sent. Please try again." } satisfies ReplyRefused,
+      { status: 503 },
+    );
+  }
+
   // Threading: reference only REAL delivered Message-IDs — the customer's own
   // (captured by the inbound webhook) and ours learned from their replies'
   // In-Reply-To (SES overwrites any Message-ID we set, so we can't mint ids).
@@ -124,6 +135,7 @@ export async function POST(
       ? ticket.subject
       : `Re: ${ticket.subject}`,
     text: message,
+    files: kept.map(({ filename }, i) => ({ filename, bytes: sending[i]!.bytes })),
     replyTo: buildReplyTo(ticket.id, ticket.replyToken),
     threading: {
       inReplyTo: chain.at(-1),
@@ -137,9 +149,11 @@ export async function POST(
   }
 
   const saved = await addMessage({
+    workspaceId: workspace.id,
     ticketId: ticket.id,
     direction: "outbound",
     body: message,
+    files: kept,
     /*
       Replying moves the conversation to Done — Jordan's mockup, 19 Nov 2026:
       "Sends as {business} and moves this to Done. If they write back, it
@@ -184,4 +198,24 @@ export async function POST(
     } satisfies ReplySent,
     { status: 201 },
   );
+}
+
+/** What was written and chosen. Anything that cannot be read is an empty
+ *  reply, which is refused. */
+async function readReply(req: Request): Promise<{ message: string; files: File[] }> {
+  try {
+    if (!req.headers.get("content-type")?.startsWith("multipart/form-data")) {
+      const { message } = (await req.json()) as { message?: unknown };
+      return { message: typeof message === "string" ? message.trim() : "", files: [] };
+    }
+    const form = await req.formData();
+    const message = form.get("message");
+    return {
+      // A form sends every line ending as two characters. JSON sends one.
+      message: typeof message === "string" ? message.replaceAll("\r\n", "\n").trim() : "",
+      files: form.getAll("files").filter((f) => f instanceof File),
+    };
+  } catch {
+    return { message: "", files: [] };
+  }
 }

@@ -34,9 +34,23 @@ const SECURITY_HEADERS = [
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
 ];
 
+/*
+  Files customers have sent us (app/api/attachments). Anybody can email one in,
+  so whatever it is, it runs nothing and can reach nothing. Not frame-ancestors
+  'none': see SAMEORIGIN above.
+*/
+const STRANGERS_FILE_CSP = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox";
+
 const nextConfig: NextConfig = {
   async headers() {
-    return [{ source: "/:path*", headers: SECURITY_HEADERS }];
+    return [
+      { source: "/:path*", headers: SECURITY_HEADERS },
+      // After the rule above: for the same header, the last one wins.
+      {
+        source: "/api/attachments/:path*",
+        headers: [{ key: "Content-Security-Policy", value: STRANGERS_FILE_CSP }],
+      },
+    ];
   },
   async redirects() {
     // Contacts and Install moved under /settings when the three configuration

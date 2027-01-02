@@ -81,15 +81,15 @@ with `DATABASE_ENV=development` (so never on Vercel, never under
 
 ## Scheduled jobs
 
-All scheduling is **GitHub Actions**, not Vercel Cron. The Hobby plan rejects
-sub-daily cron expressions, and Actions schedules are free. Three workflows,
-each with `workflow_dispatch` for a manual run:
+All scheduling is **GitHub Actions**, not Vercel Cron: it was set up while the
+project was on Vercel's Hobby plan, which rejects sub-daily cron expressions, and
+Actions schedules are free. Three workflows, each with `workflow_dispatch` for a manual run:
 
 | Workflow | Calls | Cadence | Why that cadence |
 | --- | --- | --- | --- |
 | `campaign-sweep.yml` | `GET /api/cron/campaigns` | hourly | Each tick wakes the Neon compute. Five-minute sweeps ran at roughly 180 CU-hours against a 100-hour free allowance, and Neon answers an overage by suspending the compute. "Send now" sends inside the request, so the hour only governs scheduled campaigns and the safety-net pass. |
 | `auto-reply-sweep.yml` | `GET /api/cron/auto-replies` | hourly, same tick as the campaign sweep | Sends the replies held outside business hours once the workspace opens. It ran every fifteen minutes in December 2026 and used most of that month's Neon compute (`PRICING.md` §4); sharing the campaign sweep's tick means one wake serves both. |
-| `health-check.yml` | `GET /api/cron/health` | daily, 09:00 UTC | Quiet workspaces, stalled campaigns, rejected ingestion, the daily email quota, all pushed to Sentry. |
+| `health-check.yml` | `GET /api/cron/health` | daily, 09:00 UTC | Quiet workspaces, stalled campaigns, rejected ingestion, the daily email quota, all pushed to Sentry. It also tidies files (below). |
 
 `SWEEPS_PER_DAY` in `lib/campaign-schedule.ts` is 24 and every on-screen
 estimate derives from it; `SWEEP_CADENCE` turns it into words so prose cannot
@@ -163,6 +163,7 @@ Production's values are unchanged.
 | `RESEND_API_KEY` | `re_placeholder` | `lib/email.ts` reads the placeholder as "not configured" and skips sending. No mail leaves staging |
 | `NEXT_PUBLIC_APP_URL` | The staging branch URL above | Links the app builds point at staging, not postbox.help. A `NEXT_PUBLIC_` value is baked in at build time, so a change needs a redeploy |
 | `CAMPAIGN_DELIVERY_MODE` | Not set (Production only) | Campaign sends use the log deliverer: recorded, never sent |
+| `BLOB_STORE_ID` | Its own private Blob store, never production's | Set by Vercel when a store is connected to Preview ("File storage", below) |
 | Stripe keys, the Sentry DSN, `CRON_SECRET` | Not set (Production only) | Billing says it is not set up; Sentry sends nothing; the cron routes answer 503, and no scheduled job calls staging anyway |
 
 Shared by both environments: the Clerk sign-in URL variables,
@@ -288,6 +289,34 @@ email goes from ours and Sentry gets a `[sending-domain]` error.
   `… is still at Resend` when one would not go, and `Resend would not take a new
   domain` when there was no answer, which can leave one too. The daily health
   check clears it out, so look the next day, and remove it by hand if it is there.
+
+### File storage
+
+The pictures and documents on conversations are in **Vercel Blob**
+(`lib/file-store.ts`, 2 Jan 2027). Only their names and where they are go in the
+database.
+
+There are two stores, one connected to **Production** only and one to
+**Preview** only. Make each in Vercel → the project → **Storage** → **Create** →
+**Blob**, with access **Private** and region **London (lhr1)**. Neither can be
+changed afterwards, `lib/file-store.ts` opens only a private store, and the
+privacy policy says the files are in London. Connecting a store sets
+`BLOB_STORE_ID`, and like any variable it does nothing until the next deploy. A
+read-write token is not needed.
+
+- **With no store** the reply box has no button for files. A customer's files
+  are still listed on their message and wait at Resend, which keeps an email for
+  30 days. Once a store is connected, one is copied when somebody opens it, and
+  the daily tidy copies the rest for about 15 seconds a day, which is a few dozen.
+  So connect the store before the release that brings this, not weeks after.
+- **On a laptop** they go in the computer's temporary folder, so none of this is
+  needed to work on it.
+- **The daily health check tidies up**: it deletes files whose message has gone,
+  marks what Resend no longer has, and copies what was missed. It answers with
+  three counts under `files`, or `null` when there is no store.
+- `[attachments] workspace … has no room for more files` means one workspace has
+  reached `WORKSPACE_BYTES_MAX` (5 GB). Its new files wait, so there are 30 days
+  to raise the limit or talk to the client.
 
 ### Everything else that fails closed
 

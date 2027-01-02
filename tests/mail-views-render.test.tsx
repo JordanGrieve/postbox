@@ -146,6 +146,20 @@ const messages = [
     body: "Hello,\n\nI placed an order on Tuesday for a sourdough and two boxes of pastries, but what arrived was a rye and one box. Could you sort it out before the weekend?\n\nThanks,\nMargarethe",
     sentAtIso: iso(3),
     deliveryStatus: null,
+    // One of everything a file can be.
+    files: [
+      { id: 1, name: "IMG_4821.jpg", byteSize: 2_400_000, picture: true, status: "ready" },
+      { id: 2, name: "IMG_4822.jpg", byteSize: 1_900_000, picture: true, status: "ready" },
+      {
+        id: 3,
+        name: "Order confirmation and delivery note for Margarethe Hollingsworth-Oyelaran.pdf",
+        byteSize: 184_000,
+        picture: false,
+        status: "ready",
+      },
+      { id: 4, name: "unboxing.mov", byteSize: 61_000_000, picture: false, status: "too_large" },
+      { id: 5, name: "receipt.pdf", byteSize: 0, picture: false, status: "lost" },
+    ],
   },
   {
     id: 2,
@@ -153,6 +167,7 @@ const messages = [
     body: "So sorry about that — we'll get the right loaf to you tomorrow morning and refund the missing box. Here is the Christmas menu you asked about: https://opendoorbakery.co.uk/menu/christmas-2026",
     sentAtIso: iso(2),
     deliveryStatus: "bounced",
+    files: [{ id: 6, name: "Christmas menu.pdf", byteSize: 920_000, picture: false, status: "ready" }],
   },
 ] satisfies MessageDTO[];
 
@@ -314,6 +329,7 @@ const views: Record<string, React.ReactElement> = {
       addNote={noteAction}
       deleteNote={noteAction}
       backHref="/inbox"
+      canAttach
     />
   ),
   /*

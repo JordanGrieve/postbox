@@ -12,6 +12,7 @@ import type { WorkspaceSummary } from "@/lib/data";
  */
 
 type DomainStore = typeof import("@/lib/sending-domain-store");
+type FileStore = typeof import("@/lib/attachment-store");
 
 const h = vi.hoisted(() => ({
   capture: vi.fn(),
@@ -22,8 +23,9 @@ const h = vi.hoisted(() => ({
   sending: vi.fn(),
   domains: vi.fn<DomainStore["refreshSendingDomains"]>(),
   abandoned: vi.fn<DomainStore["dropAbandonedDomains"]>(),
-  /** The timer the look at the domains races. */
-  timer: vi.fn<(ms: number) => Promise<null>>(),
+  files: vi.fn<FileStore["tidyFiles"]>(),
+  /** The timer that each of the two daily jobs races. */
+  timer: vi.fn<(ms: number, value: unknown) => Promise<unknown>>(),
 }));
 
 vi.mock("@sentry/nextjs", () => ({
@@ -53,6 +55,7 @@ vi.mock("@/lib/sending-domain-store", () => ({
   refreshSendingDomains: h.domains,
   dropAbandonedDomains: h.abandoned,
 }));
+vi.mock("@/lib/attachment-store", () => ({ tidyFiles: h.files }));
 vi.mock("node:timers/promises", () => ({ setTimeout: h.timer }));
 
 const { GET } = await import("@/app/api/cron/health/route");
@@ -95,6 +98,7 @@ beforeEach(() => {
   h.accessLog.mockResolvedValue(clean);
   h.domains.mockReset().mockResolvedValue({ checked: 0, changed: 0 });
   h.abandoned.mockReset().mockResolvedValue(0);
+  h.files.mockReset().mockResolvedValue({ copiedLate: 0, lost: 0, deleted: 0 });
   h.timer.mockReset().mockReturnValue(new Promise(() => {}));
 });
 
@@ -184,11 +188,30 @@ it("still raises everything else when that look fails or never ends", async () =
 
   h.capture.mockClear();
   h.domains.mockReturnValueOnce(new Promise(() => {}));
-  h.timer.mockResolvedValueOnce(null);
+  // The domains' job starts first, so the first timer is its own.
+  h.timer.mockImplementationOnce(async (_ms, late) => late);
   expect(await (await run()).json()).toMatchObject({ ok: true, ownDomains: "unchecked" });
   expect(h.capture).toHaveBeenCalledWith(silent, expect.anything());
   expect(h.capture.mock.invocationCallOrder[0], "the alerts waited for Resend").toBeLessThan(
     h.domains.mock.invocationCallOrder.at(-1)!,
   );
   expect(h.timer.mock.calls.at(-1)![0]).toBeLessThanOrEqual(20_000);
+});
+
+it("tidies clients' files, and is not stopped by it", async () => {
+  h.files.mockResolvedValueOnce({ copiedLate: 2, lost: 1, deleted: 3 });
+  expect(await (await run()).json()).toMatchObject({ files: { copiedLate: 2, lost: 1, deleted: 3 } });
+
+  h.files.mockRejectedValueOnce(new Error("the store is down"));
+  expect(await (await run()).json()).toMatchObject({
+    ok: true,
+    files: "unchecked",
+    ownDomains: { checked: 0 },
+    alerts: { workspace_silent: 1 },
+  });
+});
+
+it("says there is nowhere to keep files, not that it could not look", async () => {
+  h.files.mockResolvedValueOnce(null);
+  expect(await (await run()).json()).toMatchObject({ files: null });
 });

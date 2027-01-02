@@ -1189,6 +1189,14 @@ function builderWrites(): BuilderWrite[] {
  */
 const BUILDER_EXEMPT: Exemption[] = [
   {
+    file: "lib/attachment-store.ts",
+    match: /\.set\(\{ state: "lost" \}\)/,
+    why:
+      "tidyFiles: the daily job, for every workspace on purpose. It takes no " +
+      "id from anybody. It marks files nobody could copy in 30 days, and " +
+      "Resend no longer has them for any workspace.",
+  },
+  {
     file: "lib/campaign-feedback.ts",
     match: /status: "delivered", deliveredAt/,
     why:

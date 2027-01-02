@@ -423,8 +423,8 @@
 
 .pshot-reply {
   display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: end;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
   gap: var(--space-2) var(--space-10);
   padding: var(--space-8) var(--space-10);
   border-radius: var(--radius-10);
@@ -440,6 +440,15 @@
 
 .pshot-reply-hint {
   color: var(--muted);
+}
+
+.pshot-attach {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--accent-text);
+  font-weight: var(--fw-bold);
+  white-space: nowrap;
 }
 
 .pshot-send {

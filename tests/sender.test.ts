@@ -170,6 +170,20 @@ describe("sendReplyEmail", () => {
     expect(h.recordUsage.mock.calls).toEqual([[3, "emails_sent", 1]]);
   });
 
+  it("carries its files, both times when it has to go twice", async () => {
+    h.send.mockResolvedValueOnce(unverified).mockResolvedValueOnce(accepted);
+    const files = [{ filename: "menu.pdf", bytes: new TextEncoder().encode("%PDF-1.7") }];
+    expect(await sendReplyEmail({ ...reply, files })).toMatchObject({ sent: true });
+    for (const [email] of h.send.mock.calls) {
+      expect(email.attachments).toEqual([{ filename: "menu.pdf", content: btoa("%PDF-1.7") }]);
+    }
+    expect(h.send).toHaveBeenCalledTimes(2);
+
+    h.send.mockResolvedValue(accepted);
+    await sendReplyEmail({ ...reply, files: [] });
+    expect(h.send.mock.calls.at(-1)![0]).not.toHaveProperty("attachments");
+  });
+
   it("is not sent, and says so, when ours is refused as well", async () => {
     h.send.mockResolvedValue(unverified);
     expect(await sendReplyEmail(reply)).toMatchObject({ sent: false });

@@ -283,8 +283,8 @@ HTML in the body**.
 **Where the images live matters more than how they render.** The cheapest
 version has the client paste a URL from their own website or shop, which costs
 us nothing and works immediately. The alternative is building uploads, which
-means storage, an `attachments` table that currently has no code behind it,
-and a file-size policy. Storage itself is trivially cheap — a hundred clients
+means somewhere public to keep them (the files on conversations, since 2 Jan
+2027, are in a private store) and a file-size policy. Storage itself is trivially cheap — a hundred clients
 with twenty product photos each is a few hundred megabytes — but the work is
 not.
 

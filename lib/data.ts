@@ -12,6 +12,8 @@ import {
   welcomeEmails,
   autoReplies,
   agents,
+  attachments,
+  type Attachment,
   type Workspace,
   type Campaign,
   type WelcomeEmail,
@@ -24,6 +26,7 @@ import {
   type DeliveryStatus,
   type MessageDirection,
 } from "@/db/schema";
+import type { NewFile } from "./attachments";
 import type { ExportSubscriber, ExportSuppression } from "./subscriber-export";
 import { generateReplyToken } from "./tokens";
 import { isInviteExpired, isPlaceholderClerkId as isPlaceholder } from "./invite-expiry";
@@ -602,6 +605,8 @@ export type WorkspaceExport = {
     body: string;
     sentAt: Date | null;
   }[];
+  /** What each message had on it. The files are downloaded one by one. */
+  files: Pick<Attachment, "messageId" | "filename" | "mimeType" | "byteSize" | "state">[];
   contacts: {
     name: string;
     email: string;
@@ -671,6 +676,7 @@ export async function exportWorkspaceData(
   const [
     ticketRows,
     messageRows,
+    fileRows,
     contactRows,
     noteRows,
     subscriberRows,
@@ -709,6 +715,22 @@ export async function exportWorkspaceData(
       .innerJoin(tickets, eq(ticketMessages.ticketId, tickets.id))
       .where(eq(tickets.workspaceId, workspaceId))
       .orderBy(asc(ticketMessages.ticketId), asc(ticketMessages.sentAt)),
+
+    // What the files are called, not the files: this is one JSON answer, and
+    // each of them can be downloaded from its conversation.
+    db
+      .select({
+        messageId: attachments.messageId,
+        filename: attachments.filename,
+        mimeType: attachments.mimeType,
+        byteSize: attachments.byteSize,
+        state: attachments.state,
+      })
+      .from(attachments)
+      .innerJoin(ticketMessages, eq(attachments.messageId, ticketMessages.id))
+      .innerJoin(tickets, eq(ticketMessages.ticketId, tickets.id))
+      .where(eq(tickets.workspaceId, workspaceId))
+      .orderBy(asc(attachments.id)),
 
     db
       .select({
@@ -816,6 +838,7 @@ export async function exportWorkspaceData(
     },
     tickets: ticketRows,
     messages: messageRows,
+    files: fileRows,
     contacts: contactRows,
     notes: noteRows,
     subscribers: subscriberRows,
@@ -847,6 +870,7 @@ export async function createTicket(input: {
    * forms. See lib/forms.ts.
    */
   formId?: number | null;
+  files?: NewFile[];
 }): Promise<Ticket> {
   const [ticket] = await db
     .insert(tickets)
@@ -863,23 +887,23 @@ export async function createTicket(input: {
     })
     .returning();
 
-  await db.insert(ticketMessages).values({
+  await insertMessage({
+    workspaceId: input.workspaceId,
     ticketId: ticket.id,
     direction: input.direction ?? "inbound",
     body: input.body,
-    messageId: input.messageId ?? null,
+    messageId: input.messageId,
+    files: input.files,
   });
 
   return ticket;
 }
 
-/** Append a message and bump the ticket's last-activity time. */
-export async function addMessage(input: {
+type NewMessage = {
+  workspaceId: number;
   ticketId: number;
   direction: MessageDirection;
   body: string;
-  /** Optional new status to set atomically (e.g. reopen on inbound reply). */
-  status?: TicketStatus;
   /** Email Message-ID (ours for outbound, the sender's for inbound). */
   messageId?: string | null;
   /**
@@ -905,19 +929,67 @@ export async function addMessage(input: {
    * both are known at the call site and neither can be recovered later.
    */
   deliveryStatus?: DeliveryStatus | null;
-}): Promise<TicketMessage> {
-  const [message] = await db
-    .insert(ticketMessages)
-    .values({
-      ticketId: input.ticketId,
-      direction: input.direction,
-      body: input.body,
-      messageId: input.messageId ?? null,
-      automated: input.automated ?? false,
-      providerMessageId: input.providerMessageId ?? null,
-      deliveryStatus: input.deliveryStatus ?? null,
-    })
-    .returning();
+  files?: NewFile[];
+};
+
+/**
+ * Save a message and the files on it.
+ *
+ * ── ONE STATEMENT ──
+ * An email that arrives again is known by its Message-ID and dropped. Saved
+ * apart from its message, a file that failed to save would never be tried
+ * again, because the retry would find the message there.
+ */
+async function insertMessage(input: NewMessage): Promise<TicketMessage> {
+  const res = await db.execute(sql`
+    WITH message AS (
+      INSERT INTO ticket_messages (
+        ticket_id, direction, body, message_id, automated, provider_message_id, delivery_status
+      )
+      SELECT
+        t.id, ${input.direction}, ${input.body}, ${input.messageId ?? null},
+        ${input.automated ?? false}::boolean, ${input.providerMessageId ?? null},
+        ${input.deliveryStatus ?? null}
+      FROM tickets t
+      WHERE t.id = ${input.ticketId} AND t.workspace_id = ${input.workspaceId}
+      RETURNING id, sent_at
+    ), files AS (
+      INSERT INTO attachments (
+        message_id, filename, mime_type, byte_size, state, storage_key, provider_email_id, provider_file_id
+      )
+      SELECT
+        message.id, f."filename", f."mimeType", f."byteSize", f."state", f."storageKey",
+        f."providerEmailId", f."providerFileId"
+      FROM message, jsonb_to_recordset(${JSON.stringify(input.files ?? [])}::jsonb) AS f(
+        "filename" text, "mimeType" text, "byteSize" int, "state" text, "storageKey" text,
+        "providerEmailId" text, "providerFileId" text
+      )
+    )
+    SELECT id, sent_at FROM message
+  `);
+  const row = res.rows[0] as { id: number; sent_at: string } | undefined;
+  if (!row) throw new Error("No such conversation in this workspace.");
+  return {
+    id: row.id,
+    ticketId: input.ticketId,
+    direction: input.direction,
+    body: input.body,
+    messageId: input.messageId ?? null,
+    automated: input.automated ?? false,
+    providerMessageId: input.providerMessageId ?? null,
+    deliveryStatus: input.deliveryStatus ?? null,
+    sentAt: new Date(row.sent_at),
+  };
+}
+
+/** Append a message and bump the ticket's last-activity time. */
+export async function addMessage(
+  input: NewMessage & {
+    /** Optional new status, e.g. reopened by a customer's reply. */
+    status?: TicketStatus;
+  },
+): Promise<TicketMessage> {
+  const message = await insertMessage(input);
 
   await db
     .update(tickets)
@@ -926,7 +998,7 @@ export async function addMessage(input: {
       updatedAt: sql`now()`,
       ...(input.status ? { status: input.status } : {}),
     })
-    .where(eq(tickets.id, input.ticketId));
+    .where(and(eq(tickets.id, input.ticketId), eq(tickets.workspaceId, input.workspaceId)));
 
   return message;
 }

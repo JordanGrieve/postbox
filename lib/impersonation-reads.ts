@@ -38,10 +38,15 @@ import { impersonationReads } from "@/db/schema";
  * Upserts one row per (session, ticket). Opening the same thread eleven times
  * while working through a problem is one row with a count of eleven, which is
  * both smaller and more readable than eleven rows.
+ *
+ * A "file" from a conversation counts only when the conversation itself was
+ * never opened. Its pictures load by themselves, and the client would read
+ * "opened 6 times" about one look.
  */
 export async function recordImpersonationRead(
   sessionId: number,
   ticketId: number,
+  what: "conversation" | "file" = "conversation",
 ): Promise<void> {
   try {
     await db
@@ -50,7 +55,7 @@ export async function recordImpersonationRead(
       .onConflictDoUpdate({
         target: [impersonationReads.sessionId, impersonationReads.ticketId],
         set: {
-          count: sql`${impersonationReads.count} + 1`,
+          count: sql`${impersonationReads.count} + ${what === "file" ? 0 : 1}`,
           lastAt: sql`now()`,
         },
       });

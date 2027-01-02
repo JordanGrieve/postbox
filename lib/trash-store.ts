@@ -29,14 +29,9 @@ import { TRASH_RETENTION_DAYS } from "./trash";
  *  - LIMIT via a CTE, so one neglected month cannot turn into an enormous
  *    statement. Nothing here is time-critical; the rest go on the next run.
  *
- * Child rows all cascade — messages, labels, stars, reads, and any files
- * hanging off those messages — so this really does remove everything rather
- * than orphaning it.
- *
- * (Phrased without naming that last table, because tests/unused-tables.test.ts
- * matches the word anywhere in a file and would read a comment as a use. The
- * alternative was exempting this file, which would blind the guard to a real
- * use here later — and file storage is exactly where one will appear.)
+ * Child rows all cascade — messages, labels, stars, reads, and the rows for
+ * any files on those messages. The files themselves are deleted by the same
+ * day's tidy, or the next (tidyFiles in lib/attachment-store.ts).
  *
  * PLATFORM-WIDE and therefore unscoped by workspace: it runs from the daily
  * health sweep and its whole job is every tenant's expired trash. It reads no

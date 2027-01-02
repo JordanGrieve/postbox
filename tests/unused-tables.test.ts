@@ -20,9 +20,10 @@ import { join } from "node:path";
  *  2. A table nothing uses that is NOT declared fails here too, so the next
  *     unused table has to be classified rather than quietly joining the pile.
  *
- * None of the current three is dead. All are unbuilt features with the design
- * thinking already in their columns, which is exactly why dropping them would
- * be the expensive choice — they would only be rebuilt later, worse.
+ * Neither of the current two is dead. Both are features whose screens were
+ * taken away, with the design thinking already in their columns, which is why
+ * dropping them would be the expensive choice. `attachments` was the third
+ * until 2 Jan 2027, when files on a conversation were built on it.
  */
 
 const ROOT = join(__dirname, "..");
@@ -32,7 +33,7 @@ const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
  * Tables no application code touches yet. The reason belongs beside the table
  * in db/schema.ts, not here — this list is the assertion, that is the record.
  */
-const DECLARED_UNUSED = ["attachments", "ticketStars", "ticketReads"];
+const DECLARED_UNUSED = ["ticketStars", "ticketReads"];
 
 /**
  * Files that may legitimately NAME a table without using it.
