@@ -144,6 +144,12 @@ branch URL,
 `https://ticket-system-git-staging-grievejordan-7631s-projects.vercel.app`;
 each build also gets its own. No other branch deploys.
 
+Opening it asks for a Vercel sign-in first, then a Postbox one. Postbox's is
+the Clerk **development** instance, as on a laptop, so a postbox.help account
+does not exist there. Clerk takes sessions only from the addresses in
+`lib/authorized-parties.ts`; a preview adds its own from Vercel. Until
+2 Jan 2027 it did not, and nobody could sign in to staging.
+
 ### Preview's environment variables
 
 Set in Vercel → Settings → Environment Variables, scoped to **Preview**.
