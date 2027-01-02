@@ -26,11 +26,12 @@ import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import type { Browser } from "puppeteer-core";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup, renderToString } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const nav = vi.hoisted(() => ({ pathname: "/", search: "" }));
 vi.mock("next/navigation", () => ({
+  useParams: () => ({}),
   usePathname: () => nav.pathname,
   useSearchParams: () => new URLSearchParams(nav.search),
 }));
@@ -101,6 +102,8 @@ type Pair = {
   inside: "app" | "settings" | "admin" | "s" | "u" | "bare" | "slot" | "cold";
   /** Where the route is, for what reads the URL. */
   at?: string;
+  /** Words it shows, being the same for everybody. Every other is painted over. */
+  words?: string[];
   blocks: Block[];
 };
 
@@ -119,9 +122,11 @@ const LIST: Block[] = [
   ".pbm-list xywh",
   ".pbm-list-title xyh",
   ".pbm-tabs xywh",
+  ".pbm-tab-count xy",
   ".pbm-search xywh",
   ".pbm-card xywh",
 ];
+const LIST_WORDS = ["Inbox", "To reply", "Done", "Search messages…"];
 const SETTINGS: Block[] = [".stg-head xywh", ".stg-title xyh", ".stg-biz xyw", ".stg-biz-row xyw"];
 const CARD = (p: "s" | "u"): Block[] => [`.${p}-card xywh`, `.${p}-fine xyh`];
 const IMPORT: Block[] = [
@@ -135,12 +140,13 @@ const IMPORT: Block[] = [
 const APP = "app";
 const DASH = "app/(dashboard)";
 const PAIRS: Pair[] = [
-  { file: `${DASH}/inbox`, skeleton: <InboxLoading />, page: "mail/inbox", inside: "app", blocks: LIST },
+  { file: `${DASH}/inbox`, skeleton: <InboxLoading />, page: "mail/inbox", inside: "app", words: LIST_WORDS, blocks: LIST },
   {
     file: DASH,
     skeleton: <DashboardLoading />,
     page: "mail/thread",
     inside: "cold",
+    words: LIST_WORDS,
     blocks: [...LIST.map((b): Block => `${b.replace("@wide", "")}@wide` as Block), ...CONVERSATION],
   },
   { file: `${DASH}/tickets/[id]/@thread`, skeleton: <ThreadLoading />, page: "mail/thread", inside: "slot", blocks: CONVERSATION },
@@ -565,6 +571,15 @@ describe("the pairs", () => {
   it("each measures something", () => {
     for (const pair of PAIRS) expect(pair.blocks.length, pair.file).toBeGreaterThan(0);
   });
+
+  it("each draws its own skeleton, not what stands in when that fails", () => {
+    // The inbox's read the URL with a hook this file had not mocked. Suspense
+    // caught it, and the wrong list was measured and passed (2 Jan 2027).
+    for (const pair of PAIRS) {
+      nav.pathname = pair.at ?? "/";
+      expect(renderToString(pair.skeleton), pair.file).not.toContain("<!--$!-->");
+    }
+  });
 });
 
 for (const pair of [...PAIRS, ...FALLBACKS]) {
@@ -602,7 +617,8 @@ for (const pair of [...PAIRS, ...FALLBACKS]) {
     // region speaks for it, and the page has its own controls.
     if (!PAIRS.some((p) => p.file === pair.file)) return;
 
-    it("is announced once as busy, holds nothing to press, shows no words, and keeps still", async () => {
+    const words = PAIRS.find((p) => p.file === pair.file)!.words ?? [];
+    it("is announced once as busy, holds nothing to press, shows only words that never change, and keeps still", async () => {
       for (const theme of ["light", "dark"]) {
         const skeleton = await visit(pair, "skeleton", WIDTHS[2]!, theme);
         expect(skeleton.bars, "it drew no bars").toBeGreaterThan(0);
@@ -610,13 +626,29 @@ for (const pair of [...PAIRS, ...FALLBACKS]) {
         for (const root of skeleton.roots) expect.soft(root, "not announced").toMatch(/^true\|(status|aside)\|.+/);
         expect.soft(skeleton.focusable).toEqual([]);
         expect.soft(skeleton.spoken, "a screen reader hears its bars").toEqual([]);
-        // Words painted over are there for their width: none may be read.
-        expect.soft(skeleton.showing, "its words can be read").toEqual([]);
+        // Words painted over are there for their width: they may not be read.
+        expect.soft(skeleton.showing, "its words can be read").toEqual(words);
         expect.soft(skeleton.still, "it moves under reduced motion").toEqual([]);
         expect.soft(skeleton.hoverable, "a bar takes the pointer").toEqual([]);
       }
       const forced = await visit(pair, "skeleton", WIDTHS[2]!, "light", true);
-      expect.soft(forced.showing, "its words can be read in a contrast theme").toEqual([]);
+      expect.soft(forced.showing, "its words can be read in a contrast theme").toEqual(words);
     });
   });
 }
+
+// Jordan, 2 Jan 2027: "make the newsletter and people bar go full width".
+describe("the Newsletters and People bar", () => {
+  for (const viewport of WIDTHS) {
+    it(`is as wide as the list under it, at ${viewport.width}px`, async () => {
+      for (const [pair, list] of [
+        [FALLBACKS[0]!, ".nl-ov-list"],
+        [FALLBACKS[1]!, ".psb-list"],
+      ] as const) {
+        const { boxes } = await visit(pair, "page", viewport);
+        const [bar, under] = [boxes[".nl-ov-tabs"]!, boxes[list]!];
+        expect({ x: bar.x, w: bar.w }, pair.file).toEqual({ x: under.x, w: under.w });
+      }
+    });
+  }
+});

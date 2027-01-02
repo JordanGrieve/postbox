@@ -70,6 +70,11 @@ export function Button({
  *
  * A download, an API route, a mailto or another site is a plain `<a>`: the
  * router must not try to render those as pages.
+ *
+ * `reload` makes a page one too. For a signed-in page linked from a public
+ * one: nothing there renews Clerk's short session token, and Clerk only does
+ * it on a real page load, so the router's own request could be answered with
+ * the sign-in page (2 Jan 2027).
  */
 export function ButtonLink({
   variant,
@@ -77,10 +82,12 @@ export function ButtonLink({
   wide,
   className,
   href,
+  reload = false,
   ...rest
-}: ButtonLook & Omit<ComponentProps<"a">, "href"> & { href: string }) {
+}: ButtonLook & Omit<ComponentProps<"a">, "href"> & { href: string; reload?: boolean }) {
   const classes = buttonClass({ variant, tone, wide, className });
-  const isPage = /^[/#?]/.test(href) && !href.startsWith("/api/") && rest.download === undefined;
+  const isPage =
+    !reload && /^[/#?]/.test(href) && !href.startsWith("/api/") && rest.download === undefined;
   return isPage ? (
     <Link prefetch={false} href={href} className={classes} {...rest} />
   ) : (

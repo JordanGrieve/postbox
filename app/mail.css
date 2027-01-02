@@ -533,6 +533,13 @@
      and border belong to .pbm-search, and this is transparent. */
   align-self: stretch;
 }
+/* The box's own words while the page loads (MailListSkeleton), inked as the
+   placeholder they stand in for. */
+.pbm-search-input.pbm-search-words {
+  align-self: center;
+  color: var(--muted-2);
+  font-style: italic;
+}
 
 .pbm-list-meta {
   font-size: var(--fs-xs);
