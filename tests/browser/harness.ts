@@ -19,6 +19,12 @@ import { tmpdir } from "node:os";
 import { extname, isAbsolute, join, relative, sep } from "node:path";
 import puppeteer, { type Browser, type LaunchOptions, type Page, type SerializedAXNode } from "puppeteer-core";
 import { build } from "vite";
+import { vi } from "vitest";
+
+// A real page load beside some 280 other test files can take longer than
+// vitest's 5 seconds: the first test in tests/menu-browser.test.ts timed out
+// on a busy laptop (2 Jan 2027). A test that sets its own limit keeps it.
+vi.setConfig({ testTimeout: 30_000 });
 
 const ROOT = process.cwd();
 
