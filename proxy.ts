@@ -1,5 +1,6 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
+import { authorizedParties } from "@/lib/authorized-parties";
 
 /**
  * Auth boundary (Next.js "proxy" convention — formerly middleware).
@@ -115,11 +116,7 @@ export default clerkMiddleware(
   {
     // Clerk production hardening: only these origins may carry our sessions
     // (protects against subdomain cookie-leak / CSRF-style attacks).
-    authorizedParties: [
-      "https://postbox.help",
-      "http://localhost:3000",
-      "http://localhost:8080",
-    ],
+    authorizedParties: authorizedParties(process.env),
   },
 );
 
